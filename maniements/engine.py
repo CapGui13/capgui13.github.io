@@ -1,0 +1,1812 @@
+"""Exact suit-trick outcome frontier: all objectives and mean in one public-state DP.
+No external data. A deterministic declarer sees only played cards; the defense
+may select any legal card for its actual distribution. Entries assumed unlimited.
+"""
+from math import comb
+from fractions import Fraction
+from time import perf_counter
+RANKS='23456789TJQKA'
+FULL=(1<<13)-1
+class ComplexityLimit(RuntimeError): pass
+class Cancelled(RuntimeError): pass
+
+def rankbits(mask):
+ while mask:
+  bit=mask&-mask;yield bit.bit_length()-1;mask^=bit
+
+def parse(s):
+ ans=0
+ for c in s.upper().replace('10','T').replace(' ','').replace('-',''):
+  k=1<<RANKS.index(c)
+  if ans&k:raise ValueError('carte répétée')
+  ans|=k
+ return ans
+
+class FrontierSolver:
+ def __init__(self,north,south,max_states=500000,max_frontier=20000,max_pairs=2000000,max_seconds=60,cancelled=None):
+  self.n=parse(north);self.s=parse(south)
+  if self.n&self.s:raise ValueError('carte présente des deux côtés')
+  self.m=FULL^self.n^self.s;self.mr=tuple(rankbits(self.m));self.N=1<<len(self.mr);self.all=(1<<self.N)-1;self.M=max(self.n.bit_count(),self.s.bit_count());self.denom=comb(26,13)
+  self.weights=[comb(26-len(self.mr),13-i.bit_count()) for i in range(self.N)]
+  assert sum(self.weights)==self.denom
+  self.world={};self.owner=[0]*13
+  for i in range(self.N):
+   w=sum(1<<r for j,r in enumerate(self.mr) if i>>j&1);self.world[w]=1<<i
+   for r in rankbits(w):self.owner[r]|=1<<i
+  self.owner=tuple(self.owner);self.ecards=tuple(self.all^x for x in self.owner)
+  self.rep=sum(1<<(i*self.N) for i in range(self.M));self.width=(1<<(self.N*self.M))-1
+  self.cache={};self._belief_cache={};self._weight_cache={0:0};self.peakfront=0;self.pairs=0;self.calls=0
+  self.cancelled=cancelled;self.deadline=perf_counter()+max_seconds;self.limit_states=max_states;self.limit_front=max_frontier;self.limit_pairs=max_pairs
+  self.root=(self.n,self.s,0,0,False,False,0,0,-1,-1)
+
+ def belief(self,ws,es,wv,ev):
+  key=(ws,es,wv,ev);got=self._belief_cache.get(key)
+  if got is not None:return got
+  if wv: out=self.world.get(ws,0)
+  elif ev:out=self.world.get(self.m^es,0)
+  else:out=self.all
+  for r in rankbits(ws):out&=self.owner[r]
+  for r in rankbits(es):out&=self.ecards[r]
+  if wv and ev and (ws|es)!=self.m:out=0
+  self._belief_cache[key]=out;return out
+
+ def weight(self,mask):
+  got=self._weight_cache.get(mask)
+  if got is not None:return got
+  got=sum(self.weights[i] for i in rankbits(mask));self._weight_cache[mask]=got;return got
+
+ def score(self,v):
+  ans=0
+  for k in range(self.M):ans+=self.weight(v&self.all);v >>=self.N
+  return ans
+
+ def check_budget(self):
+  if self.cancelled and self.cancelled():raise Cancelled()
+  if len(self.cache)>self.limit_states or perf_counter()>self.deadline:raise ComplexityLimit('calcul exact trop coûteux')
+
+ def prune(self,seq):
+  uniq=set()
+  for i,v in enumerate(seq):
+   uniq.add(v)
+   if i&4095==0:self.check_budget()
+   if len(uniq)>self.limit_pairs:raise ComplexityLimit('trop de vecteurs candidats')
+  if len(uniq)<=1:return tuple(uniq)
+  keep=[];ordered=sorted(uniq,key=int.bit_count,reverse=True)
+  if len(uniq)<512:
+   for i,x in enumerate(ordered):
+    if i&255==0:self.check_budget()
+    if not any((x|y)==y for y in keep):keep.append(x)
+    if len(keep)>self.limit_front:raise ComplexityLimit('frontière trop grande')
+   return tuple(keep)
+  # For large antichains, use an inverted bit index over previously kept
+  # vectors. Equal cardinality distinct vectors cannot strictly dominate one another.
+  index={}; start=0
+  while start<len(ordered):
+   count=ordered[start].bit_count();end=start+1
+   while end<len(ordered) and ordered[end].bit_count()==count:end+=1
+   added=[];allkept=(1<<len(keep))-1
+   for i in range(start,end):
+    if i&127==0:self.check_budget()
+    x=ordered[i];poss=allkept;z=x
+    while poss and z:
+     bit=z.bit_length()-1;poss&=index.get(bit,0);z^=1<<bit
+    if not poss:added.append(x)
+   if len(keep)+len(added)>self.limit_front:raise ComplexityLimit('frontière trop grande')
+   for v in added:
+    bit=1<<len(keep);keep.append(v)
+    for r in rankbits(v):index[r]=index.get(r,0)|bit
+   start=end
+  return tuple(keep)
+
+ def groups(self,hand,active):
+  # Adjacent ranks of a single known hand are exchangeable at this public state.
+  group=[]
+  for r in rankbits(active):
+   if (hand>>r)&1:group.append(r)
+   elif group:yield tuple(group);group=[]
+  if group:yield tuple(group)
+
+ def decl_moves(self,st):
+  n,s,ws,es,wv,ev,leader,pos,high,win=st
+  active=n|s|(self.m&~(ws|es))|((1<<high) if high>=0 else 0)
+  seats=(0,2) if pos==0 else ((leader+pos)%4,)
+  for seat in seats:
+   hand=n if seat==0 else s
+   if not hand:
+    if pos:yield (seat,-1,(-1,))
+   else:
+    for grp in self.groups(hand,active):yield (seat,grp[-1] if grp[-1]>=11 else grp[0],grp)
+
+ def defender_moves(self,st,b):
+  n,s,ws,es,wv,ev,leader,pos,high,win=st;seat=(leader+pos)%4;seen=ws if seat==3 else es;owners=self.owner if seat==3 else self.ecards
+  union=0
+  for r in self.mr:
+   if (seen>>r)&1:continue
+   mask=b&owners[r]
+   if mask:union|=mask;yield seat,r,mask
+  if b&~union:yield seat,-1,b&~union
+
+ def advance(self,st,seat,r):
+  n,s,ws,es,wv,ev,leader,pos,high,win=st
+  if r>=0:
+   bit=1<<r
+   if seat==0:n^=bit
+   elif seat==2:s^=bit
+   elif seat==3:ws|=bit
+   else:es|=bit
+   if r>high:high=r;win=seat
+  elif seat==3:wv=True
+  elif seat==1:ev=True
+  if pos==0:leader=seat
+  if pos==3:
+   gain=win%2==0
+   return (n,s,ws,es,wv,ev,0,0,-1,-1),gain
+  return (n,s,ws,es,wv,ev,leader,pos+1,high,win),False
+
+ def branch(self,st,seat,r):
+  child,gain=self.advance(st,seat,r);vec=self.frontier(child)
+  if gain:
+   b=self.belief(*child[2:6]);return tuple(((x<<self.N)|b)&self.width for x in vec)
+  return vec
+
+ def frontier(self,st):
+  got=self.cache.get(st)
+  if got is not None:return got
+  n,s,ws,es,wv,ev,leader,pos,high,win=st
+  self.calls+=1
+  if self.calls&1023==0:self.check_budget()
+  b=self.belief(ws,es,wv,ev)
+  if pos==0 and not(n|s):out=(0,)
+  elif pos==0 or (leader+pos)%2==0:
+   out=self.prune(v for seat,r,grp in self.decl_moves(st) for v in self.branch(st,seat,r))
+  else:
+   partial=(b*self.rep,)
+   for seat,r,legal in self.defender_moves(st,b):
+    branch=self.branch(st,seat,r);unaffected=(b&~legal)*self.rep
+    pairs=len(partial)*len(branch);self.pairs+=pairs
+    if pairs>self.limit_pairs:raise ComplexityLimit('combinaison de réponses adverses trop grande')
+    partial=self.prune(a&(unaffected|v) for a in partial for v in branch)
+   out=partial
+  self.peakfront=max(self.peakfront,len(out));self.cache[st]=out;return out
+
+ def fractions(self,v):
+  return tuple(Fraction(self.weight((v>>(t*self.N))&self.all),self.denom) for t in range(self.M))
+
+ def metric(self,vecs,target=None):
+  if target is None:return max(self.score(v) for v in vecs)
+  return max(self.weight((v>>((target-1)*self.N))&self.all) for v in vecs)
+
+ def solve(self):
+  start=perf_counter();f=self.frontier(self.root);best=max(f,key=lambda v:(self.score(v),tuple(reversed(self.fractions(v))),v));tails=self.fractions(best)
+  dist={0:1-tails[0]} if tails else {0:1}
+  for i,t in enumerate(tails,1):dist[i]=t-(tails[i] if i<len(tails) else 0)
+  root_rows={}
+  for seat,r,group in self.decl_moves(self.root):
+   vs=self.branch(self.root,seat,r);row=[Fraction(self.metric(vs),self.denom)]+[Fraction(self.metric(vs,t),self.denom) for t in range(1,self.M+1)]
+   for rr in group:root_rows[('N' if seat==0 else 'S')+':'+RANKS[rr]]=row
+  return {'mean':Fraction(self.score(best),self.denom),'dist':dist,'curve':[Fraction(self.metric(f,t),self.denom) for t in range(1,self.M+1)],'root_rows':root_rows,'best_vector':best,'frontier_size':len(f),'peakfront':self.peakfront,'states':len(self.cache),'pairs':self.pairs,'seconds':perf_counter()-start}
+
+ def preference(self,v,target=None):
+  tails=self.fractions(v);score=sum(tails)
+  return ((tails[target-1],) if target else ())+(score,tuple(reversed(tails)),v)
+
+ def witness(self,target=None,first_action=None,max_depth=None):
+  """Produce one public-history strategy, with proof vector maintained through every branch.
+  A target tie prefers the greatest mean, then higher survival tails; a mean tie
+  prefers higher targets. Decisions use a public state and proof vector selected
+  by prior public history only, never actual hidden distribution.
+  """
+  if first_action:
+   seat=0 if first_action[0]=='N' else 2;r=RANKS.index(first_action.split(':')[1]);vectors=self.branch(self.root,seat,r)
+  else:vectors=self.frontier(self.root)
+  v=max(vectors,key=lambda x:self.preference(x,target));policy={};chosen={};proof={};bud=[0];reply_defaults={}
+  def child_requirement(branch_vector,st,seat,r):
+   nxt,gain=self.advance(st,seat,r)
+   return nxt,(branch_vector>>self.N if gain else branch_vector)
+  def dominates(v,need):return (v|need)==v
+  def action_order(st,seat,r,hist):
+   # Prefer highest sure winners as leads, otherwise low from shorter hand.
+   n,s,ws,es,wv,ev,leader,pos,high,win=st
+   if pos:
+    if pos==2 and len(hist)==2 and hist[-1][1]<0 and target and target<self.M and r==12:
+     return (-3,r)
+    # On a void, prefer the response already selected against a low card,
+    # if it still certifies the same public strategy; this avoids needless branches.
+    if pos==2:
+     prefix=hist[:-1];previous=reply_defaults.get(prefix)
+     if previous:
+      default=previous[1][1]
+      if r==default:return (-1,r)
+    return (0 if r<0 else 1,r)
+   if len(hist)==4 and hist[0][1]<=5 and hist[2][1]>=6:
+    if hist[1][1]<0 and hist[2][1]>=11 and seat==hist[2][0] and 0<=r<=5:return (-3,r,0)
+    won=max(hist,key=lambda x:x[1])[0]%2==0
+    if won and seat==hist[0][0] and 0<=r<=5:return (-2,r,0)
+   if len(hist)==4 and hist[0][1]>=11 and r>=8 and r<12:
+    unseen=self.m&~(ws|es);other=s if seat==0 else n
+    if (unseen>>(r+1))&1 and (other>>(r+2)) and (other>>(r-1))&1:return (-1,-r,0)
+   remaining=n|s|(self.m&~(ws|es));master=remaining.bit_length()-1
+   hand=n if seat==0 else s;other=s if seat==0 else n
+   if r==master or (r>=11 and not ((self.m&~(ws|es))>> (r+1))):return (0,-r,hand.bit_count())
+   if r<=6:return (1 if other>hand else 2,hand.bit_count(),r)
+   return (3,-r,hand.bit_count())
+  def visit(st,need,hist):
+   if max_depth is not None and len(hist)>=max_depth:return
+   bud[0]+=1
+   if bud[0]&1023==0:self.check_budget()
+   if bud[0]>100000:raise ComplexityLimit('témoin trop grand')
+   n,s,ws,es,wv,ev,leader,pos,high,win=st
+   if pos==0 and not(n|s):return
+   b=self.belief(ws,es,wv,ev)
+   if pos==0 or (leader+pos)%2==0:
+    key=st,need,hist if len(hist)<8 else None
+    choice=chosen.get(key)
+    if choice is None:
+     moves=[(seat,r) for seat,r,_ in self.decl_moves(st)]
+     if not hist and first_action:moves=[(0 if first_action[0]=='N' else 2,RANKS.index(first_action.split(':')[1]))]
+     moves.sort(key=lambda t:action_order(st,*t,hist))
+     for seat,r in moves:
+      options=[x for x in self.branch(st,seat,r) if dominates(x,need)]
+      if options:
+       vv=max(options,key=lambda x:self.preference(x,target));choice=(seat,r,vv);chosen[key]=choice;break
+     if choice is None:raise AssertionError('no declarer proof')
+    seat,r,vv=choice;policy[hist]=(seat,r)
+    if pos==2 and hist[-1][1]>=0:
+     entry=(hist[-1][1],(seat,r));prev=reply_defaults.get(hist[:-1]);reply_defaults[hist[:-1]]=min(entry,prev) if prev else entry
+    next_st,next_need=child_requirement(vv,st,seat,r);visit(next_st,next_need,hist+((seat,r),))
+   else:
+    for seat,r,legal in self.defender_moves(st,b):
+     key=st,need,seat,r;vv=proof.get(key)
+     if vv is None:
+      req=need&(legal*self.rep);options=[x for x in self.branch(st,seat,r) if dominates(x,req)]
+      if not options:raise AssertionError('no defender proof')
+      vv=max(options,key=lambda x:self.preference(x,target));proof[key]=vv
+     next_st,next_need=child_requirement(vv,st,seat,r);visit(next_st,next_need,hist+((seat,r),))
+  visit(self.root,v,());return {'policy':policy,'value':v,'tails':self.fractions(v),'mean':Fraction(self.score(v),self.denom),'nodes':bud[0]}
+
+
+# Single-threshold exact game solver, using same public transitions as FrontierSolver.
+
+from fractions import Fraction
+from time import perf_counter
+class TargetSolver(FrontierSolver):
+ def __init__(self,*a,**kw):super().__init__(*a,**kw);self.tc={}
+ def check_budget(self):
+  super().check_budget()
+  if len(self.tc)>self.limit_states:raise ComplexityLimit('trop d’états')
+ def tbranch(self,st,seat,r,t):
+  ns,g=self.advance(st,seat,r);return self.tf(ns,t-g)
+ def tf(self,st,t):
+  b=self.belief(*st[2:6]);n,s,ws,es,wv,ev,leader,pos,high,win=st
+  if t<=0:return (b,)
+  if t>max(n.bit_count(),s.bit_count())+bool(pos):return (0,)
+  key=(st,t);got=self.tc.get(key)
+  if got is not None:return got
+  self.calls+=1
+  if self.calls&1023==0:self.check_budget()
+  if pos==0 or (leader+pos)%2==0:
+   seq=[]
+   for seat,r,grp in self.decl_moves(st):
+    z=self.tbranch(st,seat,r,t)
+    if b in z:out=(b,);break
+    seq.extend(z)
+   else:out=self.prune(seq) if seq else (0,)
+  else:
+   out=(b,)
+   for seat,r,legal in self.defender_moves(st,b):
+    z=self.tbranch(st,seat,r,t);unaffected=b&~legal
+    if legal in z:continue
+    out=self.prune(a&(unaffected|v) for a in out for v in z)
+    if out==(0,):break
+  self.tc[key]=out;self.peakfront=max(self.peakfront,len(out));return out
+ def solve_targets(self):
+  start=perf_counter();ans=[];roots={}
+  for target in range(1,self.M+1):
+   vals=self.tf(self.root,target);best=max(vals,key=self.weight)
+   ans.append(Fraction(self.weight(best),self.denom));root={}
+   for seat,r,group in self.decl_moves(self.root):
+    p=Fraction(max(map(self.weight,self.tbranch(self.root,seat,r,target))),self.denom)
+    for rr in group:root[('N' if seat==0 else 'S')+':'+RANKS[rr]]=str(p)
+   roots[target]=root
+  return ans,roots,perf_counter()-start
+
+"""Exact weighted hitting set for proven infeasible public requirements.
+Each returned bit is an excluded world/threshold. No score approximation.
+"""
+from functools import lru_cache
+
+
+def pair_cover(cs,weights,check):
+ # Pair-only components correspond to weighted vertex cover. A bipartite
+ # graph has an exact min-cut formulation; never use it on a non-bipartite
+ # component or any core of size >2.
+ if any(len(c)>2 for c in cs):return None
+ force={c[0] for c in cs if len(c)==1};edges=[c for c in cs if len(c)==2 and not any(i in force for i in c)]
+ g={}
+ for a,b in edges:g.setdefault(a,set()).add(b);g.setdefault(b,set()).add(a)
+ color={}
+ for v in g:
+  if v in color:continue
+  color[v]=0;todo=[v]
+  while todo:
+   x=todo.pop()
+   for y in g[x]:
+    if y not in color:color[y]=1-color[x];todo.append(y)
+    elif color[y]==color[x]:return None
+ if not g:return sum(1<<i for i in force)
+ vertices=list(g);idx={v:i for i,v in enumerate(vertices)};src=len(vertices);sink=src+1;adj=[[] for _ in range(sink+1)];inf=sum(weights[i] for i in vertices)+1
+ def edge(u,v,c):
+  adj[u].append([v,len(adj[v]),c]);adj[v].append([u,len(adj[u])-1,0])
+ for v in vertices:
+  if color[v]==0:edge(src,idx[v],weights[v])
+  else:edge(idx[v],sink,weights[v])
+ for a,b in edges:
+  if color[a]:a,b=b,a
+  edge(idx[a],idx[b],inf)
+ from collections import deque
+ flow=0
+ while True:
+  check();lev=[-1]*len(adj);lev[src]=0;q=deque([src])
+  while q:
+   u=q.popleft()
+   for v,rev,c in adj[u]:
+    if c>0 and lev[v]<0:lev[v]=lev[u]+1;q.append(v)
+  if lev[sink]<0:break
+  it=[0]*len(adj)
+  def push(u,f):
+   if u==sink:return f
+   while it[u]<len(adj[u]):
+    e=adj[u][it[u]];v,rev,c=e
+    if c and lev[v]==lev[u]+1:
+     got=push(v,min(f,c))
+     if got:e[2]-=got;adj[v][rev][2]+=got;return got
+    it[u]+=1
+   return 0
+  while True:
+   f=push(src,inf)
+   if not f:break
+   flow+=f
+ selected=set(force)
+ for v in vertices:
+  if (color[v]==0 and lev[idx[v]]<0) or (color[v]==1 and lev[idx[v]]>=0):selected.add(v)
+ assert all(any(v in selected for v in c) for c in cs)
+ assert sum(weights[v] for v in selected-force)==flow
+ return sum(1<<i for i in selected)
+
+def weighted_cover(cores,weights,check):
+ if not cores:return 0
+ unique=set(cores)
+ if all(c.bit_count()<=2 for c in unique):
+  cut=pair_cover([tuple(rankbits(c)) for c in unique],weights,check)
+  if cut is not None:return cut
+ # A strict superset of an existing core adds no restriction.
+ minimal=[];known=set();smaller=[];last=-1;group=[]
+ for c in sorted(unique,key=int.bit_count):
+  count=c.bit_count()
+  if count!=last:smaller.extend(group);group=[];last=count
+  if count<=8:
+   sub=(c-1)&c;dom=False
+   while sub:
+    if sub in known:dom=True;break
+    sub=(sub-1)&c
+  else:dom=any((c&x)==x for x in smaller)
+  if not dom:minimal.append(c);known.add(c);group.append(c)
+ incid={}
+ for j,c in enumerate(minimal):
+  for i in rankbits(c):incid[i]=incid.get(i,0)|(1<<j)
+ # If i's incidence set is included in j's, and j costs no more, i is never needed.
+ # Keep exactly one representative for equal sets and weights.
+ vertices=sorted(incid,key=lambda i:(weights[i],-incid[i].bit_count(),i));keep=[]
+ for i in vertices:
+  if not any((incid[i]&incid[j])==incid[i] for j in keep):keep.append(i)
+ choices=[tuple(i for i in keep if c>>i&1) for c in minimal]
+ assert all(choices)
+ used=0;components=[]
+ for j in range(len(minimal)):
+  if used>>j&1:continue
+  rem=1<<j;last=0
+  while rem!=last:
+   last=rem
+   for i in keep:
+    if incid[i]&rem:rem|=incid[i]
+  components.append(rem);used|=rem
+ calls=[0]
+ @lru_cache(maxsize=250000)
+ def solve(rem):
+  if not rem:return 0,0
+  calls[0]+=1
+  if calls[0]&255==0:check()
+  j=min(rankbits(rem),key=lambda j:(len(choices[j]),-sum((incid[i]&rem).bit_count() for i in choices[j])))
+  best=(sum(weights[i] for i in keep)+1,0)
+  for i in sorted(choices[j],key=lambda i:(weights[i]/(incid[i]&rem).bit_count(),weights[i],i)):
+   sub=rem&~incid[i];cost,mask=solve(sub);cost+=weights[i]
+   if cost<best[0]:best=(cost,mask|(1<<i))
+  return best
+ def large_component(rem):
+  # The same exact branch-and-bound on compact incidence masks; no repeatedly
+  # walking tuples of cores or recomputing candidate membership.
+  effective=[sum(1<<i for i in c) for c in choices]
+  minimum=[min(weights[i] for i in c) for c in choices]
+  order=sorted(rankbits(rem),key=lambda j:(len(choices[j]),-minimum[j],j))
+  bound_order=sorted(order,key=lambda j:(-minimum[j],len(choices[j]),j))
+  ordermask=tuple(1<<j for j in order);boundmask=tuple(1<<j for j in bound_order)
+  # A feasible greedy cover gives an exact upper cost (not a reported result).
+  pending=rem;chosen=0;cost=0
+  while pending:
+   i=min((i for i in keep if incid[i]&pending),key=lambda i:(weights[i]/(incid[i]&pending).bit_count(),weights[i],i));chosen|=1<<i;cost+=weights[i];pending&=~incid[i]
+  for i in sorted(rankbits(chosen),key=lambda i:-weights[i]):
+   union=0
+   for j in rankbits(chosen^(1<<i)):union|=incid[j]
+   if union&rem==rem:chosen^=1<<i;cost-=weights[i]
+  best=[cost,chosen];seen={};calls=0
+  def rec(active,removed,cost):
+   nonlocal calls
+   calls+=1
+   if calls&255==0:check()
+   if not active:
+    if cost<best[0]:best[:]=cost,removed
+    return
+   if cost>=best[0]:return
+   old=seen.get(active)
+   if old is not None and old<=cost:return
+   if len(seen)<500000:seen[active]=cost
+   used=0;lb=0
+   for j,b in zip(bound_order,boundmask):
+    if active&b and not effective[j]&used:
+     used|=effective[j];lb+=minimum[j]
+     if cost+lb>=best[0]:return
+   # Any cover must hit this smallest remaining core.
+   j=next(j for j,b in zip(order,ordermask) if active&b)
+   for i in sorted(choices[j],key=lambda i:(weights[i]/(incid[i]&active).bit_count(),weights[i],i)):
+    rec(active&~incid[i],removed|(1<<i),cost+weights[i])
+  rec(rem,0,0);return best[1]
+
+ def bipartite_cover(rem):return pair_cover([choices[j] for j in rankbits(rem)],weights,check)
+
+ ans=0
+ for rem in components:
+  cut=bipartite_cover(rem)
+  ans|=cut if cut is not None else (solve(rem)[1] if rem.bit_count()<=12 else large_component(rem))
+ assert all(ans&c for c in cores)
+ return ans
+
+"""Integer lower bound from doubled graph vertex cover and dualized hyperedges.
+Exploratory; no external optimizer. Costs are scaled by 2 so every bound is exact.
+"""
+from collections import deque,defaultdict
+from time import monotonic
+from math import gcd
+from functools import reduce
+
+
+
+def pair_lp(edges,cost,check):
+ # Half-integral pair LP via bipartite graph with two copies per vertex.
+ # Any feasible integer cover induces a feasible double cover of twice cost.
+ # A minimum double cover induces x=(left+right)/2, satisfying each pair.
+ n=len(cost);source=2*n;sink=source+1;adj=[[] for _ in range(sink+1)];inf=sum(max(0,w) for w in cost)*2+1
+ neg={i for i,w in enumerate(cost) if w<0};base=sum(cost[i] for i in neg)
+ def add(u,v,c):
+  adj[u].append([v,len(adj[v]),c]);adj[v].append([u,len(adj[u])-1,0])
+ for i,w in enumerate(cost):
+  if w>=0:add(source,i,w);add(i+n,sink,w)
+ for i,j in edges:
+  if i not in neg and j not in neg:add(i,j+n,inf);add(j,i+n,inf)
+ flow=0
+ while True:
+  check();lev=[-1]*len(adj);lev[source]=0;q=deque([source])
+  while q:
+   i=q.popleft()
+   for j,rev,c in adj[i]:
+    if c and lev[j]<0:lev[j]=lev[i]+1;q.append(j)
+  if lev[sink]<0:break
+  cursor=[0]*len(adj)
+  def dfs(i,f):
+   if i==sink:return f
+   while cursor[i]<len(adj[i]):
+    e=adj[i][cursor[i]];j,rev,c=e
+    if c and lev[j]==lev[i]+1:
+     x=dfs(j,min(c,f))
+     if x:e[2]-=x;adj[j][rev][2]+=x;return x
+    cursor[i]+=1
+   return 0
+  while True:
+   x=dfs(source,inf)
+   if not x:break
+   flow+=x
+ sol=[2 if i in neg else int(lev[i]<0)+int(lev[i+n]>=0) for i in range(n)]
+ assert all(sol[i]+sol[j]>=2 for i,j in edges)
+ assert sum(v*w for v,w in zip(sol,cost))==flow+2*base
+ return flow+2*base,sol
+
+def relax(edges,hyper,w,limit,check,iterations=25):
+ # Lagrangian lower bound: for y>=0, any feasible integer cover has cost
+ # >= sum(y)+min over pair constraints[(w-A^T y)*x].
+ y=[0]*len(hyper);best=-1;bestsol=None
+ for k in range(iterations):
+  c=list(w)
+  for e,v in zip(hyper,y):
+   if v:
+    for i in e:c[i]-=v
+  val,x=pair_lp(edges,c,check);lb=val+2*sum(y)
+  if lb>best:best=lb;bestsol=x
+  if best>=2*limit:return best,bestsol
+  g=[2-sum(x[i] for i in e) for e in hyper]
+  # Only active variables or a positive violation can improve a dual.
+  norm=sum(d*d for d,z in zip(g,y) if d>0 or z>0)
+  if not norm:break
+  # Polyak steps toward incumbent, with decreasing multiplier.
+  step=max(1,(2*limit-lb)//max(1,norm*max(1,(k+4)//6)))
+  new=[max(0,z+step*d) for z,d in zip(y,g)]
+  if new==y:break
+  y=new
+ return best,bestsol
+
+def integer_dual_cover(cores,weights,check,incumbent=None):
+ verts=sorted({i for c in cores for i in rankbits(c)});idx={v:i for i,v in enumerate(verts)};w=[weights[i] for i in verts];cs=tuple(sorted({sum(1<<idx[i] for i in rankbits(c)) for c in cores},key=int.bit_count))
+ # Initial cover: greedy ratio and remove redundant selected vertices.
+ def greedy(edges):
+  remain=list(edges);m=0
+  while remain:
+   freq=defaultdict(int)
+   for e in remain:
+    for i in rankbits(e):freq[i]+=1
+   i=min(freq,key=lambda i:w[i]/freq[i]);m|=1<<i;remain=[x for x in remain if not x&(1<<i)]
+  for i in sorted(rankbits(m),key=lambda i:-w[i]):
+   x=m^(1<<i)
+   if all(x&e for e in edges):m=x
+  return m
+ ans=greedy(cs) if incumbent is None else sum(1<<idx[i] for i in rankbits(incumbent) if i in idx);assert all(ans&c for c in cs)
+ best=sum(w[i] for i in rankbits(ans));calls=0;seen={}
+ def rec(edges,chosen,cost):
+  nonlocal ans,best,calls
+  calls+=1;check()
+  # Unit propagation and subsumption.
+  forced=0
+  for e in edges:
+   if not e:return
+   if e.bit_count()==1:forced|=e
+  if forced:
+   chosen|=forced;cost+=sum(w[i] for i in rankbits(forced));edges=tuple(e for e in edges if not e&forced)
+  if cost>=best:return
+  if not edges:best=cost;ans=chosen;return
+  edges=tuple(sorted(set(edges)));old=seen.get(edges)
+  if old is not None and old<=cost:return
+  seen[edges]=cost
+  pairs=[tuple(rankbits(e)) for e in edges if e.bit_count()==2];pairset=set(e for e in edges if e.bit_count()==2)
+  hyper=[tuple(rankbits(e)) for e in edges if e.bit_count()>2 and not any((1<<i)|(1<<j) in pairset for i in rankbits(e) for j in rankbits(e) if i<j)]
+  # Every integer completion has a cost multiple of the gcd of its weights.
+  # Round the half-integral lower bound upward to that lattice exactly.
+  active=0
+  for edge in edges:active|=edge
+  unit=reduce(gcd,(w[i] for i in rankbits(active)))
+  cutoff=((best-cost-1)//unit)*unit+1
+  lb,x=relax(pairs,hyper,w,cutoff,check,iterations=20 if calls<12 else 8)
+  
+  if lb>=2*cutoff-1:return
+  # If the relaxation solution is integer and covers the residual edges it
+  # is a valid candidate (not necessarily exact dual optimum).
+  selected=sum(1<<i for i,v in enumerate(x) if v==2);fractional=[i for i,v in enumerate(x) if v==1]
+  if all(e&selected for e in edges):
+   v=cost+sum(w[i] for i in rankbits(selected))
+   if v<best:best=v;ans=chosen|selected
+  freq=defaultdict(int)
+  for e in edges:
+   for i in rankbits(e):freq[i]+=1
+  # Branch on a fractional vertex, preferably one in many residual pairs.
+  violated=[e for e in edges if not selected&e and sum(x[i] for i in rankbits(e))<2]
+  candidates=[i for i in fractional if i in freq] or ([i for i in rankbits(min(violated,key=int.bit_count))] if violated else list(freq))
+  i=max(candidates,key=lambda i:(freq[i],-w[i]));bit=1<<i
+  # 0 branch removes vertex; unit constraints force its pair neighbors.
+  if x[i]>=1:
+   rec(tuple(e for e in edges if not e&bit),chosen|bit,cost+w[i]);rec(tuple(e&~bit for e in edges),chosen,cost)
+  else:
+   rec(tuple(e&~bit for e in edges),chosen,cost);rec(tuple(e for e in edges if not e&bit),chosen|bit,cost+w[i])
+ rec(cs,0,0)
+ answer=sum(1<<verts[i] for i in rankbits(ans));assert all(answer&c for c in cores)
+ return answer,calls
+
+class WideExactCover:
+ """Use certified dual bounds on large mixed hypergraphs only. The original
+ exact pair and small-cover fast paths remain unchanged."""
+ def __init__(self):self.last=0;self.size=0
+ def __call__(self,cores,weights,check):
+  if len(set(cores))<100 or not any(c.bit_count()>2 for c in cores):
+   ans=weighted_cover(cores,weights,check)
+  else:
+   allowed=0
+   for c in cores:allowed|=c
+   m=(self.last&allowed) if len(weights)==self.size else 0
+   left=[c for c in cores if not c&m]
+   while left:
+    check();freq=defaultdict(int)
+    for c in left:
+     for i in rankbits(c):freq[i]+=1
+    i=min(freq,key=lambda i:weights[i]/freq[i]);m|=1<<i;left=[c for c in left if not c>>i&1]
+   for i in sorted(rankbits(m),key=lambda i:-weights[i]):
+    x=m^(1<<i)
+    if all(x&c for c in cores):m=x
+   ans,_=integer_dual_cover(cores,weights,check,incumbent=m)
+  self.last=ans;self.size=len(weights);return ans
+
+"""Exact weighted hitting set for proven infeasible public requirements.
+Each returned bit is an excluded world/threshold. No score approximation.
+"""
+from functools import lru_cache
+
+
+def weighted_cover_legacy(cores,weights,check):
+ if not cores:return 0
+ # A strict superset of an existing core adds no restriction.
+ minimal=[]
+ for c in sorted(set(cores),key=int.bit_count):
+  if not any((c&x)==x for x in minimal):minimal.append(c)
+ incid={}
+ for j,c in enumerate(minimal):
+  for i in rankbits(c):incid[i]=incid.get(i,0)|(1<<j)
+ # If i's incidence set is included in j's, and j costs no more, i is never needed.
+ # Keep exactly one representative for equal sets and weights.
+ vertices=sorted(incid,key=lambda i:(weights[i],-incid[i].bit_count(),i));keep=[]
+ for i in vertices:
+  if not any((incid[i]&incid[j])==incid[i] for j in keep):keep.append(i)
+ choices=[tuple(i for i in keep if c>>i&1) for c in minimal]
+ assert all(choices)
+ used=0;components=[]
+ for j in range(len(minimal)):
+  if used>>j&1:continue
+  rem=1<<j;last=0
+  while rem!=last:
+   last=rem
+   for i in keep:
+    if incid[i]&rem:rem|=incid[i]
+  components.append(rem);used|=rem
+ calls=[0]
+ @lru_cache(maxsize=250000)
+ def solve(rem):
+  if not rem:return 0,0
+  calls[0]+=1
+  if calls[0]&255==0:check()
+  j=min(rankbits(rem),key=lambda j:(len(choices[j]),-sum((incid[i]&rem).bit_count() for i in choices[j])))
+  best=(sum(weights[i] for i in keep)+1,0)
+  for i in sorted(choices[j],key=lambda i:(weights[i]/(incid[i]&rem).bit_count(),weights[i],i)):
+   sub=rem&~incid[i];cost,mask=solve(sub);cost+=weights[i]
+   if cost<best[0]:best=(cost,mask|(1<<i))
+  return best
+ def large_component(rem):
+  # Original branch-and-bound, applied after removing redundant constraints.
+  initial=tuple(minimal[j] for j in rankbits(rem));best=[sum(weights[i] for i in keep)+1,0];seen={}
+  def rec(cs,removed,cost):
+   if not cs:
+    if cost<best[0]:best[:]=cost,removed
+    return
+   if cost>=best[0]:return
+   old=seen.get(cs)
+   if old is not None and old<=cost:return
+   seen[cs]=cost
+   if len(seen)&255==0:check()
+   used=0;lb=0
+   for c in sorted(cs,key=int.bit_count):
+    if not c&used:
+     used|=c;lb+=min(weights[i] for i in rankbits(c) if i in keep)
+   if cost+lb>=best[0]:return
+   c=min(cs,key=lambda c:sum(1 for i in rankbits(c) if i in keep))
+   for i in sorted((i for i in rankbits(c) if i in keep),key=lambda i:(weights[i],-sum(bool(k&(1<<i)) for k in cs))):
+    bit=1<<i;rec(tuple(x for x in cs if not x&bit),removed|bit,cost+weights[i])
+  rec(initial,0,0);return best[1]
+ ans=0
+ for rem in components:
+  ans|=solve(rem)[1] if rem.bit_count()<=12 else large_component(rem)
+ assert all(ans&c for c in cores)
+ return ans
+
+"""Root symmetry of consecutive adverse ranks. We do not collapse worlds.
+Permuting two consecutive *missing* ranks preserves every comparison with a
+visible card and the winner's partnership. Unlimited outside entries make the
+identity of the winning defender irrelevant to the next trick. It bijects legal
+public observation histories, preserving world probabilities. Therefore an
+infeasible requirement core remains infeasible under any such rank permutation.
+"""
+
+from collections import deque
+
+class CoreSymmetry:
+ def __init__(self,missing,N):
+  self.N=N;self.missing=tuple(missing);self.swaps=[];self.ops={};self.public_cache={};self.runs=[]
+  for i,r in enumerate(missing):
+   if i and r==missing[i-1]+1:self.runs[-1].append(i)
+   else:self.runs.append([i])
+  for i in range(len(missing)-1):
+   if missing[i+1]!=missing[i]+1:continue
+   # World labels are binary seat allocations; swap ownership bits i/i+1.
+   a=1<<i;b=1<<(i+1)
+   left=sum(1<<j for j in range(N) if j&a and not j&b)
+   right=sum(1<<j for j in range(N) if j&b and not j&a)
+   self.swaps.append((left,right,b-a))
+  self.seen=set()
+ def canonical_public(self,st,need):
+  # At the start of a new trick all previous comparisons are irrelevant.
+  # Re-label consecutive missing ranks so the already observed West ranks,
+  # then East ranks, occupy canonical slots. Relabel every required world
+  # with the same permutation. The actual play witness remains uncanonicalized.
+  if st[7]!=0 or not(st[2]|st[3]):return st,need
+  key=st[2],st[3];got=self.public_cache.get(key)
+  if got is None:
+   ws,es=key;neww=ws;newe=es;ops=[]
+   for run in self.runs:
+    if len(run)<2:continue
+    old=[self.missing[i] for i in run];ww=[i for i in run if ws>>self.missing[i]&1];ee=[i for i in run if es>>self.missing[i]&1];rest=[i for i in run if i not in ww and i not in ee];desired=ww+ee+rest
+    if desired==list(run):continue
+    for r in old:neww&=~(1<<r);newe&=~(1<<r)
+    for i in run[:len(ww)]:neww|=1<<self.missing[i]
+    for i in run[len(ww):len(ww)+len(ee)]:newe|=1<<self.missing[i]
+    current=list(run)
+    for j,wanted in enumerate(desired):
+     k=current.index(wanted)
+     if j!=k:ops.append(self.op(run[j],run[k]));current[j],current[k]=current[k],current[j]
+   got=neww,newe,tuple(ops)
+   if len(self.public_cache)<100000:self.public_cache[key]=got
+  ws,es,ops=got
+  if not ops:return st,need
+  for op in ops:need=self.swap(need,op)
+  return (st[0],st[1],ws,es,*st[4:]),need
+ def op(self,i,j):
+  if i>j:i,j=j,i
+  key=i,j
+  if key not in self.ops:
+   a,b=1<<i,1<<j
+   left=sum(1<<w for w in range(self.N) if w&a and not w&b)
+   right=sum(1<<w for w in range(self.N) if w&b and not w&a)
+   self.ops[key]=left,right,b-a
+  return self.ops[key]
+ def swap(self,mask,op):
+  a,b,s=op;ret=0;offset=0;allmask=(1<<self.N)-1
+  while mask:
+   x=mask&allmask;ret|=((x&~(a|b))|((x&a)<<s)|((x&b)>>s))<<offset
+   mask>>=self.N;offset+=self.N
+  return ret
+ def expand(self,core,check,cap=192):
+  # Full BFS orbit up to a bounded number; omitted images merely weaken the
+  # lower bound, never cause an incorrect exclusion. Deduplicate globally.
+  if core in self.seen:return []
+  local={core};q=deque([core]);out=[]
+  while q and len(local)<cap:
+   k=q.popleft()
+   if k not in self.seen:self.seen.add(k);out.append(k)
+   for op in self.swaps:
+    t=self.swap(k,op)
+    if t not in local:
+     local.add(t);q.append(t)
+     if len(local)>=cap:break
+   if len(local)&31==0:check()
+  # Ensure the originally demonstrated core is never dropped at a cap.
+  return out
+
+
+
+
+
+
+from time import perf_counter
+from heapq import heappop,heappush
+
+def shrink_core(mask,feasible,check=lambda:None):
+ """Find an inclusion-minimal infeasible subset by eliminating whole blocks.
+ Starting mask is known infeasible. Every deletion is accepted only after
+ an exact feasibility test. Splitting recursively avoids checking hundreds
+ of irrelevant world requirements one at a time.
+ """
+ core=mask
+ def remove(bits):
+  nonlocal core
+  bits&=core
+  if not bits:return
+  check();sub=core&~bits
+  if sub and not feasible(sub):core=sub;return
+  if bits.bit_count()==1:return
+  split=bits.bit_length()//2;left=bits&((1<<split)-1)
+  if not left or left==bits:
+   ranks=list(rankbits(bits));left=sum(1<<j for j in ranks[:len(ranks)//2])
+  remove(left);remove(bits&~left)
+ remove(mask)
+ return core
+
+def learn_disjoint_cores(mask,feasible,check,cores,limit=8,conflict=None):
+ """Learn several independent infeasible subsets before re-solving cover.
+ Every appended core is proven infeasible on its own. If the remainder is
+ feasible, stop; no world is excluded from the actual optimization problem.
+ """
+ remaining=mask
+ for k in range(limit):
+  if not remaining or (k and feasible(remaining)):break
+  seed=conflict(remaining) if conflict else remaining
+  core=shrink_core(seed,feasible,check);cores.append(core);remaining&=~core
+
+class FeasibleSolver(TargetSolver):
+ def __init__(self,*a,**kw):super().__init__(*a,**kw);self.fc={};self.target_cores={};self.target_symmetry={};self.public_symmetry=CoreSymmetry(self.mr,self.N);self.wide=self.N>=128;self.cover_solver=WideExactCover() if self.N==256 else (weighted_cover if self.wide else weighted_cover_legacy)
+ def feasible(self,st,t,need):
+  if not need or t<=0:return True
+  
+  if self.wide:st,need=self.public_symmetry.canonical_public(st,need)
+  n,s,*_=st
+  if t>max(n.bit_count(),s.bit_count())+bool(st[7]):return False
+  key=(st,t,need);got=self.fc.get(key)
+  if got is not None:return got
+  self.calls+=1
+  if self.calls&1023==0:self.check_budget()
+  if len(self.fc)>self.limit_states:raise ComplexityLimit('limite états faisabilité')
+  if st[7]==0 or (st[6]+st[7])%2==0:
+   moves=sorted(self.decl_moves(st),key=lambda x:-x[1]);out=False
+   for seat,r,_ in moves:
+    ns,g=self.advance(st,seat,r)
+    if self.feasible(ns,t-g,need):out=True;break
+  else:
+   out=True
+   for seat,r,legal in self.defender_moves(st,need):
+    ns,g=self.advance(st,seat,r)
+    if not self.feasible(ns,t-g,legal):out=False;break
+  self.fc[key]=out;return out
+ def conflict_target(self,st,t,need,memo=None):
+  """Extract a valid smaller infeasible core from the failed AND/OR proof.
+  The returned mask is expressed in the original (not canonicalized) world
+  labels. A declarer OR-node combines a failing subset for every action;
+  a defensive AND-node needs only one failing public observation.
+  """
+  if memo is None:memo={}
+  key=st,t,need
+  if key in memo:return memo[key]
+  self.check_budget();n,s,*_=st
+  if not need or t<=0:raise AssertionError('conflict requested for success')
+  if t>max(n.bit_count(),s.bit_count())+bool(st[7]):return need&-need
+  if st[7]==0 or (st[6]+st[7])%2==0:
+   core=0
+   for seat,r,_ in self.decl_moves(st):
+    ns,g=self.advance(st,seat,r)
+    if core and not self.feasible(ns,t-g,core):continue
+    if self.feasible(ns,t-g,need):raise AssertionError('feasible declarer branch in failed proof')
+    core|=self.conflict_target(ns,t-g,need,memo)
+   if not core:core=need&-need
+  else:
+   for seat,r,legal in self.defender_moves(st,need):
+    ns,g=self.advance(st,seat,r)
+    if not self.feasible(ns,t-g,legal):core=self.conflict_target(ns,t-g,legal,memo);break
+   else:raise AssertionError('no failing defender branch')
+  if len(memo)<100000:memo[key]=core
+  return core
+ def optimize(self,t):
+  poss=sum(1<<j for j in range(self.N) if self.feasible(self.root,t,1<<j));print('individual bound',t,self.weight(poss)/self.denom,flush=True)
+  if self.feasible(self.root,t,poss):return poss
+  # Constraint generation: cheapest set of worlds to exclude that intersects
+  # every already proven infeasible core. This provides a rigorous upper bound.
+  cores=self.target_cores.setdefault(t,[]);checks=0;resumed=bool(cores);sym=self.target_symmetry.setdefault(t,CoreSymmetry(self.mr,self.N));sym.seen.update(cores)
+  def cover():return poss^self.cover_solver(cores,self.weights,self.check_budget)
+  while True:
+   m=cover();checks+=1;self.check_budget()
+   if self.feasible(self.root,t,m):print('checks',checks,'cores',len(cores),flush=True);return m
+   # Keep the stable single-core tie-break on smaller successful searches;
+   # batch conflicting cores on resumed or genuinely wide searches.
+   fresh=[]
+   if resumed or len(cores)>=100:learn_disjoint_cores(m,lambda sub:self.feasible(self.root,t,sub),self.check_budget,fresh,conflict=(lambda sub:self.conflict_target(self.root,t,sub)) if self.wide else None)
+   else:
+    seed=self.conflict_target(self.root,t,m) if self.wide else m
+    fresh.append(shrink_core(seed,lambda sub:self.feasible(self.root,t,sub),self.check_budget))
+   for core in fresh:
+    if self.wide:cores.extend(sym.expand(core,self.check_budget))
+    else:cores.append(core)
+
+  return 0
+
+
+
+
+
+from time import perf_counter
+class JointSolver(FeasibleSolver):
+ def __init__(self,*a,**kw):super().__init__(*a,**kw);self.jc={}
+ def joint(self,st,need):
+  if not need:return True
+  
+  if self.wide:st,need=self.public_symmetry.canonical_public(st,need)
+  n,s,*_=st
+  if need.bit_length()>self.N*(max(n.bit_count(),s.bit_count())+bool(st[7])):return False
+  key=st,need;got=self.jc.get(key)
+  if got is not None:return got
+  self.calls+=1
+  if self.calls&1023==0:self.check_budget()
+  if len(self.jc)>self.limit_states:raise ComplexityLimit('limite états joint')
+  if st[7]==0 or (st[6]+st[7])%2==0:
+   out=False
+   for seat,r,_ in sorted(self.decl_moves(st),key=lambda x:-x[1]):
+    ns,g=self.advance(st,seat,r)
+    if self.joint(ns,need>>self.N if g else need):out=True;break
+  else:
+   out=True;worlds=0;z=need
+   while z:worlds|=z&self.all;z>>=self.N
+   for seat,r,legal in self.defender_moves(st,worlds):
+    ns,g=self.advance(st,seat,r);sub=need&(legal*self.rep)
+    if not self.joint(ns,sub>>self.N if g else sub):out=False;break
+  self.jc[key]=out;return out
+ def conflict_joint(self,st,need,memo=None):
+  if memo is None:memo={}
+  key=st,need
+  if key in memo:return memo[key]
+  self.check_budget();n,s,*_=st
+  if not need:raise AssertionError('conflict requested for success')
+  bound=self.N*(max(n.bit_count(),s.bit_count())+bool(st[7]))
+  if need.bit_length()>bound:return 1<<(need.bit_length()-1)
+  if st[7]==0 or (st[6]+st[7])%2==0:
+   core=0
+   for seat,r,_ in self.decl_moves(st):
+    ns,g=self.advance(st,seat,r);sub=need>>self.N if g else need;reduced=core>>self.N if g else core
+    if reduced and not self.joint(ns,reduced):continue
+    if self.joint(ns,sub):raise AssertionError('feasible declarer branch in failed proof')
+    c=self.conflict_joint(ns,sub,memo);core|=c<<self.N if g else c
+   if not core:core=need&-need
+  else:
+   worlds=0;z=need
+   while z:worlds|=z&self.all;z>>=self.N
+   for seat,r,legal in self.defender_moves(st,worlds):
+    ns,g=self.advance(st,seat,r);sub=need&(legal*self.rep);sub=sub>>self.N if g else sub
+    if not self.joint(ns,sub):
+     c=self.conflict_joint(ns,sub,memo);core=c<<self.N if g else c;break
+   else:raise AssertionError('no failing defender branch')
+  if len(memo)<100000:memo[key]=core
+  return core
+ def witness_order(self,st):
+  moves=list(self.decl_moves(st))
+  # The numerical proof is unchanged. For third hand, preserve an already
+  # winning partner card, otherwise prefer the smallest winning cover.
+  if st[7]==2:
+   high=st[8];winner=st[9]
+   if winner%2==0:return sorted(moves,key=lambda x:x[1])
+   return sorted(moves,key=lambda x:(0 if x[1]>high else 1,x[1]))
+  return sorted(moves,key=lambda x:-x[1])
+ def witness_joint(self,need,max_depth=None):
+  policy={};count=0
+  def visit(st,need,h):
+   nonlocal count
+   if max_depth is not None and len(h)>=max_depth:return
+   count+=1
+   if count&1023==0:self.check_budget()
+   if count>150000:raise ComplexityLimit("témoin trop grand")
+   if st[7]==0 and not(st[0]|st[1]):return
+   if st[7]==0 or (st[6]+st[7])%2==0:
+    for seat,r,_ in self.witness_order(st):
+     ns,g=self.advance(st,seat,r);sub=need>>self.N if g else need
+     if self.joint(ns,sub):policy[h]=(seat,r);visit(ns,sub,h+((seat,r),));return
+    raise AssertionError('no witness')
+   else:
+    for seat,r,legal in self.defender_moves(st,self.belief(*st[2:6])):
+     ns,g=self.advance(st,seat,r);sub=need&(legal*self.rep);visit(ns,sub>>self.N if g else sub,h+((seat,r),))
+  visit(self.root,need,());return {'policy':policy,'value':need,'tails':self.fractions(need),'mean':sum(self.fractions(need))}
+ def max_joint(self):
+  poss=getattr(self,'max_poss',None)
+  if poss is None:
+   poss=0
+   for t in range(1,self.M+1):
+    for j in range(self.N):
+     if self.feasible(self.root,t,1<<j):poss|=1<<(j+(t-1)*self.N)
+   self.max_poss=poss
+  weights=self.weights*self.M;cores=getattr(self,'max_cores',None)
+  if cores is None:cores=[c<<((t-1)*self.N) for t,cs in self.target_cores.items() for c in cs];self.max_cores=cores
+  checks=0;sym=CoreSymmetry(self.mr,self.N);sym.seen.update(cores)
+  def cover():return poss^self.cover_solver(cores,weights,self.check_budget)
+  while True:
+   m=cover();checks+=1;self.check_budget()
+   if self.joint(self.root,m):print('joint checks',checks,'cores',len(cores),flush=True);return m
+   fresh=[];learn_disjoint_cores(m,lambda sub:self.joint(self.root,sub),self.check_budget,fresh,conflict=(lambda sub:self.conflict_joint(self.root,sub)) if self.wide else None)
+   for core in fresh:
+    if self.wide:cores.extend(sym.expand(core,self.check_budget))
+    else:cores.append(core)
+   if checks%20==0:print('joint progress',checks,self.score(m)/self.denom,len(self.jc),flush=True)
+ def optimize_split(self,target=None):
+  # Exact optimization conditional on the initial declarer move. Any legal
+  # public policy must start with one of these moves. The weighted sum of
+  # individually possible thresholds is a rigorous upper bound per move.
+  # Return a proved optimum only when EVERY other opening is ruled out.
+  self.wide=True;self.cover_solver=weighted_cover
+  weights=self.weights if target else self.weights*self.M;moves=[]
+  score=self.weight if target else self.score
+  for seat,r,_ in self.decl_moves(self.root):
+   st,g=self.advance(self.root,seat,r);assert not g
+   poss=0
+   if target:
+    poss=sum(1<<j for j in range(self.N) if self.feasible(st,target,1<<j))
+   else:
+    for t in range(1,self.M+1):
+     poss|=sum(1<<j for j in range(self.N) if self.feasible(st,t,1<<j))<<((t-1)*self.N)
+   moves.append((score(poss),seat,r,st,poss))
+  best=0;bestmask=0
+  for bound,seat,r,st,poss in sorted(moves,reverse=True):
+   if bound<=best:continue
+   self.check_budget();cores=[];sym=CoreSymmetry(self.mr,self.N)
+   test=(lambda m:self.feasible(st,target,m)) if target else (lambda m:self.joint(st,m))
+   conflict=(lambda m:self.conflict_target(st,target,m)) if target else (lambda m:self.conflict_joint(st,m))
+   while True:
+    m=poss^weighted_cover(cores,weights,self.check_budget);ub=score(m)
+    if ub<=best:break
+    if test(m):best=ub;bestmask=m;break
+    fresh=[];learn_disjoint_cores(m,test,self.check_budget,fresh,conflict=conflict)
+    for core in fresh:cores.extend(sym.expand(core,self.check_budget))
+  assert self.feasible(self.root,target,bestmask) if target else self.joint(self.root,bestmask)
+  return bestmask
+ def max_split(self):return self.optimize_split()
+
+"""A short, honest reader for the first two turns of a certified public policy."""
+from collections import defaultdict
+from fractions import Fraction
+NAMES={12:'l’As',11:'le Roi',10:'la Dame',9:'le Valet',8:'le 10',7:'le 9',6:'le 8',5:'le 7',4:'le 6',3:'le 5',2:'le 4',1:'le 3',0:'le 2',-1:'une défausse'}
+FR='23456789VDRA' # rank formatting is separate (10 needs a distinct token)
+
+
+def frcard(r):return {12:'A',11:'R',10:'D',9:'V',8:'10',7:'9',6:'8'}.get(r,str(r+2) if r>=0 else 'chicane')
+def holding(cards): return ''.join(frcard(r) for r in sorted(cards,reverse=True))
+def cardlist(rs):
+ return ' / '.join(frcard(r) for r in sorted(rs,reverse=True))
+def cap(s):return s[0].upper()+s[1:] if s else s
+
+def one_turn(P,h,ns,missing):
+ lead=P.get(h)
+ if lead is None:return None
+ seat,rank=lead;other=2-seat
+ replies=[]
+ for k,(p,r) in P.items():
+  if len(k)==len(h)+2 and k[:len(h)]==h and k[len(h)]==lead and p==other:replies.append((k[-1][1],r))
+ replies.sort()
+ played={r for _,r in h if r>=0};hand=[r for r in ns[seat] if r not in played];otherhand=[r for r in ns[other] if r not in played]
+ active_missing=missing-played
+ ordinary=[(d,r) for d,r in replies if d>=0] or replies
+ default=ordinary[0][1] if ordinary else -1
+ # A leading low card toward a named intermediate, otherwise literal action.
+ if rank<=5 and default>=6:
+  title=f'jouer petit vers {NAMES[default]}'
+ elif rank<=5:
+  title=f'jouer petit depuis {holding(hand)}'
+ elif rank>=11 and not any(x>rank for x in active_missing):title=f'tirer {NAMES[rank]}'
+ else:title=f'présenter {NAMES[rank]}'
+ # Human phrasing distinguishes a defensive cover from a card merely
+ # supplied under an already winning lead, and names the actual third card.
+ literal=title
+ if rank>=6 and not title.startswith('tirer ') and default>=0:
+  if default<rank:
+   default_cases=[d for d,r in replies if r==default]
+   if all(d<rank for d in default_cases):literal=title+' et laisser courir'
+   else:literal=title+' et fournir '+(NAMES[default] if default>=6 else 'petit')+' de l’autre main'
+  elif default>rank:literal=title+' et jouer '+NAMES[default]+' de l’autre main'
+ elif title.startswith('tirer ') and default>=9:
+  literal=title+' en fournissant '+NAMES[default]+' de l’autre main'
+ groups=defaultdict(list)
+ for d,r in replies:
+  if r!=default:groups[r].append(d)
+ exceptions=[]
+ for r,ds in sorted(groups.items(),key=lambda z:max(z[1]),reverse=True):
+  # A single group may include both covering and non-covering defensive cards.
+  # Only say "prendre" if the defender is actually highest at that moment.
+  if r==-1:action='défausser de l’autre main'
+  elif all(d>rank and r>d for d in ds):action=f'prendre avec {NAMES[r]}'
+  elif r<rank:action=f'fournir {NAMES[r]}' if r>=6 else f'fournir le {frcard(r)}'
+  elif r>rank:action=f'jouer {NAMES[r]} de l’autre main'
+  else:action=f'jouer {NAMES[r]}'
+  if ds==[-1]:condition='si le deuxième joueur ne fournit pas'
+  elif -1 in ds:condition=f'si le deuxième joueur fournit {cardlist([x for x in ds if x>=0])} ou ne fournit pas'
+  elif all(d>rank for d in ds):
+   if rank>=8:condition='s’il est couvert par '+(NAMES[ds[0]] if len(ds)==1 else cardlist(ds))
+   elif rank<=5:condition='si le premier adversaire intercale '+(NAMES[ds[0]] if len(ds)==1 else cardlist(ds))
+   else:condition='si le premier adversaire fournit '+cardlist(ds)
+  else:condition=f'si le deuxième joueur fournit {cardlist(ds)}'
+  exceptions.append(f'{action} {condition}')
+
+ return {'title':title,'literal_title':literal,'exceptions':exceptions,'lead':lead,'default':default,'replies':replies}
+
+def describe(W,eng,target=None):
+ P=W['policy'];ns={0:tuple(rankbits(eng.n)),2:tuple(rankbits(eng.s))};missing=set(eng.mr)
+ first=one_turn(P,(),ns,missing)
+ if first is None:return {'title':'—','why':'','continuation':'','advanced':[],'complete':False,'first_action':''}
+ lead=first['lead'];title=cap(first['literal_title'])+'.'
+ # A compact, literal condition derived from the witness, never an invented card.
+ exceptions=first['exceptions']
+ if len(exceptions)<=2 and exceptions:title=title[:-1]+' ; '+', '.join(exceptions)+'.'
+ why='';reply=first['default'];high=[r for r in ns[2-lead[0]] if r>reply] if reply>=0 else []
+ if lead[1]<=5 and reply>=6 and any(r>reply for r in missing) and high:
+  # The policy actually uses higher cards to beat a defensive interposition.
+  covers=[(d,r) for d,r in first['replies'] if d>=0 and d>reply and r>d]
+  if covers:why='On joue à l’économie : garder les gros honneurs permet de prendre un honneur intercalé et de poursuivre l’impasse.'
+ # Exact next-round actions grouped by whether the first round was won.
+ second=[]
+ for h in P:
+  if len(h)!=4:continue
+  q=one_turn(P,h,ns,missing)
+  if q is None:continue
+  won=max(h,key=lambda a:a[1])[0]%2==0
+  cards=tuple(r for p,r in h if p%2==1)
+  second.append((won,cards,q['title'],q['exceptions'],q['lead']))
+ groups=defaultdict(set)
+ for won,cards,act,ex,nextlead in second:groups[won].add(act)
+ continuation='';variants=sorted({x[2] for x in second});complete=False
+ repeats=bool(second) and any(x[0] for x in second) and all(x[4][0]==lead[0] and x[4][1]<=5 for x in second if x[0])
+ lost={x[2] for x in second if not x[0]}
+ if lead[1]<=5 and reply>=6 and repeats and lost and len(lost)==1:
+  continuation='Si le premier pli est gagné, renouveler l’impasse ; s’il est perdu, '+next(iter(lost))+'.'
+  above=sorted(r for r in missing if r>reply and r<max(ns[2-lead[0]]))
+  if len(above)==2 and len([r for r in high if r>max(above)])>=2:
+   title='Faire la double impasse en commençant petit vers '+NAMES[reply]+'.'
+ elif len(variants)==1:continuation='Puis '+variants[0]+'.'
+ elif len(groups)<=2 and all(len(g)==1 for g in groups.values()) and True in groups and False in groups:
+  continuation='Si le premier pli est gagné, '+next(iter(groups[True]))+' ; sinon, '+next(iter(groups[False]))+'.'
+ else:
+  # Only emit a branch for which every observed case agrees; the complete
+  # first-two-round table remains in a closed details panel.
+  stable=[(won,next(iter(g))) for won,g in groups.items() if len(g)==1]
+  if len(stable)==1:continuation=('Si le premier pli est gagné, ' if stable[0][0] else 'Si le premier pli est perdu, ')+stable[0][1]+'.'
+ # The common cash-then-finesse safety pattern may have a simple exception
+ # (the targeted honor has already fallen or one defender showed a void).
+ if not continuation and lead[1]<=5 and any(d<0 and r>=11 for d,r in first['replies']):
+  void_cases=[act for won,cards,act,ex,nextlead in second if cards[0]<0]
+  if len(set(void_cases))==1 and void_cases:
+   reply_void=next(r for d,r in first['replies'] if d<0);continuation='Si le premier flanc est chicane, prendre avec '+NAMES[reply_void]+' puis '+void_cases[0]+'.'
+ if not continuation and lead[1]>=11 and len(variants)==2:
+  cash=[x for x in variants if x.startswith('tirer ')];finesse=[x for x in variants if x.startswith(('jouer petit vers ','présenter '))]
+  if len(cash)==len(finesse)==1:
+   # Find an exact observed-card predicate, not a heuristic explanation.
+   predicates=[]
+   for h in sorted(missing,reverse=True):
+    if h<9:continue
+    predicates.append((lambda cards,h=h:h in cards, f'{NAMES[h]} est tombé'+('e' if h==10 else ''),h))
+    for side in (0,1):predicates.append((lambda cards,h=h,side=side:h in cards or cards[side]<0, f'{NAMES[h]} est tombé'+('e' if h==10 else '')+(' ou que l’adversaire qui a fourni en deuxième est chicane' if side==0 else ' ou que le quatrième joueur est chicane'),h))
+   for pred,condition,h in predicates:
+    if all((act==cash[0])==pred(cards) for won,cards,act,ex,nextlead in second):
+     continuation='Puis '+finesse[0]+' ; si '+condition+', '+cash[0]+'.'
+     if finesse[0].startswith('jouer petit vers '):
+      # Both the interposed-honor and the alternative branch have been verified.
+      continuation='Puis faire l’impasse '+('au '+NAMES[h][3:] if NAMES[h].startswith('le ') else 'à '+NAMES[h])+' ; si '+condition+', '+cash[0]+'.'
+     why='Le coup de sonde traite la chute immédiate de l’honneur avant de tenter l’impasse.'
+     break
+ if not why and lead[1]>=11 and any('vers' in x[2] for x in second) and not any(r>lead[1] for r in missing):
+  why='Un coup de sonde peut capturer un honneur sec avant le maniement d’impasse.'
+ if not why and target is not None:
+  why='Parmi les lignes qui donnent la meilleure chance de cet objectif, celle-ci conserve le meilleur rendement moyen.'
+ elif not why:why='Ce maniement maximise le nombre moyen de levées.'
+ # This is deliberately labelled a start if more than two decisions are required.
+ advanced=[]
+ qg=defaultdict(set)
+ for won,cards,act,ex,nextlead in second:qg[(act,tuple(ex))].add((won,cards))
+ for (act,ex),cases in sorted(qg.items()):
+  advanced.append({'action':cap(act)+('.' if not act.endswith('.') else ''), 'conditions':[(won,[frcard(r) for r in cards]) for won,cards in sorted(cases)],'exceptions':list(ex)})
+ return {'title':title,'why':why,'continuation':continuation,'advanced':advanced,'complete':complete,'first_action':('N' if lead[0]==0 else 'S')+':'+RANKS[lead[1]],'first_replies':[(frcard(d),frcard(r)) for d,r in first['replies']]}
+
+def second_round_rules(W,eng):
+ from functools import lru_cache
+ P=W['policy'];ns={0:tuple(rankbits(eng.n)),2:tuple(rankbits(eng.s))};missing=set(eng.mr);rows=[]
+ for h in P:
+  if len(h)!=4:continue
+  q=one_turn(P,h,ns,missing)
+  if q is not None:rows.append((max(h,key=lambda a:a[1])[0]%2==0,tuple(r for p,r in h if p%2),q['title']))
+ if not rows:return []
+ honors=tuple(r for r in sorted(missing,reverse=True) if r>=8)
+ preds=[('le pli est perdu',lambda w,d:not w),('le pli est gagné',lambda w,d:w),('le deuxième joueur ne fournit pas',lambda w,d:d[0]<0),('le quatrième joueur ne fournit pas',lambda w,d:d[1]<0),('les deux adversaires fournissent',lambda w,d:min(d)>=0)]
+ for r in honors:
+  nm=NAMES[r];preds.extend([(nm+' tombe',lambda w,d,r=r:r in d),(nm+' est fourni en deuxième',lambda w,d,r=r:r==d[0]),(nm+' est fourni en quatrième',lambda w,d,r=r:r==d[1])])
+ if len(honors)>1:
+  label=cardlist(honors);preds.extend([('deux cartes parmi '+label+' tombent',lambda w,d:all(x in honors for x in d)),('une carte parmi '+label+' tombe',lambda w,d:sum(x in honors for x in d)==1),('une carte parmi '+label+' est fournie en deuxième',lambda w,d:d[0] in honors)])
+ candidates=preds+[(a+' et '+b,lambda w,d,fa=fa,fb=fb:fa(w,d) and fb(w,d)) for i,(a,fa) in enumerate(preds) for b,fb in preds[i+1:]]
+ bits=(1<<len(rows))-1;act_masks={};masks={}
+ for i,row in enumerate(rows):act_masks[row[2]]=act_masks.get(row[2],0)|(1<<i)
+ for label,fn in candidates:
+  m=sum(1<<i for i,row in enumerate(rows) if fn(*row[:2]))
+  if m and (m not in masks or len(label)<len(masks[m])):masks[m]=label
+ @lru_cache(maxsize=40000)
+ def search(left,depth):
+  for act,mask in act_masks.items():
+   if left&mask==left:return (('Sinon',act),)
+  if depth<=1:return None
+  best=None;choices={}
+  for mask,label in masks.items():
+   hit=left&mask
+   if not hit or hit==left:continue
+   for act,am in act_masks.items():
+    if hit&am==hit:
+     if hit not in choices or len(label)<len(choices[hit][0]):choices[hit]=label,act
+     break
+  for hit,(label,act) in sorted(choices.items(),key=lambda z:(-z[0].bit_count(),len(z[1][0]))):
+   rest=search(left^hit,depth-1)
+   if not rest:continue
+   option=(('Si '+label,act),)+rest
+   if best is None or (len(option),sum(len(a)+len(b) for a,b in option))<(len(best),sum(len(a)+len(b) for a,b in best)):best=option
+  return best
+ out=search(bits,5)
+ if not out:return []
+ merged=[]
+ for cond,act in out:
+  if merged and merged[-1][1]==act and cond.startswith('Si ') and merged[-1][0].startswith('Si '):merged[-1]=(merged[-1][0]+' ou si '+cond[3:],act)
+  else:merged.append((cond,act))
+ return [f'{"Puis" if len(merged)==1 else cond}, {act}.' for cond,act in merged]
+
+_original_describe=describe
+def describe(W,eng,target=None):
+ ans=_original_describe(W,eng,target);turns={a['action'] for a in ans['advanced']}
+ ans['rules']=second_round_rules(W,eng) if len(turns)>=3 else []
+ if len(turns)>=3 and 'double impasse' not in ans['title']:
+  ans['continuation']='Au deuxième tour, appliquer le premier cas qui convient : '+' '.join(ans['rules']) if ans['rules'] else 'La suite dépend du premier pli : utiliser le parcours guidé.'
+ # A branch with a specific card selection at the third round must be checked
+ # against every history before it is expressed as a bridge convention.
+ if 'double impasse' in ans['title']:
+  ns={0:tuple(rankbits(eng.n)),2:tuple(rankbits(eng.s))};missing=set(eng.mr);P=W['policy'];third=[]
+  for h in P:
+   if len(h)!=8 or max(h[:4],key=lambda a:a[1])[0]%2==0:continue
+   q=one_turn(P,h,ns,missing)
+   if q is None:continue
+   d=[(p,r) for p,r in h[4:] if p%2];first_defeat=max(h[:4],key=lambda a:a[1]);active=missing-{r for p,r in h if r>=0};honors=[r for r in active if r>=9];repeat=q['lead'][0]==h[0][0] and q['lead'][1]<=5
+   third.append((d[0]==(first_defeat[0],-1) and bool(honors),repeat,q['title']))
+  if third and any(x[1] for x in third) and all(x[0]==x[1] for x in third):
+   cash={x[2] for x in third if not x[1]}
+   if len(cash)==1:ans['continuation']+=' Puis renouveler l’impasse si le flanc qui a pris le premier pli est chicane et que le dernier honneur n’est pas tombé ; sinon, '+next(iter(cash))+'.'
+ if target is not None and W['tails'][target-1]==1 and W['mean']<Fraction(max(eng.score(v) for v in eng.frontier(eng.root)),eng.denom):
+  ans['why']='Ce maniement de sécurité privilégie cet objectif, même au prix d’un rendement moyen inférieur.'
+ ans['complete']=eng.M<=2
+ return ans
+
+
+def describe_joint(W,eng,target=None):
+ # The constraint engine certifies the chosen objective, but does not choose
+ # its maximum-mean tie-break. Never claim that it does.
+ ans=_original_describe(W,eng,target)
+ turns={a['action'] for a in ans['advanced']}
+ if len(turns)>=2 and 'double impasse' not in ans['title']:
+  rules=second_round_rules(W,eng)
+  ans['continuation']='Au deuxième tour, premier cas applicable : '+' '.join(rules) if rules else 'La suite dépend des cartes fournies ; suivre le parcours guidé.'
+ if target is not None:ans['why']='Cette ligne atteint la probabilité optimale de cet objectif.'
+ return ans
+
+# Short teaching projection. The complete witness and original conditional
+# rendering remain available; only the main text is shortened. No branch is
+# described unless every reachable public history satisfying it agrees.
+def concise_advice(W,eng,ans):
+ P=W['policy'];ns={0:tuple(rankbits(eng.n)),2:tuple(rankbits(eng.s))};missing=set(eng.mr)
+ first=one_turn(P,(),ns,missing)
+ ans['detail_title']=ans['title'];ans['detail_continuation']=ans['continuation']
+ if not first:return ans
+ if W.get('mean')==0:
+  ans['title']='Aucune levée contre une défense optimale.';ans['continuation']='';ans['has_suites']=False;return ans
+ # Use a conventional first action when the previous verified reader supplies
+ # one, otherwise the literal leading gesture and a single important exception.
+ title=ans['title'] if 'double impasse' in ans['title'] else cap(first['literal_title'])+'.'
+ ex=first['exceptions']
+ if 'double impasse' not in title:
+  if len(ex)==1 and len(title)+len(ex[0])<155:title=title[:-1]+' ; '+ex[0]+'.'
+  elif ex:
+   # Do not silently turn a normal response into an unconditional action
+   # when several legal exceptions have been moved behind the fold.
+   seat,rank=first['lead'];small=[(d,r) for d,r in first['replies'] if 0<=d<=5]
+   if rank>=6 and not first['title'].startswith('tirer ') and small and all(r<rank for d,r in small):title=cap(first['title'])+' et laisser courir si le premier adversaire fournit petit.'
+   elif rank<=5:
+    options={r for d,r in small}
+    if len(options)==1 and next(iter(options))>=6:title='Partir d’un petit de '+holding(ns[seat])+' ; mettre '+NAMES[next(iter(options))]+' si le premier adversaire fournit petit.'
+    else:title='Partir d’un petit de '+holding(ns[seat])+'.'
+   else:title=cap(first['title'])+'.'
+ firstlead=first['lead'];rows=[];third=[]
+ for h in P:
+  if len(h) not in (4,8):continue
+  q=one_turn(P,h,ns,missing)
+  if q is None:continue
+  root=h[:4];won=max(root,key=lambda x:x[1])[0]%2==0;d=tuple(r for p,r in root if p%2)
+  (rows if len(h)==4 else third).append((won,d,q['title'],root))
+ def unique(rs):
+  a={r[2] for r in rs};return next(iter(a)) if len(a)==1 else None
+ def action_seq(predicate):
+  selected=[r for r in rows if predicate(r)];a=unique(selected)
+  if not a:return ''
+  # Append a second cash only when ALL matching third-turn histories agree
+  # and all selected first-round histories actually have a third-turn branch.
+  b_rows=[r for r in third if predicate(r)];b=unique(b_rows)
+  if a.startswith('tirer ') and b and b.startswith('tirer ') and {r[3] for r in b_rows}=={r[3] for r in selected}:
+   return a+' et '+b[len('tirer '):]
+  return a
+ cont='';always=action_seq(lambda r:True)
+ if always:cont='Puis '+always+'.'
+ elif rows:
+  # A missed first trick is particularly informative in finesse maneuvers.
+  lost=action_seq(lambda r:not r[0]);haswon=any(r[0] for r in rows)
+  if lost and haswon and firstlead[1]>=6:
+   cont=('Si '+NAMES[firstlead[1]]+' perd, ' if 'laisser courir' in title else 'Si le premier pli est perdu, ')+lost+'.'
+  else:
+   # Binary complement is rigorous: every other reachable history must have
+   # the same action, and every exceptional history has the same alternative.
+   # This produces a natural cash-first line with one exception only.
+   distinct={r[2] for r in rows};binary=[]
+   honor_set=tuple(r for r in sorted(missing,reverse=True) if r>=8)
+   from itertools import combinations
+   predicates=[('le premier adversaire ne fournit pas',lambda row:row[1][0]<0),('le quatrième joueur ne fournit pas',lambda row:row[1][1]<0)]
+   for h in honor_set:predicates.append((NAMES[h]+' tombe',lambda row,h=h:h in row[1]))
+   if honor_set:
+    names=' ou '.join(NAMES[h] for h in honor_set)
+    predicates.append((names+' tombe',lambda row:any(h in row[1] for h in honor_set)))
+    absence=(NAMES[honor_set[0]]+' ne tombe pas') if len(honor_set)==1 else ('aucune des cartes '+cardlist(honor_set)+' ne tombe');predicates.append(('le premier adversaire ne fournit pas et '+absence,lambda row:row[1][0]<0 and not any(h in row[1] for h in honor_set)))
+   if len(distinct)==2:
+    for label,pred in predicates:
+     p=[r for r in rows if pred(r)];q=[r for r in rows if not pred(r)]
+     aa=unique(p);bb=unique(q)
+     if p and q and aa and bb and aa!=bb and len(q)>len(p):
+      # Both partitions are checked; no condition is assumed from frequency.
+      phrase=cap(bb)+' ; si '+label+', '+aa+'.'
+      if len(phrase)<=145:binary.append((len(q),-len(phrase),phrase))
+   if binary:
+    ans['title']=title;ans['continuation']=max(binary)[2];ans['has_suites']=True;return ans
+   # Find a simple observed-honor event with a unique continuation. Combine
+   # honors only when all their union histories really agree.
+   hs=[r for r in sorted(missing,reverse=True) if r>=8];candidates=[]
+   from itertools import combinations
+   for size in range(1,min(3,len(hs))+1):
+    for subset in combinations(hs,size):
+     pred=lambda row,subset=subset:any(x in row[1] for x in subset)
+     hit=[r for r in rows if pred(r)];act=action_seq(pred)
+     if hit and act and len(hit)<len(rows):candidates.append((len(hit),-size,subset,act))
+   ordinary=action_seq(lambda r:all(0<=d<=5 for d in r[1]))
+   if candidates:
+    _,_,subset,act=max(candidates,key=lambda x:x[:2]);names=' ou '.join(NAMES[r] for r in subset)
+    special='si '+names+' tombe, '+act
+    if ordinary and ordinary!=act:
+     usual=cap(ordinary)+' si les deux adversaires fournissent petit'
+     cont=usual+' ; '+special+'.' if len(usual)+len(special)<145 else usual+'.'
+    elif ordinary and ordinary==act:cont=cap(act)+' si les deux adversaires fournissent petit ou si '+names+' tombe.'
+    else:cont=cap(special)+'.'
+   elif ordinary and any(any(d<0 or d>=6 for d in r[1]) for r in rows):cont=cap(ordinary)+' si les deux adversaires fournissent petit.'
+   elif len(ans['continuation'])<=100 and not ans['continuation'].startswith(('Au deuxième tour','La suite dépend')):cont=ans['continuation']
+ # The long conditional details are never thrown away. In particular a
+ # summary of one branch is not presented as exhaustive.
+ ans['title']=title;ans['continuation']=cont
+ ans['has_suites']=bool(rows or ex or ans.get('detail_continuation'))
+ return ans
+
+_describe_normal_full=describe
+_describe_joint_full=describe_joint
+def describe(W,eng,target=None):return concise_advice(W,eng,_describe_normal_full(W,eng,target))
+def describe_joint(W,eng,target=None):return concise_advice(W,eng,_describe_joint_full(W,eng,target))
+
+# Readable detail projection, partitioned by exact observed-card sets.
+# Group only observations with identical actual actions; first and last
+# opponent refer to their chronological positions in the FIRST trick.
+def detail_card_set(cards, universe):
+ cards=set(cards);universe=set(universe);labels=[]
+ if -1 in cards:labels.append('ne fournit pas')
+ small=cards&set(range(6));available=universe&set(range(6))
+ if small:
+  if small==available and len(small)>1:labels.append('fournit petit')
+  else:labels.append('fournit '+', '.join(frcard(r) for r in sorted(small,reverse=True)))
+ honors=cards-set(range(-1,6))
+ if honors:labels.append('fournit '+', '.join(frcard(r) for r in sorted(honors,reverse=True)))
+ return ' ou '.join(labels)
+
+def readable_details(W,eng):
+ P=W['policy'];ns={0:tuple(rankbits(eng.n)),2:tuple(rankbits(eng.s))};missing=set(eng.mr)
+ first=one_turn(P,(),ns,missing)
+ if not first or W.get('mean')==0:return {'first':[],'second':[],'complex':False}
+ lead=first['lead'];groups=defaultdict(set)
+ for d,r in first['replies']:groups[r].add(d)
+ universe={d for d,r in first['replies']};first_rows=[]
+ for r,ds in sorted(groups.items(),key=lambda z:(-len(z[1]),-z[0])):
+  if r<0:action='Défausser.'
+  elif r>lead[1] and all(d<r and d>lead[1] for d in ds):action='Prendre avec '+NAMES[r]+'.'
+  else:action='Fournir '+NAMES[r]+'.'
+  first_rows.append({'condition':('Quelle que soit la carte du premier adversaire.' if ds==universe else 'Le premier adversaire '+detail_card_set(ds,universe)+'.'),'action':action,'cards':sorted(ds),'reply':r})
+ # The same two defensive cards fix a unique history in a deterministic
+ # public policy. Encode each action's rectangle(s) of legal observations.
+ observations={}
+ for h,action in P.items():
+  if len(h)!=4:continue
+  pair=tuple(r for p,r in h if p%2);assert len(pair)==2
+  if pair in observations:assert observations[pair]==action
+  observations[pair]=action
+ second_rows=[]
+ if observations:
+  by_action=defaultdict(set)
+  for pair,action in observations.items():by_action[action].add(pair)
+  first_universe={a for a,b in observations};last_universe={b for a,b in observations}
+  for (seat,r),pairs in sorted(by_action.items(),key=lambda z:(-len(z[1]),-z[0][1])):
+   # Exact card plus original holding, independent of N/S rotation.
+   action='Jouer '+NAMES[r]+' de '+holding(ns[seat])+'.'
+   if len(by_action)==1:conditions=[{'text':'Quel que soit le premier pli.','pairs':sorted(pairs)}]
+   else:
+    conditions=[];rest=set(pairs)
+    # Collapse a whole first-adversary or last-adversary class if uniform.
+    for axis,universe,label in [(0,first_universe,'Le premier adversaire'),(1,last_universe,'Le dernier adversaire')]:
+     good={v for v in universe if (allpairs:={pair for pair in observations if pair[axis]==v}) and allpairs<=rest}
+     if good:
+      selected={pair for pair in rest if pair[axis] in good};rest-=selected
+      conditions.append({'text':label+' '+detail_card_set(good,universe)+'.','pairs':sorted(selected)})
+    # First collapse the low-card category only where EVERY legally reachable
+    # pair in that category has this action (and was not already assigned).
+    # This avoids spelling out impossible repeated-rank observations.
+    def category(r):return -2 if 0<=r<=5 else r
+    cells=defaultdict(set)
+    for a,b in observations:cells[category(a),category(b)].add((a,b))
+    goodcells={cell for cell,pairs0 in cells.items() if pairs0<=rest}
+    rect=defaultdict(set)
+    for a in sorted({a for a,b in goodcells}):rect[frozenset(b for aa,b in goodcells if aa==a)].add(a)
+    for bs,aa in sorted(rect.items(),key=lambda z:(-len(z[0])*len(z[1]),sorted(z[1]))):
+     vals_a={a for a in first_universe if category(a) in aa};vals_b={b for b in last_universe if category(b) in bs}
+     selected={(a,b) for a,b in observations if a in vals_a and b in vals_b};assert selected and selected<=rest;rest-=selected
+     conditions.append({'text':'Le premier adversaire '+detail_card_set(vals_a,first_universe)+' ; le dernier '+detail_card_set(vals_b,last_universe)+'.','pairs':sorted(selected)})
+    # When a low card really matters, retain the exact rank matrix.
+    rectangles=defaultdict(set)
+    for a in sorted({a for a,b in rest}):rectangles[frozenset(b for aa,b in rest if aa==a)].add(a)
+    for bs,aa in sorted(rectangles.items(),key=lambda item:(-len(item[0])*len(item[1]),sorted(item[1]))):
+     selected={(a,b) for a,b in rest if a in aa and b in bs}
+     conditions.append({'text':'Le premier adversaire '+detail_card_set(aa,first_universe)+' ; le dernier '+detail_card_set(bs,last_universe)+'.','pairs':sorted(selected)})
+   second_rows.append({'action':action,'conditions':conditions,'lead':(seat,r)})
+ # Excessive detail is better left to the chronological exact guide. Never
+ # show a shortened list of exceptions as if it were exhaustive.
+ complex_case=sum(len(row['conditions']) for row in second_rows)>10
+ return {'first':first_rows,'second':second_rows,'complex':complex_case}
+
+_describe_readable_normal=describe
+_describe_readable_joint=describe_joint
+def describe(W,eng,target=None):
+ ans=_describe_readable_normal(W,eng,target);ans['suites']=readable_details(W,eng);return ans
+
+def describe_joint(W,eng,target=None):
+ ans=_describe_readable_joint(W,eng,target);ans['suites']=readable_details(W,eng);return ans
+
+# Standalone HTTP dictionary application. Concatenated after the exact engine and reader.
+import itertools, json, re, threading, time
+from pathlib import Path
+VERSION='V9-dual-entier-20261223-15'
+FR_IN={'R':'K','D':'Q','V':'J','X':'T'}
+FR_OUT={'K':'R','Q':'D','J':'V','T':'10'}
+LOW='765432'
+
+def french(s):return ''.join(FR_OUT.get(c,c) for c in s)
+def pattern_hand(s):
+ s=s.replace('10','T');s=re.sub(r'[\s,._-]','',s);known=[];xs=0
+ for c in s:
+  if c=='x':xs+=1;continue
+  k=FR_IN.get(c.upper(),c.upper())
+  if k not in RANKS:raise ValueError('Carte inconnue : '+c)
+  if k in known:raise ValueError('Une carte figure deux fois dans la même main.')
+  known.append(k)
+ return known,xs
+
+def materialize(n,s):
+ a,nx=pattern_hand(n);b,sx=pattern_hand(s)
+ if set(a)&set(b):raise ValueError('Une carte figure dans les deux mains.')
+ if len(a)+len(b)+nx+sx==0:raise ValueError('Entre les cartes de la couleur.')
+ free=[c for c in LOW if c not in a+b]
+ if nx+sx>len(free):raise ValueError('Trop de x : les petites cartes vont du 2 au 7.')
+ sort=lambda cs:''.join(c for c in RANKS[::-1] if c in cs)
+ examples=[]
+ for na in itertools.combinations(free,nx):
+  remain=[c for c in free if c not in na]
+  for sb in itertools.combinations(remain,sx):examples.append((sort(a+list(na)),sort(b+list(sb))))
+ return examples, bool(nx+sx)
+
+def canonical(n,s):
+ # Five visible cards: start with the shorter holding in the canonical
+ # representation. The 180° rotation exchanges the opponents and preserves
+ # every allocation probability and public strategy. The guide rotates back.
+ if len(n)+len(s)==5 and len(n)!=len(s):return (n,s,False) if len(n)<len(s) else (s,n,True)
+ return (n,s,False) if n>=s else (s,n,True)
+def flip_action(a):return ('S' if a[0]=='N' else 'N')+a[1:]
+def rotated(r,flip):
+ if not flip:return r
+ q=dict(r)
+ if 'north' in q:q['north'],q['south']=q['south'],q['north']
+ if 'root_actions' in q:q['root_actions']={flip_action(a):v for a,v in q['root_actions'].items()}
+ if 'max_advice' in q:q['max_advice']=dict(q['max_advice']);q['max_advice']['first_action']=flip_action(q['max_advice']['first_action'])
+ if 'rows' in q:q['rows']=[dict(x,first_action=flip_action(x['first_action'])) for x in q['rows']]
+ if 'history' in q:q['history']=[[(seat+2)%4,c] for seat,c in q['history']]
+ if 'seat' in q:q['seat']=(q['seat']+2)%4
+ return q
+
+class EarlyFrontierSolver(FrontierSolver):
+ def check_budget(self):
+  super().check_budget()
+  if self.peakfront>512 and self.pairs>250000:raise ComplexityLimit('frontière complexe : passer à la preuve par seuils')
+
+class Dictionary:
+ def __init__(self,path,limit=15):
+  self.path=path;self.limit=limit;self.lock=threading.RLock();self.latest_lock=threading.Lock();self.latest={};self.last=None;self.partial={};self.progress={};self.guides={};self.guide_lock=threading.Lock()
+  with self.connect() as c:c.execute('create table if not exists results(key text primary key, payload text not null)')
+ def connect(self):return self.path
+ def generation(self,client,generation):
+  if not client:return lambda:False
+  with self.latest_lock:
+   self.latest[client]=max(generation,self.latest.get(client,0))
+   if len(self.latest)>256:self.latest.pop(next(iter(self.latest)))
+  def stale():
+   with self.latest_lock:return self.latest.get(client)!=generation
+  return stale
+ def get(self,n,s,deep=False,stale=lambda:False):
+  if stale():raise Cancelled()
+  key=VERSION+'|'+n+'|'+s
+  with self.connect() as c:row=c.execute('select payload from results where key=?',(key,)).fetchone()
+  if row:return json.loads(row[0])
+  with self.lock:
+   if stale():raise Cancelled()
+   with self.connect() as c:row=c.execute('select payload from results where key=?',(key,)).fetchone()
+   if row:return json.loads(row[0])
+   t=time.perf_counter();e=EarlyFrontierSolver(n,s,max_seconds=min(self.limit,3.8) if not deep else 90,max_states=350000 if not deep else 700000,max_frontier=2500 if not deep else 70000,max_pairs=1500000 if not deep else 5000000,cancelled=stale);r=e.solve();self.last=(n,s,e);e.deadline=time.perf_counter()+4
+   mean=r['mean'];dist=[{'tricks':k,'percent':float(v)*100,'fraction':str(v)} for k,v in sorted(r['dist'].items(),reverse=True) if v]
+   rows=[];wm=e.witness(None,max_depth=12);maxadvice=describe(wm,e,None);maxadvice['guide_target']=0
+   for target in range(e.M,0,-1):
+    p=r['curve'][target-1];vals={a:v[target] for a,v in r['root_rows'].items()}
+    if not p or (p==1 and all(v==1 for v in vals.values())):continue
+    if stale():raise Cancelled()
+    w=wm if wm["tails"][target-1]==p else e.witness(target,max_depth=12);d=describe(w,e,target);d['target']=target;d['guide_target']=0 if w is wm else target;d['percent']=float(p)*100;d['fraction']=str(p);d['witness_mean']=float(w['mean']);d['alternative']=None
+    # Prefer an alternative that is an actual different opening action and
+    # has a complete certified optimal continuation for its stated probability.
+    candidates=sorted(((v,a) for a,v in vals.items() if 0<v<p and p-v>=Fraction(3,100)),reverse=True)
+    for value,action in candidates[:3]:
+     altw=e.witness(target,first_action=action,max_depth=12);altd=describe(altw,e,target)
+     if altd['title']!=d['title']:
+      d['alternative']={'title':altd['title'],'continuation':altd['continuation'],'percent':float(value)*100,'complete':bool(altd['continuation'])};break
+    rows.append(d)
+   out={'north':french(n),'south':french(s),'mean':float(mean),'mean_fraction':str(mean),'distribution':dist,'curve':[{'target':i+1,'percent':float(v)*100,'fraction':str(v)} for i,v in enumerate(r['curve'])],'rows':rows,'max_advice':maxadvice,'root_actions':{a:[str(x) for x in v] for a,v in r['root_rows'].items()},'runtime':round(time.perf_counter()-t,3),'exact':True}
+   with self.connect() as c:
+    c.execute('insert or replace into results values (?,?)',(key,json.dumps(out,ensure_ascii=False)))
+    c.execute('delete from results where rowid in (select rowid from results order by rowid desc limit -1 offset 500)')
+   return out
+ def guide(self,n,s,target,observed):
+  ex,_=materialize(n,s);a,b,flip=canonical(*ex[0]);key=(a,b,target)
+  with self.guide_lock:
+   item=self.guides.get(key)
+   if not item:
+    with self.lock:
+     with self.connect() as c:
+      maxproof=c.execute('select payload from results where key=?',(VERSION+'|joint|'+a+'|'+b+'|proof',)).fetchone() if target==0 else None
+      targetproof=c.execute('select payload from results where key=?',(VERSION+'|targets|'+a+'|'+b+'|proofs',)).fetchone() if target else None
+     masks=json.loads(targetproof[0]) if targetproof else {}
+     if maxproof or str(target) in masks:
+      e=JointSolver(a,b,max_seconds=60,max_states=1000000);need=int(maxproof[0]) if maxproof else int(masks[str(target)])<<((target-1)*e.N)
+      w=e.witness_joint(need);item=e,w['policy']
+     else:
+      e=self.last[2] if self.last and self.last[:2]==(a,b) else FrontierSolver(a,b,max_seconds=60,max_states=500000,max_frontier=40000,max_pairs=3000000)
+      e.deadline=time.perf_counter()+60;e.cancelled=None;e.solve()
+      if not 0<=target<=e.M:raise ValueError('Objectif inconnu.')
+      w=e.witness(target or None);item=(e,w['policy'])
+    if len(self.guides)>=3:self.guides.pop(next(iter(self.guides)))
+    self.guides[key]=item
+  e,policy=item;st=e.root;hist=();pending=list(observed);won=0
+  while True:
+   if st[7]==0 and not(st[0]|st[1]):return rotated({'history':[[seat,frcard(r)] for seat,r in hist],'finished':True,'won':won},flip)
+   if st[7]==0 or (st[6]+st[7])%2==0:seat,r=policy[hist]
+   else:
+    seat=(st[6]+st[7])%4
+    if not pending:return rotated({'history':[[p,frcard(r)] for p,r in hist],'seat':seat,'finished':False,'won':won},flip)
+    token=pending.pop(0).strip()
+    if token in ('-','–','chicane'):r=-1
+    else:
+     k=token.upper().replace('10','T');k=FR_IN.get(k,k)
+     if len(k)!=1 or k not in RANKS:raise ValueError('Carte inconnue.')
+     r=RANKS.index(k)
+    if r not in [r for p,r,m in e.defender_moves(st,e.belief(*st[2:6]))]:raise ValueError('Cette carte ne peut pas être jouée après les cartes déjà fournies.')
+   st,gain=e.advance(st,seat,r);won+=gain;hist+=((seat,r),)
+ def scan(self,n,s,stale=lambda:False):
+  ex,generic=materialize(n,s);start=time.perf_counter();records=[];total=len(ex);M=max(len(ex[0][0]),len(ex[0][1]))
+  for aa,bb in ex:
+   if stale():raise Cancelled()
+   if time.perf_counter()-start>75:break
+   a,b,_=canonical(aa,bb);key=VERSION+'|scan|'+a+'|'+b
+   with self.connect() as c:
+    row=c.execute('select payload from results where key=?',(key,)).fetchone()
+    full=c.execute('select payload from results where key=?',(VERSION+'|'+a+'|'+b,)).fetchone()
+    targets=c.execute('select payload from results where key=?',(VERSION+'|targets|'+a+'|'+b+'|partial',)).fetchone()
+    joint=c.execute('select payload from results where key=?',(VERSION+'|joint|'+a+'|'+b,)).fetchone()
+   r=json.loads(row[0]) if row else {'mean':None,'curve':[None]*M,'dist':None}
+   if full:
+    q=json.loads(full[0]);r={'mean':q['mean'],'curve':[x['percent'] for x in q['curve']],'dist':q['distribution']}
+   if targets:
+    for x in json.loads(targets[0]):r['curve'][x['target']-1]=x['percent']
+   if joint:
+    q=json.loads(joint[0]);r['mean']=q['mean'];r['dist']=q['distribution']
+   if r['mean'] is None or any(x is None for x in r['curve']):
+    try:
+     e=EarlyFrontierSolver(a,b,max_seconds=min(2,max(.05,75-(time.perf_counter()-start))),max_frontier=2500,max_states=350000,cancelled=stale);q=e.solve();r={'mean':float(q['mean']),'curve':[float(v)*100 for v in q['curve']],'dist':[{'tricks':k,'percent':float(v)*100} for k,v in sorted(q['dist'].items(),reverse=True) if v]}
+    except ComplexityLimit:
+     for t in range(M,0,-1):
+      if r['curve'][t-1] is not None or time.perf_counter()-start>75:continue
+      try:
+       e=JointSolver(a,b,max_seconds=min(2,max(.05,75-(time.perf_counter()-start))),max_states=350000,cancelled=stale);m=e.optimize(t);r['curve'][t-1]=100*e.weight(m)/e.denom
+      except ComplexityLimit:pass
+     if r['mean'] is None and time.perf_counter()-start<70:
+      try:
+       e=JointSolver(a,b,max_seconds=4,max_states=350000,cancelled=stale);v=e.max_joint();tails=e.fractions(v);r['mean']=e.score(v)/e.denom;r['dist']=[{'tricks':i,'percent':float((tails[i-1] if i else 1)-(tails[i] if i<len(tails) else 0))*100} for i in range(len(tails),-1,-1) if (tails[i-1] if i else 1)!=(tails[i] if i<len(tails) else 0)]
+      except ComplexityLimit:pass
+   records.append(r)
+   with self.connect() as c:c.execute('insert or replace into results values (?,?)',(key,json.dumps(r)))
+  means=[x['mean'] for x in records if x['mean'] is not None];curves=[[x['curve'][i] for x in records if x['curve'][i] is not None] for i in range(M)];all_done=len(records)==total and len(means)==total and all(len(x)==total for x in curves)
+  dist=[tuple((h['tricks'],round(h['percent'],9)) for h in x['dist']) for x in records if x['dist'] is not None]
+  def bounds(xs):return [min(xs),max(xs)] if xs else None
+  return {'tested':len(records),'total':total,'complete':all_done,'mean':bounds(means),'mean_count':len(means),'curve':[bounds(x) for x in curves],'curve_counts':[len(x) for x in curves],'invariant':all_done and len(set(means))==1 and all(len(set(c))==1 for c in curves) and len(set(dist))==1}
+ def fast_targets(self,a,b,stale,progress=lambda x:None,seconds=6,states=500000):
+  key=VERSION+'|targets|'+a+'|'+b
+  with self.connect() as c:row=c.execute('select payload from results where key=?',(key,)).fetchone()
+  if row:return json.loads(row[0])
+  e=JointSolver(a,b,max_seconds=seconds+2,max_states=states,cancelled=stale);out=[]
+  with self.connect() as c:
+   previous=c.execute('select payload from results where key=?',(key+'|partial',)).fetchone()
+   masks_row=c.execute('select payload from results where key=?',(key+'|proofs',)).fetchone()
+   cores_row=c.execute('select payload from results where key=?',(key+'|cores',)).fetchone()
+  if cores_row:e.target_cores={int(t):[int(m) for m in cs] for t,cs in json.loads(cores_row[0]).items()}
+  masks=json.loads(masks_row[0]) if masks_row else {}
+  proven={x['target']:x for x in json.loads(previous[0]) if x['percent'] is not None} if previous else {}
+  for t in range(e.M,0,-1):
+   if stale():raise Cancelled()
+   if t in proven:
+    out.append(proven[t]);progress({'north':french(a),'south':french(b),'curve':list(out)});continue
+   e.deadline=time.perf_counter()+(min(seconds,2) if e.N==64 else seconds);e.fc.clear();e.jc.clear()
+   try:
+    try:m=e.optimize(t)
+    except ComplexityLimit:
+     if stale():raise Cancelled()
+     if e.N==64:
+      # Existing quick policy first; split only after its bounded attempt.
+      alternative=JointSolver(a,b,max_seconds=min(10,max(3,seconds)),max_states=max(states,700000),cancelled=stale)
+      m=alternative.optimize_split(t)
+      e.deadline=time.perf_counter()+seconds
+     elif e.N==256 and len(e.target_cores.get(t,[]))>=100 and any(c.bit_count()>2 for c in e.target_cores[t]):
+      # A dense mixed-cover proof is already progressing. Continue only
+      # this objective, with the verified constraints and same exact bound.
+      e.deadline=time.perf_counter()+60
+      if len(e.fc)>e.limit_states*.8:e.fc.clear();e.jc.clear()
+      m=e.optimize(t);e.deadline=time.perf_counter()+seconds
+     else:raise
+    masks[str(t)]=str(m);row={'target':t,'percent':100*e.weight(m)/e.denom,'fraction':str(Fraction(e.weight(m),e.denom))};out.append(row)
+    if m and row['percent']<100:
+     try:
+      w=e.witness_joint(m<<((t-1)*e.N),max_depth=12);d=describe_joint(w,e,t);row['advice']=d['title'];row['continuation']=d['continuation'];row['detail_title']=d['detail_title'];row['detail_continuation']=d['detail_continuation'];row['first_replies']=d['first_replies'];row['suites']=d['suites']
+     except ComplexityLimit:pass
+   except ComplexityLimit:out.append({'target':t,'percent':None})
+   with self.connect() as c:c.execute('insert or replace into results values (?,?)',(key+'|cores',json.dumps({str(k):[str(m) for m in cs[-2000:]] for k,cs in e.target_cores.items()})))
+   progress({'north':french(a),'south':french(b),'curve':list(out)})
+   if out[-1]['percent'] is not None:
+    proven[t]=out[-1]
+    with self.connect() as c:
+     c.execute('insert or replace into results values (?,?)',(key+'|partial',json.dumps(list(proven.values()))))
+     c.execute('insert or replace into results values (?,?)',(key+'|proofs',json.dumps(masks)))
+  ans={'partial':True,'curve':out,'north':french(a),'south':french(b),'exact':True}
+  if all(x['percent'] is not None for x in out):
+   with self.connect() as c:
+    c.execute('insert or replace into results values (?,?)',(key,json.dumps(ans)))
+    c.execute('delete from results where rowid in (select rowid from results order by rowid desc limit -1 offset 500)')
+  return ans
+ def joint_max_result(self,a,b,stale):
+  a,b,_=canonical(a,b)
+  key=VERSION+'|joint|'+a+'|'+b
+  with self.connect() as c:row=c.execute('select payload from results where key=?',(key,)).fetchone()
+  if row:return json.loads(row[0])
+  e=JointSolver(a,b,max_seconds=70,max_states=2200000,cancelled=stale);v=None
+  with self.connect() as c:
+   proofs=c.execute('select payload from results where key=?',(VERSION+'|targets|'+a+'|'+b+'|proofs',)).fetchone()
+   saved_cores=c.execute('select payload from results where key=?',(key+'|cores',)).fetchone()
+  if saved_cores:e.max_cores=[int(m) for m in json.loads(saved_cores[0])]
+  if proofs:
+   masks=json.loads(proofs[0]);all_targets=set(masks)=={str(t) for t in range(1,e.M+1)}
+   if all_targets:
+    candidate=sum(int(m)<<((int(t)-1)*e.N) for t,m in masks.items())
+    if e.joint(e.root,candidate):v=candidate
+  if v is None and e.N==64:
+   # Keep the existing fast path and its advice for ordinary seven-card
+   # cases. On a slow joint optimization, split by the first legal move.
+   # No scores or partially feasible suggestions escape this fallback.
+   e.deadline=time.perf_counter()+3
+   try:v=e.max_joint()
+   except ComplexityLimit:
+    if stale():raise Cancelled()
+    e=JointSolver(a,b,max_seconds=20,max_states=1800000,cancelled=stale)
+    try:v=e.max_split()
+    except ComplexityLimit:
+     if stale():raise Cancelled()
+     e=JointSolver(a,b,max_seconds=70,max_states=2200000,cancelled=stale)
+     if saved_cores:e.max_cores=[int(m) for m in json.loads(saved_cores[0])]
+  if v is None:
+   try:v=e.max_joint()
+   except ComplexityLimit:
+    # Resume with exact conflicts already proven, after freeing memo states
+    # if necessary. A second limit preserves progress for another visit.
+    with self.connect() as c:c.execute('insert or replace into results values (?,?)',(key+'|cores',json.dumps([str(m) for m in getattr(e,'max_cores',[])[-3000:]])))
+    if stale():raise Cancelled()
+    e.deadline=time.perf_counter()+45
+    if len(e.jc)>e.limit_states*.8 or len(e.fc)>e.limit_states*.8:e.jc.clear();e.fc.clear()
+    try:v=e.max_joint()
+    except ComplexityLimit:
+     with self.connect() as c:c.execute('insert or replace into results values (?,?)',(key+'|cores',json.dumps([str(m) for m in getattr(e,'max_cores',[])[-3000:]])))
+     raise
+  # The numerical proof is already complete. Persist it before constructing
+  # prose; a slow witness renderer must not turn a proved MAX into a timeout.
+  tails=e.fractions(v);dist=[{'tricks':i,'percent':float((tails[i-1] if i else 1)-(tails[i] if i<len(tails) else 0))*100} for i in range(len(tails),-1,-1)]
+  ans={'mean':float(e.score(v)/e.denom),'distribution':[x for x in dist if x['percent']],'advice':'','continuation':'','detail_title':'','detail_continuation':'','first_replies':[],'exact':True}
+  with self.connect() as c:
+    c.execute('insert or replace into results values (?,?)',(key,json.dumps(ans)))
+    c.execute('insert or replace into results values (?,?)',(key+'|proof',str(v)))
+  try:
+   e.deadline=time.perf_counter()+12;w=e.witness_joint(v,max_depth=12);d=describe_joint(w,e,None)
+   ans.update(advice=d['title'],continuation=d['continuation'],detail_title=d['detail_title'],detail_continuation=d['detail_continuation'],first_replies=d['first_replies'],suites=d['suites'])
+  except ComplexityLimit:pass
+  with self.connect() as c:
+    c.execute('insert or replace into results values (?,?)',(key,json.dumps(ans)))
+    c.execute('delete from results where rowid in (select rowid from results order by rowid desc limit -1 offset 500)')
+
+  return ans
+ def query(self,n,s,deep=False,stale=lambda:False,progress=lambda x:None):
+  examples,generic=materialize(n,s);a,b,flip=canonical(*examples[0])
+  with self.connect() as c:
+   cached=c.execute('select payload from results where key=?',(VERSION+'|targets|'+a+'|'+b,)).fetchone()
+   prior=c.execute('select payload from results where key=?',(VERSION+'|targets|'+a+'|'+b+'|partial',)).fetchone()
+  if cached:r=json.loads(cached[0])
+  elif prior:r=self.fast_targets(a,b,stale,lambda q:progress(rotated(q,flip)))
+  else:
+   try:r=dict(self.get(a,b,False,stale))
+   except ComplexityLimit:r=self.fast_targets(a,b,stale,lambda q:progress(rotated(q,flip)))
+  r=rotated(r,flip)
+  r['pattern']={'generic':generic,'tested':1,'total':len(examples),'difference':False,'invariant':len(examples)==1}
+  # Test one opposite realization only if the first calculation is cheap; do not
+  # represent equal samples as proof of invariance over all possible low ranks.
+  if False: # secondary x realization is opt-in only
+   try:
+    c,d=examples[-1];other=self.get(c,d,False,stale);r['pattern']['tested']=2;r['pattern']['difference']=(r['mean_fraction']!=other['mean_fraction'] or r['curve']!=other['curve'] or r['distribution']!=other['distribution']);r['pattern']['invariant']=len(examples)==2 and not r['pattern']['difference']
+   except ComplexityLimit:pass
+  return r
+
+
+# Local, single-worker storage. The calculation engine above is unchanged.
+from collections import OrderedDict
+
+class WebCache:
+ def __init__(self):self.data=OrderedDict();self.found=None;self.dirty=False
+ def __enter__(self):return self
+ def __exit__(self,*args):return False
+ def execute(self,sql,params=()):
+  # This is deliberately not a SQL parser. These are the four exact storage
+  # operations used by the original Dictionary, checked and fail closed.
+  self.found=None
+  if sql=='create table if not exists results(key text primary key, payload text not null)':pass
+  elif sql=='select payload from results where key=?':
+   x=self.data.get(params[0]);self.found=(x,) if x is not None else None
+  elif sql=='insert or replace into results values (?,?)':
+   k,v=params;self.data.pop(k,None);self.data[k]=v;self.dirty=True
+   while len(self.data)>500:self.data.popitem(last=False)
+  elif sql=='delete from results where rowid in (select rowid from results order by rowid desc limit -1 offset 500)':
+   while len(self.data)>500:self.data.popitem(last=False)
+  else:raise ValueError('Opération de cache inconnue')
+  return self
+ def fetchone(self):return self.found
+ def export(self):return json.dumps(list(self.data.items()),ensure_ascii=False,separators=(',',':'))
+ def restore(self,text):
+  if not text:return
+  if len(text)>12_000_000:return
+  try:
+   data=json.loads(text)
+   if not isinstance(data,list):return
+   for row in data[-500:]:
+    if not isinstance(row,list) or len(row)!=2:continue
+    k,v=row
+    if isinstance(k,str) and k.startswith(VERSION+'|') and len(k)<300 and isinstance(v,str) and len(v)<1_000_000:self.data[k]=v
+  except (TypeError,ValueError):pass
+
+_cache=WebCache();_dict=Dictionary(_cache)
+def cache_restore(text):_cache.restore(text)
+def cache_export():return _cache.export()
+
+def web_call(raw,emit=None):
+ """Validated message dispatch; no Python supplied by the UI is evaluated."""
+ try:
+  q=json.loads(raw);action=q.get('action');n=q.get('n','');s=q.get('s','')
+  if not isinstance(n,str) or not isinstance(s,str) or len(n)>40 or len(s)>40:raise ValueError('Teneur trop longue.')
+  stale=lambda:False # Cancellation uses actual Worker termination in browser.
+  def progress(data):
+   if emit:emit(json.dumps(data,ensure_ascii=False),cache_export())
+  if action=='combination':out=_dict.query(n,s,bool(q.get('deep')),stale,progress)
+  elif action=='joint':
+   a,b=materialize(n,s)[0][0];out=_dict.joint_max_result(a,b,stale)
+  elif action=='recover':
+   a,b,_=canonical(*materialize(n,s)[0][0]);out=_dict.fast_targets(a,b,stale,seconds=25,states=1500000)
+  elif action=='guide':
+   observed=q.get('observed',[]);target=q.get('target',0)
+   if not isinstance(target,int) or not 0<=target<=13 or not isinstance(observed,list) or len(observed)>26 or not all(isinstance(x,str) and len(x)<=10 for x in observed):raise ValueError('Observation invalide.')
+   out=_dict.guide(n,s,target,observed)
+  elif action=='scan':out=_dict.scan(n,s,stale)
+  else:return json.dumps({'status':404,'body':{'error':'Opération inconnue.'}},ensure_ascii=False)
+  return json.dumps({'status':200,'body':out},ensure_ascii=False,separators=(',',':'))
+ except ValueError as ex:return json.dumps({'status':400,'body':{'error':str(ex)}},ensure_ascii=False)
+ except (ComplexityLimit,Cancelled):return json.dumps({'status':422,'body':{'error':'Calcul exact non abouti dans le délai. Aucun chiffre estimé.','complexity':True}},ensure_ascii=False)
+ except Exception as ex:
+  print('Erreur de calcul :',repr(ex),flush=True)
+  return json.dumps({'status':500,'body':{'error':'Le calcul a rencontré une erreur. Aucun résultat non vérifié n’est affiché.'}},ensure_ascii=False)

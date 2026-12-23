@@ -1,0 +1,25 @@
+# MANIEMENTS — V9, candidate Web statique
+
+## Hébergement GitHub Pages
+
+Copier le dossier `maniements/` de l'archive, sans changement des fichiers, dans la racine publiée du site (URL finale `https://capgui13.github.io/maniements/` si le site racine est utilisé, ou `https://capgui13.github.io/MANIEMENTS/` si un dépôt dédié porte ce nom). `index.html` est l'entrée. Le moteur, le Worker et tous les fichiers WASM sont référencés **relativement** au dossier : le nom de sous-répertoire importe peu. En cas de dépôt dédié, publier son contenu à la racine de Pages ; `.nojekyll` y désactive Jekyll. Dans un site existant, ne pas modifier la configuration globale sans validation.
+
+Il ne faut pas ouvrir `index.html` en `file://`, car le navigateur protège les Workers et les fichiers WASM ; GitHub Pages fournit HTTPS et les bons types MIME. Pour une recette locale par un développeur : `python -m http.server 8000` dans le dossier parent, puis `http://127.0.0.1:8000/maniements/`. Les utilisateurs du site n'installent pas Python. Aucun backend, aucune clé, aucun compte, aucun service tiers payant.
+
+## Intégrité / fichiers
+
+Vérifier le manifeste `SHA256SUMS.txt` après upload, en particulier `runtime/pyodide.asm.wasm` (~10 Mo). Ne pas enlever des fichiers de `runtime/` : ils appartiennent à Pyodide 0.27.7, figé et servi sur le même domaine. Télécharger/décompresser l'archive, pas transférer son contenu via un éditeur texte. La page ne dépend pas d'un CDN. La taille de téléchargement initiale brute est d'environ 14 Mo ; les visites suivantes réutilisent le cache navigateur.
+
+## Fonctionnement
+
+Le moteur probabiliste exact est le dernier V9 autonome, exécuté en Python 3.12.7 WebAssembly dans un Worker séparé. L'interface et ses conseils sont repris à l'identique ; seules les requêtes locales `/api/` sont adaptées à des messages internes. Les données de calcul restent dans le navigateur, et le cache IndexedDB est propre à Maniements. Le service worker précache les ressources de son **seul sous-répertoire**. Le mode hors connexion fonctionne après la première visite et la mise en cache complète, sauf si l'utilisateur vide le stockage ou si son navigateur le purge. Le changement de teneur annule le Worker précédent, sans afficher de résultat périmé ; la réinitialisation peut demander quelques secondes. Aucun PDF ni fiche source dans ce dossier.
+
+Les délais de cinq cartes difficiles ont été étendus pour les contraintes mixtes (budget exact), sans modification de score. A9/D106 termine en 89 s sur le navigateur de recette ; il reste trop lent pour une consultation immédiate. Les cas normaux sont beaucoup plus rapides. En cas de limite ou d'appareil à mémoire insuffisante, aucun résultat approximatif n'est présenté. Une alternative possible pour les calculs très lourds serait l'API du V9 Python natif sur un serveur existant avec file d'attente et cache, en conservant la même page ; elle n'est pas nécessaire pour l'usage courant et aucun hébergement payant n'a été activé.
+
+Pour une mise à jour ultérieure, changer ensemble la version du moteur si ses résultats/caches changent, l'identifiant IndexedDB, le nom de cache du service worker, puis vérifier le rechargement. Le service worker ne supprime que ses propres caches (préfixe incluant son scope). Laisser la nouvelle version s'activer à la fermeture/rechargement de tous les anciens onglets.
+
+## Licence et sources
+
+Pyodide 0.27.7 : MPL-2.0, runtime officiel npm non modifié. Provenance et sommes SHA-256 dans `runtime/SOURCES.txt` et `runtime/SHA256SUMS`. Le code source correspondant est disponible au tag officiel https://github.com/pyodide/pyodide/tree/0.27.7 ; voir aussi https://pyodide.org/en/0.27.7/usage/downloading-and-deploying.html. Le runtime inclut CPython 3.12.7 et Emscripten 3.1.58 ; les notices correspondantes sont présentes. Le code de Maniements n'est pas une modification de Pyodide.
+
+Candidate localement vérifiée, non publiée. Tests détaillés dans l'audit séparé. Ne rien fusionner/publier avant validation du propriétaire.
