@@ -180,6 +180,17 @@ html{min-height:100%;background:var(--bg)}
 body{min-height:100vh;min-height:100dvh;background-color:var(--bg);background-repeat:no-repeat}
 .inputs{margin-bottom:6px}.legend{margin:0 auto 10px;text-align:center}
 @media(max-width:600px){.legend{margin:0 auto 7px}}
+
+/* Preserve the viewport geometry while replacing a result. */
+html{scrollbar-gutter:stable}
+@supports not (scrollbar-gutter:stable){html{overflow-y:scroll}}
+#out{overflow-anchor:none}
+#out.pending-input{visibility:hidden;pointer-events:none}
+#scanresult .scan-summary{margin:0;font-size:.84rem;line-height:1.4}
+#scanresult .scan-summary b{color:var(--text)}
+#scanresult .scan-summary .complete{color:var(--green)}
+#scanresult .scan-summary button{margin-left:7px;min-height:34px}
+@media(max-width:600px){#scanresult .scan-summary{font-size:.77rem}#scanresult .scan-summary button{min-height:44px}}
 </style></head><body><main><h1>MANIEMENTS</h1><p class="muted mobile-only">Deux mains, une couleur. X = 10, x = petite carte du 2 au 7.</p><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend">X = 10 ; x = petite carte du 2 au 7 ; - = chicane</p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div><section id="out"></section><script src="transport.js"></script><script>
 const n=document.getElementById('n'),s=document.getElementById('s'),out=document.getElementById('out'),status=document.getElementById('status');let seq=0,timer,controller,comparisonBack=null,restoreComparison=null,scanView=null;
 const entryHint=()=>'';status.textContent=entryHint();
@@ -263,6 +274,14 @@ function fullAdvanced(j){
  }
  return h
 }
+function freezeResults(){
+ if(out.childElementCount&&!out.classList.contains('pending-input')){
+  out.style.minHeight=Math.ceil(out.getBoundingClientRect().height)+'px';
+  out.classList.add('pending-input');out.setAttribute('aria-hidden','true');out.inert=true
+ }
+}
+function thawResults(keepSpace=false){out.classList.remove('pending-input');out.removeAttribute('aria-hidden');out.inert=false;if(!keepSpace)out.style.minHeight=''}
+function clearResults(){out.innerHTML='';thawResults()}
 function render(j){
  const my=seq;let h='';
  if(comparisonBack)h+='<div class="box"><button id="comparisonBack">Retour à '+esc(comparisonBack.a)+' / '+esc(comparisonBack.b)+'</button></div>';
@@ -270,8 +289,8 @@ function render(j){
  h+='<section class="box stats" id="objectives">'+objectiveHTML(j)+'</section>';
  h+='<div id="guidebox" hidden></div><details><summary>Détails avancés — moyenne et départs</summary>'+(j.partial?'<div id="pendingmax"><button id="calcmax">Calculer la meilleure ligne statistique</button></div><p class="muted">Rentrées extérieures illimitées ; aucune information préalable.</p>':fullAdvanced(j))+'</details>';
 
- out.innerHTML=h;bindObjectives(out);bindGuides(out,j);markAdvanced();const back=out.querySelector('#comparisonBack');if(back)back.onclick=()=>{const saved=comparisonBack;comparisonBack=null;restoreComparison=saved;n.value=saved.a;s.value=saved.b;updateMissing();go()};
- const scan=out.querySelector('#scan');if(scan){scan.onclick=()=>scanX(n.value,s.value);if(restoreComparison){const saved=restoreComparison;restoreComparison=null;if(saved.a===n.value&&saved.b===s.value)displayScan(saved.a,saved.b,saved.result);}
+ out.innerHTML=h;thawResults();bindObjectives(out);bindGuides(out,j);markAdvanced();const back=out.querySelector('#comparisonBack');if(back)back.onclick=()=>{const saved=comparisonBack;comparisonBack=null;restoreComparison=saved;n.value=saved.a;s.value=saved.b;updateMissing();go()};
+ const scan=out.querySelector('#scan');if(scan){scan.onclick=()=>scanX(n.value,s.value);if(restoreComparison){const saved=restoreComparison;restoreComparison=null;if(saved.a===n.value&&saved.b===s.value)displayScan(saved.a,saved.b,saved.result,true);}
  else if(j.pattern.total<=6&&!goalState(j.curve).unresolved){setTimeout(()=>{if(my===seq&&!guideState&&scan.isConnected&&!scan.disabled&&!scanView)scanX(n.value,s.value,true)},200);}}
 
  if(j.partial){const max=out.querySelector('#calcmax');max.onclick=()=>calculateMax(j,my);if(goalState(j.curve).unresolved)recoverTargets(j,my);}
@@ -347,14 +366,14 @@ function showEntryError(v){status.innerHTML='<span class="error">'+esc(v.error)+
 const client=String(Math.random()).slice(2);
 async function go(deep=false){
  const a=n.value.trim(),b=s.value.trim(),my=++seq;if(controller)controller.abort();scanView=null;clearEntryError();updateMissing();
- if(!a||!b){status.textContent=entryHint();out.innerHTML='';return}
- const valid=validateHands(a,b);if(valid.error){out.innerHTML='';showEntryError(valid);return}
+ if(!a||!b){status.textContent=entryHint();clearResults();return}
+ const valid=validateHands(a,b);if(valid.error){clearResults();showEntryError(valid);return}
  if(!comparisonBack&&!restoreComparison)rememberEntry(a,b);
  controller=new AbortController();const total=Math.max(handInfo(a).cards.length+handInfo(a).xs,handInfo(b).cards.length+handInfo(b).xs);
- out.innerHTML='';let progressBusy=false,complete=false,hasProgress=false;
+ freezeResults();out.innerHTML='';thawResults(true);let progressBusy=false,complete=false,hasProgress=false;
  const cancel=()=>{
   if(my!==seq||complete)return;++seq;controller.abort();apiFetch('/api/cancel?client='+client+'&generation='+seq).catch(()=>{});
-  retryStatus(hasProgress?'Calcul arrêté ; les chiffres affichés sont les seuls déjà prouvés.':'Calcul arrêté.',()=>go(deep));
+  thawResults();retryStatus(hasProgress?'Calcul arrêté ; les chiffres affichés sont les seuls déjà prouvés.':'Calcul arrêté.',()=>go(deep));
  };
  workStatus('Préparation du moteur…',cancel);
  const tick=setInterval(async()=>{
@@ -371,9 +390,9 @@ async function go(deep=false){
  try{
   const r=await apiFetch('/api/combination?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(deep?'&deep=1':''),{signal:controller.signal}),j=await r.json();
   complete=true;clearInterval(tick);if(my!==seq)return;
-  if(!r.ok){status.innerHTML='<span class="error">'+esc(j.error)+'</span>';if(j.complexity&&!deep){status.innerHTML+=' <button id="deep">Poursuivre le calcul</button>';document.getElementById('deep').onclick=()=>go(true)}return;}
+  if(!r.ok){thawResults();status.innerHTML='<span class="error">'+esc(j.error)+'</span>';if(j.complexity&&!deep){status.innerHTML+=' <button id="deep">Poursuivre le calcul</button>';document.getElementById('deep').onclick=()=>go(true)}return;}
   status.textContent='';render(j)
- }catch(e){if(my===seq&&e.name!=='AbortError')retryStatus(e.message||'Calcul interrompu.',()=>go(deep))}
+ }catch(e){if(my===seq&&e.name!=='AbortError'){thawResults();retryStatus(e.message||'Calcul interrompu.',()=>go(deep))}}
  finally{complete=true;clearInterval(tick)}
 }
 const compass=['Main haute','Est','Main basse','Ouest'],compassShort=['Haut','Est','Bas','Ouest'];let guideState=null;
@@ -410,7 +429,7 @@ function scanHTML(j){
  let relevant=j.curve.map((v,i)=>({v,i})).filter(({v,i})=>!(exact(i)&&v&&((v[0]===100&&v[1]===100)||(v[0]===0&&v[1]===0)))).reverse();
  if(!relevant.length)h+='<p>Les objectifs sont tous garantis ou impossibles.</p>';
  for(const {v,i} of relevant){
-  h+='<div class="goal"><div class="head"><b>'+lev(i+1)+'</b><span class="num">'+(!v?'Non abouti':(v[0]===v[1]?goalPct(v[0]):goalPct(v[0])+' à '+goalPct(v[1])))+'</span></div><p class="muted">'+(exact(i)?'Intervalle exact':j.curve_counts[i]+' / '+all+' calculées ; valeurs observées seulement')+'</p>';
+  h+='<div class="goal"><div class="head"><b>'+lev(i+1)+'</b><span class="num">'+(!v?'Non abouti':(v[0]===v[1]?goalPct(v[0]):goalPct(v[0])+' à '+goalPct(v[1])))+'</span></div><p class="muted">'+(exact(i)?(v&&v[0]===v[1]?'Identique dans toutes les réalisations':'Intervalle exact'):j.curve_counts[i]+' / '+all+' calculées ; valeurs observées seulement')+'</p>';
   const examples=j.curve_examples?.[i];
   if(v&&v[0]!==v[1]&&examples){
    for(const [idx,label] of ['Minimum','Maximum'].entries()){
@@ -423,27 +442,43 @@ function scanHTML(j){
  if(j.mean)h+='<details><summary>Moyenne statistique</summary><p>'+dec(j.mean[0])+' à '+dec(j.mean[1])+' levées ('+j.mean_count+'/'+all+' calculées)</p></details>';
  return h;
 }
+function scanComplete(j){return j.curve_counts.every(x=>x===j.total)}
+function invariantScan(j){return scanComplete(j)&&j.curve.every(v=>v&&v[0]===v[1])}
+function scanSummary(j){
+ const done=scanComplete(j),same=invariantScan(j);
+ return '<p class="scan-summary"><b>'+j.tested+' / '+j.total+' réalisations examinées.</b> '+(same?'<span class="complete">Les probabilités sont identiques pour toutes les petites cartes.</span>':done?'<span class="complete">Les petites cartes modifient certaines probabilités.</span>':'Comparaison partielle : seules les valeurs observées sont indiquées.')+'</p>'
+}
 function showScanRanges(j){
+ const reference=out.querySelector('#reference-hand');
+ if(reference&&invariantScan(j)){const concrete=reference.querySelector('b')?.textContent||'';reference.innerHTML='Probabilités identiques pour toutes les réalisations ; maniement de l’exemple <b>'+esc(concrete)+'</b>.'}
  for(const el of out.querySelectorAll('[data-range]')){
   const index=Number(el.dataset.range)-1,v=j.curve[index],count=j.curve_counts[index];if(!v){el.textContent='';continue}
   const text=v[0]===v[1]?goalPct(v[0]):goalPct(v[0])+' à '+goalPct(v[1]);
-  el.textContent=(count===j.total?'Toutes les réalisations : ':'Observé ('+count+'/'+j.total+') : ')+text;
+  el.textContent=count===j.total&&v[0]===v[1]?'Identique pour toutes les réalisations':(count===j.total?'Toutes les réalisations : ':'Observé ('+count+'/'+j.total+') : ')+text;
  }
 }
-function displayScan(a,b,j){
+function displayScan(a,b,j,expanded=true){
  const el=out.querySelector('#scanresult'),btn=out.querySelector('#scan');if(!el||!btn)return;
- scanView={a,b,result:j};el.innerHTML=scanHTML(j);showScanRanges(j);
+ scanView={a,b,result:j,expanded};const done=scanComplete(j);
+ el.innerHTML=expanded?scanHTML(j):scanSummary(j);showScanRanges(j);
+ if(!done&&!expanded){el.querySelector('.scan-summary').insertAdjacentHTML('beforeend',' <button id="scanDetails">Voir les détails</button>');el.querySelector('#scanDetails').onclick=()=>displayScan(a,b,j,true)}
+ if(done&&expanded&&j.mean_count<j.total){el.insertAdjacentHTML('beforeend','<p><button id="scanMean">Poursuivre la moyenne</button></p>');el.querySelector('#scanMean').onclick=()=>scanX(a,b);}
  for(const action of el.querySelectorAll('.scan-example'))action.onclick=()=>{
   comparisonBack={a,b,result:j};restoreComparison=null;n.value=action.dataset.n;s.value=action.dataset.s;updateMissing();go();
  };
- btn.textContent=j.curve_counts.every(x=>x===j.total)?'Revoir la comparaison':'Poursuivre la comparaison'
+ btn.textContent=done?(expanded?'Masquer la comparaison':'Voir la comparaison'):'Poursuivre la comparaison';
+ btn.setAttribute('aria-expanded',String(expanded));
+ btn.onclick=done?()=>displayScan(a,b,j,!scanView.expanded):()=>scanX(a,b)
 }
 async function scanX(a,b,quick=false){
- const el=out.querySelector('#scanresult'),btn=out.querySelector('#scan'),my=seq;if(!el||!btn||btn.disabled)return;btn.disabled=true;const task=childWork();el.innerHTML=(quick?'Comparaison rapide…':'Comparaison en cours… <button class="work-cancel">Annuler</button>');const stop=el.querySelector('button');if(stop)stop.onclick=task.abort;
- try{const r=await apiFetch('/api/scan?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(quick?'&quick=1':''),{signal:task.signal}),j=await r.json();if(my!==seq||!el.isConnected)return;if(!r.ok){el.textContent=j.error;return;}displayScan(a,b,j)}catch(e){if(my===seq&&el.isConnected){if(scanView){const saved=scanView;displayScan(saved.a,saved.b,saved.result);el.insertAdjacentHTML('afterbegin','<p>Comparaison interrompue ; résultats précédents conservés.</p>')}else el.textContent='Comparaison interrompue.'}}finally{task.cleanup();if(my===seq&&btn.isConnected)btn.disabled=false}
+ const el=out.querySelector('#scanresult'),btn=out.querySelector('#scan'),my=seq;if(!el||!btn||btn.disabled)return;btn.disabled=true;const task=childWork();
+ if(scanView){el.insertAdjacentHTML('beforeend','<p id="scanWorking">Comparaison en cours… <button class="work-cancel">Annuler</button></p>')}
+ else el.innerHTML=(quick?'Comparaison rapide…':'Comparaison en cours… <button class="work-cancel">Annuler</button>');
+ const stop=el.querySelector('.work-cancel');if(stop)stop.onclick=task.abort;
+ try{const r=await apiFetch('/api/scan?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(quick?'&quick=1':''),{signal:task.signal}),j=await r.json();if(my!==seq||!el.isConnected)return;if(!r.ok){if(scanView){const saved=scanView;displayScan(saved.a,saved.b,saved.result,saved.expanded);el.insertAdjacentHTML('afterbegin','<p>'+esc(j.error)+'</p>')}else el.textContent=j.error;return;}displayScan(a,b,j,!quick)}catch(e){if(my===seq&&el.isConnected){if(scanView){const saved=scanView;displayScan(saved.a,saved.b,saved.result,saved.expanded);el.insertAdjacentHTML('afterbegin','<p>Comparaison interrompue ; résultats précédents conservés.</p>')}else el.textContent='Comparaison interrompue.'}}finally{task.cleanup();if(my===seq&&btn.isConnected)btn.disabled=false}
 }
 
-function invalidateInput(){guideState=null;++seq;if(controller)controller.abort();apiFetch('/api/cancel?client='+client+'&generation='+seq).catch(()=>{});out.innerHTML='';}
+function invalidateInput(){guideState=null;++seq;if(controller)controller.abort();apiFetch('/api/cancel?client='+client+'&generation='+seq).catch(()=>{});freezeResults();}
 function changed(event){comparisonBack=null;restoreComparison=null;scanView=null;clearEntryError();status.textContent='';invalidateInput();if(event.target.value.includes('/')){let a=event.target.value.split('/',2);n.value=a[0].trim();s.value=a[1].trim()}updateMissing();clearTimeout(timer);timer=setTimeout(()=>{timer=null;go()},450)}// The French honor letters are uppercase; x (small card) and X (ten) differ.
 const composingInputs=new WeakSet();
 function normalizeHonors(input){
