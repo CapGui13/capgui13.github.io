@@ -1827,6 +1827,25 @@ def canonical(n,s):
  # every allocation probability and public strategy. The guide rotates back.
  if len(n)+len(s)==5 and len(n)!=len(s):return (n,s,False) if len(n)<len(s) else (s,n,True)
  return (n,s,False) if n>=s else (s,n,True)
+def comparison_rank_signature(n,s):
+ # Equivalent for numerical suit play with unlimited outside entries:
+ # retain every opposing rank in order and the numbers of known cards
+ # in each hand in each intervening friendly run. A bijection preserves
+ # the seat of every card and every friendly/opponent rank comparison;
+ # only the winning FRIENDLY hand can change, never the winning camp.
+ # The next trick starts from either friendly hand (advance resets leader).
+ def encode(a,b):
+  a,b=set(a),set(b);runs=[];counts=[0,0]
+  for rank in RANKS[::-1]:
+   if rank in a:counts[0]+=1
+   elif rank in b:counts[1]+=1
+   else:
+    if sum(counts):runs.append(tuple(counts));counts=[0,0]
+    runs.append((-1,-1))
+  if sum(counts):runs.append(tuple(counts))
+  return tuple(runs)
+ return min(encode(n,s),encode(s,n))
+
 def flip_action(a):return ('S' if a[0]=='N' else 'N')+a[1:]
 def rotated(r,flip):
  if not flip:return r
@@ -2018,6 +2037,121 @@ class Dictionary:
    st,gain=e.advance(st,seat,r);won+=gain;hist+=((seat,r),)
    if mode=='joint' and gain:need>>=e.N
 
+ def scan_objectives(self,n,s,stale=lambda:False,quick=False,progress=lambda x:None):
+  # Only the requested target probabilities, never a potentially expensive
+  # joint mean/continuation. Group EXACT rank-isomorphic realizations before
+  # solving. All results are probabilities; no guide/card identity is reused.
+  budget=1.8 if quick else 75;ex,_=materialize(n,s);start=time.perf_counter();total=len(ex);M=max(len(ex[0][0]),len(ex[0][1]));groups={};order=[]
+  def merge(curve,new):
+   for i,x in enumerate(new):
+    if x is None:continue
+    if curve[i] is not None and abs(curve[i]-x)>1e-9:return False
+    curve[i]=x
+   return True
+  for aa,bb in ex:
+   if stale():raise Cancelled()
+   a,b,_=canonical(aa,bb);sig=comparison_rank_signature(a,b);order.append(sig)
+   if sig not in groups:
+    key=VERSION+'|scan-ranks-v1|'+repr(sig)
+    with self.connect() as c:row=c.execute('select payload from results where key=?',(key,)).fetchone()
+    saved=json.loads(row[0]) if row else {'curve':[None]*M,'mean':None}
+    if isinstance(saved,list):saved={'curve':saved,'mean':None}
+    groups[sig]={'pair':(a,b),'curve':saved['curve'],'mean':saved.get('mean'),'seen':bool(row),'key':key,'count':0}
+   g=groups[sig];g['count']+=1
+   direct=trivial_result(a,b)
+   if direct is not None:cur=[r['percent'] for r in direct['curve']];mean=direct['mean']
+   else:
+    with self.connect() as c:
+     full=c.execute('select payload from results where key=?',(VERSION+'|'+a+'|'+b,)).fetchone()
+     targets=c.execute('select payload from results where key=?',(VERSION+'|targets|'+a+'|'+b+'|partial',)).fetchone()
+     row=c.execute('select payload from results where key=?',(VERSION+'|scan|'+a+'|'+b,)).fetchone()
+    cur=[None]*M;mean=None
+    if row:stored=json.loads(row[0]);cur=stored['curve'];mean=stored.get('mean')
+    if full:
+     stored=json.loads(full[0]);mean=stored.get('mean',mean)
+     if not merge(cur,[x['percent'] for x in stored['curve']]):return self.scan(n,s,stale,quick)
+    if targets:
+     tcurve=[None]*M
+     for r in json.loads(targets[0]):tcurve[r['target']-1]=r['percent']
+     if not merge(cur,tcurve):return self.scan(n,s,stale,quick)
+   if not merge(g['curve'],cur):return self.scan(n,s,stale,quick)
+   if mean is not None:
+    if g['mean'] is not None and abs(g['mean']-mean)>1e-9:return self.scan(n,s,stale,quick)
+    g['mean']=mean
+   if any(x is not None for x in cur):g['seen']=True
+  pending=[g for g in groups.values() if any(x is None for x in g['curve'])]
+  pending.sort(key=lambda g:g['seen'])
+  duration=0.;last=start
+  def emit():
+   progress({'kind':'scan','tested':sum(g['count'] for g in groups.values() if g['seen']),'total':total,
+             'groups_done':sum(all(v is not None for v in g['curve']) for g in groups.values()),'groups':len(groups)})
+  for g in pending:
+   if stale():raise Cancelled()
+   if time.perf_counter()-start>budget:break
+   a,b=g['pair'];curve=g['curve'];g['seen']=True
+   # With few missing cards a short frontier pass often solves all targets
+   # together. Seven-card and smaller cases skip the expensive mean frontier.
+   if len(a)+len(b)>=8:
+    try:
+     solver=EarlyFrontierSolver(a,b,max_seconds=min(.5,max(.05,budget-(time.perf_counter()-start))),max_frontier=2500,max_states=350000,cancelled=stale)
+     q=solver.solve()
+     if not merge(curve,[float(v)*100 for v in q['curve']]):return self.scan(n,s,stale,quick)
+     mean=float(q['mean'])
+     if g['mean'] is not None and abs(g['mean']-mean)>1e-9:return self.scan(n,s,stale,quick)
+     g['mean']=mean
+    except ComplexityLimit:pass
+   solver=None
+   for idx in range(M-1,-1,-1):
+    if curve[idx] is not None:continue
+    if any(v==100 for v in curve[idx+1:]):curve[idx]=100.;continue
+    if any(v==0 for v in curve[:idx]):curve[idx]=0.;continue
+    if time.perf_counter()-start>budget:break
+    try:
+     if solver is None:solver=JointSolver(a,b,max_seconds=2,max_states=350000,cancelled=stale)
+     solver.deadline=time.perf_counter()+min(2,max(.05,budget-(time.perf_counter()-start)))
+     solver.fc.clear();solver.jc.clear()
+     m=solver.optimize(idx+1);curve[idx]=100*solver.weight(m)/solver.denom
+    except ComplexityLimit:pass
+   # Certified monotonicity: lower targets of a certain success are also
+   # certain; higher targets of an impossible success are also impossible.
+   for i,v in enumerate(curve):
+    if v==100:
+     for k in range(i):curve[k]=100.
+    elif v==0:
+     for k in range(i+1,M):curve[k]=0.
+   with self.connect() as c:c.execute('insert or replace into results values (?,?)',(g['key'],json.dumps({'curve':curve,'mean':g['mean']})))
+   if time.perf_counter()-last>.5:emit();last=time.perf_counter()
+  emit()
+  records=[groups[sig]['curve'] for sig in order if groups[sig]['seen']]
+  curves=[[r[i] for r in records if r[i] is not None] for i in range(M)]
+  examples=[]
+  for i,values in enumerate(curves):
+   if not values:examples.append(None);continue
+   ends=[]
+   for value in (min(values),max(values)):
+    a,b=next(hands for sig,hands in zip(order,ex) if groups[sig]['seen'] and groups[sig]['curve'][i]==value)
+    ends.append([french(a) or '-',french(b) or '-'])
+   examples.append(ends)
+  # Exact conditional bounds for an unspecified small rank in each possible
+  # location. Do not claim a conditional interval from a partial comparison.
+  effects=[]
+  if all(len(v)==total for v in curves):
+   for rank in LOW:
+    rank_rows=[]
+    for i,values in enumerate(curves):
+     if min(values)==max(values):continue
+     buckets=[[],[],[]]
+     for (a,b),sig in zip(ex,order):
+      owner=0 if rank in a else 1 if rank in b else 2
+      buckets[owner].append(groups[sig]['curve'][i])
+     bounds=[{'range':[min(v),max(v)],'count':len(v)} if v else None for v in buckets]
+     present=[tuple(v['range']) for v in bounds if v]
+     if len(set(present))>1:rank_rows.append({'target':i+1,'locations':bounds})
+    if rank_rows:effects.append({'rank':rank,'targets':rank_rows})
+  means=[groups[sig]['mean'] for sig in order if groups[sig]['mean'] is not None]
+  return {'tested':len(records),'total':total,'complete':len(means)==total and all(len(v)==total for v in curves),'mean':[min(means),max(means)] if means else None,'mean_count':len(means),
+          'curve':[[min(v),max(v)] if v else None for v in curves],'curve_counts':[len(v) for v in curves],
+          'curve_examples':examples,'invariant':False,'equivalence_groups':len(groups),'rank_effects':effects}
  def scan(self,n,s,stale=lambda:False,quick=False):
   budget=1.8 if quick else 75;ex,generic=materialize(n,s);start=time.perf_counter();total=len(ex);M=max(len(ex[0][0]),len(ex[0][1]))
   # Gather EVERY cached realization before spending any calculation time.
@@ -2309,7 +2443,9 @@ def web_call(raw,emit=None):
    observed=q.get('observed',[]);target=q.get('target',0)
    if not isinstance(target,int) or not 0<=target<=13 or not isinstance(observed,list) or len(observed)>26 or not all(isinstance(x,str) and len(x)<=10 for x in observed):raise ValueError('Observation invalide.')
    out=_dict.guide(n,s,target,observed)
-  elif action=='scan':out=_dict.scan(n,s,stale,quick=q.get('quick') is True)
+  elif action=='scan':
+   if q.get('objectives_only') is True:out=_dict.scan_objectives(n,s,stale,quick=q.get('quick') is True,progress=progress)
+   else:out=_dict.scan(n,s,stale,quick=q.get('quick') is True)
   else:return json.dumps({'status':404,'body':{'error':'Opération inconnue.'}},ensure_ascii=False)
   return json.dumps({'status':200,'body':out},ensure_ascii=False,separators=(',',':'))
  except ValueError as ex:return json.dumps({'status':400,'body':{'error':str(ex)}},ensure_ascii=False)
