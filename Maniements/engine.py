@@ -1519,7 +1519,8 @@ def teaching_turn(P,h,ns,missing):
     elif all(r==economic(d) for d,r in high):phrase+=' ; couvrir '+interposed+' au plus juste'
     elif len(higher)==1:phrase+=' ; prendre avec '+NAMES[higher[0]]+' si '+interposed+' s’intercale'
     else:continue
-   if any(d==-1 and r!=v for d,r in replies):phrase+=' ; fournir petit si le premier adversaire défausse'
+   if any(d==-1 and r!=v for d,r in replies):
+    r=next(r for d,r in replies if d==-1);phrase+=' ; '+('fournir '+NAMES[r] if r>=6 else 'fournir petit' if r>=0 else 'défausser')+' si le premier adversaire ne fournit pas'
    return (q['lead'],phrase,False)
   if all(r==economic(d) for d,r in replies) and any(r>=6 for _,r in replies):
    return (q['lead'],f'jouer petit de {holding0} et prendre à l’économie si possible',False)
@@ -1708,7 +1709,7 @@ def teaching_projection(W,eng,ans,target=None):
     phrase=a[1]
     if phrase.startswith('jouer petit vers '):phrase='viser '+phrase[len('jouer petit vers '):]
     elif phrase.startswith('jouer petit de ') and ' et prendre ' in phrase:phrase='prendre '+phrase.split(' et prendre ',1)[1]
-    pieces.append((condition.lower()+' au premier tour, ' if condition.startswith('Si ') else 'sinon, ' if condition=='Sinon' else '')+phrase)
+    pieces.append((condition[0].lower()+condition[1:]+' au premier tour, ' if condition.startswith('Si ') else 'sinon, ' if condition=='Sinon' else '')+phrase)
    holding0=holding(ns[lead[0]])
    profile=(lead,'partir d’un petit de '+holding0+' : '+' ; '.join(pieces),False)
   else:
