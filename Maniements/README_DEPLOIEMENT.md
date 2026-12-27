@@ -81,3 +81,7 @@ Le dégradé est unique et ancré en haut de page, sur toute la hauteur disponib
 ### Dernière combinaison saisie
 
 La légende est placée sous les deux champs. La dernière combinaison valide entrée par le joueur est mémorisée localement et affichée uniquement en texte indicatif grisé à la prochaine ouverture ; les champs restent vides et aucun calcul n'est déclenché. Les exemples ouverts depuis une comparaison ne remplacent pas la saisie mémorisée. Aucun historique, aucun compte, aucun transfert réseau.
+
+### Comparaison et stabilité visuelle
+
+Les comparaisons automatiques restent compactes, avec un résumé explicite si toutes les probabilités sont identiques. Une comparaison complète est affichée/masquée sans nouveau calcul ; les valeurs exactes restent visibles près des objectifs, et la moyenne incomplète peut toujours être poursuivie. La mention de l'exemple concret ne contredit plus une invariance prouvée. La gouttière de défilement reste stable et un résultat devenu obsolète est masqué sans effondrer la hauteur du document pendant la saisie et le calcul. Les résultats obsolètes ne sont pas interactifs ni exposés comme courants, et la hauteur réservée est libérée à la fin.
