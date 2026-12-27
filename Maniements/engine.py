@@ -425,11 +425,23 @@ def weighted_cover(cores,weights,check):
  def large_component(rem):
   # The same exact branch-and-bound on compact incidence masks; no repeatedly
   # walking tuples of cores or recomputing candidate membership.
-  effective=[sum(1<<i for i in c) for c in choices]
   minimum=[min(weights[i] for i in c) for c in choices]
   order=sorted(rankbits(rem),key=lambda j:(len(choices[j]),-minimum[j],j))
   bound_order=sorted(order,key=lambda j:(-minimum[j],len(choices[j]),j))
-  ordermask=tuple(1<<j for j in order);boundmask=tuple(1<<j for j in bound_order)
+  # Encode the two existing static orders as compact bitsets. The first
+  # remaining core is now one bit operation, and the same greedy disjoint
+  # lower bound can skip every overlapping core in one operation.
+  inc_order={};inc_bound={}
+  for k,j in enumerate(order):
+   for i in choices[j]:inc_order[i]=inc_order.get(i,0)|(1<<k)
+  for k,j in enumerate(bound_order):
+   for i in choices[j]:inc_bound[i]=inc_bound.get(i,0)|(1<<k)
+  overlap_bound=[]
+  for j in bound_order:
+   m=0
+   for i in choices[j]:m|=inc_bound[i]
+   overlap_bound.append(m)
+  compact=(1<<len(order))-1
   # A feasible greedy cover gives an exact upper cost (not a reported result).
   pending=rem;chosen=0;cost=0
   while pending:
@@ -439,7 +451,7 @@ def weighted_cover(cores,weights,check):
    for j in rankbits(chosen^(1<<i)):union|=incid[j]
    if union&rem==rem:chosen^=1<<i;cost-=weights[i]
   best=[cost,chosen];seen={};calls=0
-  def rec(active,removed,cost):
+  def rec(active,active_bound,removed,cost):
    nonlocal calls
    calls+=1
    if calls&255==0:check()
@@ -450,16 +462,16 @@ def weighted_cover(cores,weights,check):
    old=seen.get(active)
    if old is not None and old<=cost:return
    if len(seen)<500000:seen[active]=cost
-   used=0;lb=0
-   for j,b in zip(bound_order,boundmask):
-    if active&b and not effective[j]&used:
-     used|=effective[j];lb+=minimum[j]
-     if cost+lb>=best[0]:return
-   # Any cover must hit this smallest remaining core.
-   j=next(j for j,b in zip(order,ordermask) if active&b)
-   for i in sorted(choices[j],key=lambda i:(weights[i]/(incid[i]&active).bit_count(),weights[i],i)):
-    rec(active&~incid[i],removed|(1<<i),cost+weights[i])
-  rec(rem,0,0);return best[1]
+   eligible=active_bound;lb=0
+   while eligible:
+    k=(eligible&-eligible).bit_length()-1;lb+=minimum[bound_order[k]]
+    if cost+lb>=best[0]:return
+    eligible&=~overlap_bound[k]
+   # Any cover must hit the same smallest remaining core as before.
+   j=order[(active&-active).bit_length()-1]
+   for i in sorted(choices[j],key=lambda i:(weights[i]/(inc_order[i]&active).bit_count(),weights[i],i)):
+    rec(active&~inc_order[i],active_bound&~inc_bound[i],removed|(1<<i),cost+weights[i])
+  rec(compact,compact,0,0);return best[1]
 
  def bipartite_cover(rem):return pair_cover([choices[j] for j in rankbits(rem)],weights,check)
 
@@ -693,6 +705,10 @@ def weighted_cover_legacy(cores,weights,check):
  def large_component(rem):
   # Original branch-and-bound, applied after removing redundant constraints.
   initial=tuple(minimal[j] for j in rankbits(rem));best=[sum(weights[i] for i in keep)+1,0];seen={}
+  # The eligible vertices and cheapest hit of each core do not change as
+  # other cores are removed. Precompute them once instead of repeatedly
+  # decoding masks and scanning the kept-vertex list at each search node.
+  keep_set=set(keep);eligible={c:tuple(i for i in rankbits(c) if i in keep_set) for c in initial};minimum={c:min(weights[i] for i in eligible[c]) for c in initial}
   def rec(cs,removed,cost):
    if not cs:
     if cost<best[0]:best[:]=cost,removed
@@ -705,10 +721,10 @@ def weighted_cover_legacy(cores,weights,check):
    used=0;lb=0
    for c in sorted(cs,key=int.bit_count):
     if not c&used:
-     used|=c;lb+=min(weights[i] for i in rankbits(c) if i in keep)
+     used|=c;lb+=minimum[c]
    if cost+lb>=best[0]:return
-   c=min(cs,key=lambda c:sum(1 for i in rankbits(c) if i in keep))
-   for i in sorted((i for i in rankbits(c) if i in keep),key=lambda i:(weights[i],-sum(bool(k&(1<<i)) for k in cs))):
+   c=min(cs,key=lambda c:len(eligible[c]))
+   for i in sorted(eligible[c],key=lambda i:(weights[i],-sum(bool(k&(1<<i)) for k in cs))):
     bit=1<<i;rec(tuple(x for x in cs if not x&bit),removed|bit,cost+weights[i])
   rec(initial,0,0);return best[1]
  ans=0
