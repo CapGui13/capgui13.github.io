@@ -57,3 +57,7 @@ Le résultat principal concerne toujours une réalisation explicitée. Le compar
 ### Conditions de réussite certifiées
 
 Lorsque l'objectif est exactement décrit par une conjonction simple de répartition de la couleur et de position des honneurs manquants, le conseil l'explicite en langage de bridge. Le texte n'est ajouté que si le masque de cette conjonction est exactement égal au masque de la preuve optimale ; aucune supposition sur les cartes cachées ne change le maniement. Si les cas de réussite sont trop complexes, aucun résumé incertain n'est ajouté. Un ancien objectif partiel peut enrichir son texte à partir du masque déjà enregistré, sans réoptimiser, seulement si le conseil reconstruit est le même. Les calculs et les décisions du guide sont inchangés.
+
+### Ergonomie PC
+
+Deux champs empilés sans libellé visible (les libellés accessibles sont conservés), légende compacte, et toutes les probabilités non triviales regroupées avant le détail sélectionné. Les seuils non aboutis restent explicitement signalés, sans conseil inventé ; le choix actif est conservé après une récupération de résultats. L'affichage mobile garde la présentation antérieure. Les calculs, les textes des conseils, les données enregistrées et les actions du parcours guidé restent inchangés.
