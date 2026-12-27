@@ -1448,14 +1448,14 @@ def describe_joint(W,eng,target=None):
 # Standalone HTTP dictionary application. Concatenated after the exact engine and reader.
 import itertools, json, re, threading, time
 from pathlib import Path
-VERSION='V9-dual-entier-20261223-15'
+VERSION='V9-trivial-20261223-16'
 FR_IN={'R':'K','D':'Q','V':'J','X':'T'}
 FR_OUT={'K':'R','Q':'D','J':'V','T':'10'}
 LOW='765432'
 
 def french(s):return ''.join(FR_OUT.get(c,c) for c in s)
 def pattern_hand(s):
- s=s.replace('10','T');s=re.sub(r'[\s,._-]','',s);known=[];xs=0
+ s=normalize_void(s).replace('10','T');s=re.sub(r'[\s,._-]','',s);known=[];xs=0
  for c in s:
   if c=='x':xs+=1;continue
   k=FR_IN.get(c.upper(),c.upper())
@@ -1495,6 +1495,84 @@ def rotated(r,flip):
  if 'seat' in q:q['seat']=(q['seat']+2)%4
  return q
 
+# Explicit chicane symbols, accepted as a whole holding or observation only.
+VOID_SYMBOLS=frozenset('-–—−‐‑')
+def normalize_void(s):
+ return '-' if s.strip() in VOID_SYMBOLS else s
+
+def observed_rank(token):
+ token=normalize_void(token).strip()
+ if token.lower() in ('-','chicane'):return -1
+ k=token.upper().replace('10','T');k=FR_IN.get(k,k)
+ if len(k)!=1 or k not in RANKS:raise ValueError('Carte inconnue.')
+ return RANKS.index(k)
+
+def trivial_value(n,s):
+ # If all visible cards outrank every missing card, all suit tricks are won
+ # regardless of defense, and their number equals the longest visible hand.
+ # With a single non-Ace card, the holder of a higher card can always win.
+ known=parse(n)|parse(s);k=known.bit_count()
+ if not k:return None
+ if known==((1<<k)-1)<<(13-k):return max(len(n),len(s))
+ if k==1:return 0
+ return None
+
+def trivial_lead(hands):
+ return max(((r,p) for p in (0,2) for r in hands[p]))[::-1]
+
+def trivial_result(n,s):
+ value=trivial_value(n,s)
+ if value is None:return None
+ ns={0:set(rankbits(parse(n))),2:set(rankbits(parse(s)))};M=max(len(n),len(s));seat,r=trivial_lead(ns);other=2-seat;reply=min(ns[other]) if ns[other] else -1
+ # Every opening is optimal in these analytically decided cases. Preserve
+ # the same adjacent-rank grouping as the general engine's root actions.
+ actions={};probs=[str(value)]+['1' if t<=value else '0' for t in range(1,M+1)]
+ for p in (0,2):
+  groups=[];grp=[]
+  for rr in range(13):
+   if rr in ns[p]:grp.append(rr)
+   elif grp:groups.append(grp);grp=[]
+  if grp:groups.append(grp)
+  for g in groups:
+   card=g[-1] if g[-1]>=11 else g[0];actions[('N' if p==0 else 'S')+':'+RANKS[card]]=probs[:]
+ if value:
+  title='Tirer '+NAMES[r]+'.';h={p:set(cards) for p,cards in ns.items()};h[seat].remove(r)
+  if reply>=0:h[other].remove(reply)
+  continuation='Puis tirer '+NAMES[trivial_lead(h)[1]]+'.' if h[0] or h[2] else ''
+  first=[{'condition':'Quelle que soit la carte du premier adversaire.','action':'Fournir '+NAMES[reply]+'.'}] if reply>=0 else []
+ else:title='Aucune levée contre une défense optimale.';continuation='';first=[]
+ advice={'title':title,'continuation':continuation,'guide_target':0,'first_action':('N' if seat==0 else 'S')+':'+RANKS[r],'suites':{'first':first,'second':[],'complex':False}}
+ return {'north':french(n),'south':french(s),'mean':float(value),'mean_fraction':str(value),'distribution':[{'tricks':value,'percent':100.0,'fraction':'1'}],'curve':[{'target':t,'percent':100.0 if t<=value else 0.0,'fraction':'1' if t<=value else '0'} for t in range(1,M+1)],'rows':[],'max_advice':advice,'root_actions':actions,'runtime':0.0,'exact':True}
+
+def trivial_guide(n,s,target,observed):
+ # Deterministic play without materializing 2^missing worlds. On any public
+ # history, an unplayed missing card may belong to either defender that has
+ # not shown a void. If one is void, all remaining missing cards belong to
+ # the other; both cannot show void while a missing card remains. The suit
+ # has at most 12 missing cards, so all such allocations fit 13-card hands.
+ if not 0<=target<=max(len(n),len(s)):raise ValueError('Objectif inconnu.')
+ hands={0:set(rankbits(parse(n))),2:set(rankbits(parse(s)))};missing=set(range(13))-hands[0]-hands[2];void=set();pending=list(observed);hist=[];won=0
+ while hands[0] or hands[2]:
+  leader,card=trivial_lead(hands);trick=[]
+  for j in range(4):
+   seat=(leader+j)%4
+   if j==0:r=card
+   elif seat%2==0:r=min(hands[seat]) if hands[seat] else -1
+   else:
+    if not pending:return {'history':[[p,frcard(r)] for p,r in hist],'seat':seat,'finished':False,'won':won}
+    r=observed_rank(pending.pop(0))
+    if r<0:
+     if (4-seat) in void and missing:raise ValueError('Cette carte ne peut pas être jouée après les cartes déjà fournies.')
+     void.add(seat)
+    else:
+     if seat in void or r not in missing:raise ValueError('Cette carte ne peut pas être jouée après les cartes déjà fournies.')
+     missing.remove(r)
+   if seat%2==0 and r>=0:hands[seat].remove(r)
+   trick.append((seat,r));hist.append((seat,r))
+  won+=max(trick,key=lambda x:x[1])[0]%2==0
+ if pending:raise ValueError('La couleur est terminée.')
+ return {'history':[[p,frcard(r)] for p,r in hist],'finished':True,'won':won}
+
 class EarlyFrontierSolver(FrontierSolver):
  def check_budget(self):
   super().check_budget()
@@ -1515,6 +1593,8 @@ class Dictionary:
   return stale
  def get(self,n,s,deep=False,stale=lambda:False):
   if stale():raise Cancelled()
+  direct=trivial_result(n,s)
+  if direct is not None:return direct
   key=VERSION+'|'+n+'|'+s
   with self.connect() as c:row=c.execute('select payload from results where key=?',(key,)).fetchone()
   if row:return json.loads(row[0])
@@ -1545,6 +1625,7 @@ class Dictionary:
    return out
  def guide(self,n,s,target,observed):
   ex,_=materialize(n,s);a,b,flip=canonical(*ex[0]);key=(a,b,target)
+  if trivial_value(a,b) is not None:return rotated(trivial_guide(a,b,target,observed),flip)
   with self.guide_lock:
    item=self.guides.get(key)
    if not item:
@@ -1570,12 +1651,7 @@ class Dictionary:
    else:
     seat=(st[6]+st[7])%4
     if not pending:return rotated({'history':[[p,frcard(r)] for p,r in hist],'seat':seat,'finished':False,'won':won},flip)
-    token=pending.pop(0).strip()
-    if token in ('-','–','chicane'):r=-1
-    else:
-     k=token.upper().replace('10','T');k=FR_IN.get(k,k)
-     if len(k)!=1 or k not in RANKS:raise ValueError('Carte inconnue.')
-     r=RANKS.index(k)
+    r=observed_rank(pending.pop(0))
     if r not in [r for p,r,m in e.defender_moves(st,e.belief(*st[2:6]))]:raise ValueError('Cette carte ne peut pas être jouée après les cartes déjà fournies.')
    st,gain=e.advance(st,seat,r);won+=gain;hist+=((seat,r),)
  def scan(self,n,s,stale=lambda:False):
@@ -1584,6 +1660,9 @@ class Dictionary:
    if stale():raise Cancelled()
    if time.perf_counter()-start>75:break
    a,b,_=canonical(aa,bb);key=VERSION+'|scan|'+a+'|'+b
+   direct=trivial_result(a,b)
+   if direct is not None:
+    records.append({'mean':direct['mean'],'curve':[x['percent'] for x in direct['curve']],'dist':direct['distribution']});continue
    with self.connect() as c:
     row=c.execute('select payload from results where key=?',(key,)).fetchone()
     full=c.execute('select payload from results where key=?',(VERSION+'|'+a+'|'+b,)).fetchone()
@@ -1616,6 +1695,9 @@ class Dictionary:
   def bounds(xs):return [min(xs),max(xs)] if xs else None
   return {'tested':len(records),'total':total,'complete':all_done,'mean':bounds(means),'mean_count':len(means),'curve':[bounds(x) for x in curves],'curve_counts':[len(x) for x in curves],'invariant':all_done and len(set(means))==1 and all(len(set(c))==1 for c in curves) and len(set(dist))==1}
  def fast_targets(self,a,b,stale,progress=lambda x:None,seconds=6,states=500000):
+  if stale():raise Cancelled()
+  direct=trivial_result(a,b)
+  if direct is not None:return {'partial':True,'curve':direct['curve'],'north':french(a),'south':french(b),'exact':True}
   key=VERSION+'|targets|'+a+'|'+b
   with self.connect() as c:row=c.execute('select payload from results where key=?',(key,)).fetchone()
   if row:return json.loads(row[0])
@@ -1669,6 +1751,10 @@ class Dictionary:
   return ans
  def joint_max_result(self,a,b,stale):
   a,b,_=canonical(a,b)
+  if stale():raise Cancelled()
+  direct=trivial_result(a,b)
+  if direct is not None:
+   d=direct['max_advice'];return {'mean':direct['mean'],'distribution':direct['distribution'],'advice':d['title'],'continuation':d['continuation'],'suites':d['suites'],'exact':True}
   key=VERSION+'|joint|'+a+'|'+b
   with self.connect() as c:row=c.execute('select payload from results where key=?',(key,)).fetchone()
   if row:return json.loads(row[0])

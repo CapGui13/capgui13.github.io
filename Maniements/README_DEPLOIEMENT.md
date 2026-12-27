@@ -23,3 +23,9 @@ Pour une mise à jour ultérieure, changer ensemble la version du moteur si ses 
 Pyodide 0.27.7 : MPL-2.0, runtime officiel npm non modifié. Provenance et sommes SHA-256 dans `runtime/SOURCES.txt` et `runtime/SHA256SUMS`. Le code source correspondant est disponible au tag officiel https://github.com/pyodide/pyodide/tree/0.27.7 ; voir aussi https://pyodide.org/en/0.27.7/usage/downloading-and-deploying.html. Le runtime inclut CPython 3.12.7 et Emscripten 3.1.58 ; les notices correspondantes sont présentes. Le code de Maniements n'est pas une modification de Pyodide.
 
 Candidate localement vérifiée, non publiée. Tests détaillés dans l'audit séparé. Ne rien fusionner/publier avant validation du propriétaire.
+
+## Révision : cas triviaux et chicanes
+
+La saisie et le guide acceptent désormais `-`, `–`, `—`, `−`, `‐` et `‑` lorsque le symbole représente à lui seul une chicane. Un symbole Unicode intercalé dans une teneur reste une erreur. Les cas analytiquement décidés ne déclenchent plus la recherche exponentielle : lorsque toutes les cartes visibles dépassent toutes les cartes adverses manquantes, le déclarant gagne exactement autant de plis que la longueur maximale des deux mains. Une carte visible unique autre que l'As ne gagne aucun pli contre la défense optimale. Les pourcentages, départs et guide restent exacts. Le guide vérifie les cartes observées, les cartes déjà jouées et les chicanes révélées, sans inventer de carte adverse.
+
+La révision est testée localement et non publiée. Les IDs de cache/Worker ont été changés pour éviter tout mélange de versions. Le dossier et les chemins relatifs ne changent pas ; cette révision ne concerne aucun renommage d'URL.

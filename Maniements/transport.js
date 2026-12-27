@@ -1,7 +1,7 @@
 /* Browser-local transport; API-like replies preserve the native UI renderer. */
 (()=>{
  'use strict';
- const CACHE_ID='maniements-v9-dual-entier-15-web';
+ const CACHE_ID='maniements-v9-trivial-16-web';
  const LIMIT=12_000_000;
  let stored='',saveChain=Promise.resolve(),dbPromise;
  function db(){if(!('indexedDB'in window))return Promise.reject(Error('Cache indisponible'));if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{const r=indexedDB.open(CACHE_ID,1);r.onupgradeneeded=()=>r.result.createObjectStore('cache');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('Cache indisponible'));});return dbPromise;}
