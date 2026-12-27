@@ -77,3 +77,7 @@ Les deux champs empilés, la légende et les sélecteurs d'objectifs sont mainte
 ### Fond sans répétition
 
 Le dégradé est unique et ancré en haut de page, sur toute la hauteur disponible, y compris lorsque les champs sont vides ; aucune rupture horizontale du fond.
+
+### Dernière combinaison saisie
+
+La légende est placée sous les deux champs. La dernière combinaison valide entrée par le joueur est mémorisée localement et affichée uniquement en texte indicatif grisé à la prochaine ouverture ; les champs restent vides et aucun calcul n'est déclenché. Les exemples ouverts depuis une comparaison ne remplacent pas la saisie mémorisée. Aucun historique, aucun compte, aucun transfert réseau.

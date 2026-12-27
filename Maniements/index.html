@@ -178,7 +178,9 @@ input[aria-invalid="true"]{border-color:#f3b2b2;outline-color:#f3b2b2}
 /* Keep the single gradient anchored at the top even when the form is empty. */
 html{min-height:100%;background:var(--bg)}
 body{min-height:100vh;min-height:100dvh;background-color:var(--bg);background-repeat:no-repeat}
-</style></head><body><main><h1>MANIEMENTS</h1><p class="muted mobile-only">Deux mains, une couleur. X = 10, x = petite carte du 2 au 7.</p><p class="muted desktop-only">X = 10 ; x = petite carte du 2 au 7 ; - = chicane</p><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div><section id="out"></section><script src="transport.js"></script><script>
+.inputs{margin-bottom:6px}.legend{margin:0 auto 10px;text-align:center}
+@media(max-width:600px){.legend{margin:0 auto 7px}}
+</style></head><body><main><h1>MANIEMENTS</h1><p class="muted mobile-only">Deux mains, une couleur. X = 10, x = petite carte du 2 au 7.</p><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend">X = 10 ; x = petite carte du 2 au 7 ; - = chicane</p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div><section id="out"></section><script src="transport.js"></script><script>
 const n=document.getElementById('n'),s=document.getElementById('s'),out=document.getElementById('out'),status=document.getElementById('status');let seq=0,timer,controller,comparisonBack=null,restoreComparison=null,scanView=null;
 const entryHint=()=>'';status.textContent=entryHint();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -320,6 +322,17 @@ function validateHands(a,b){
  if(!known.size&&!xs)return {error:'Entre les cartes de la couleur.',fields:[n,s]};
  return {missing,low,xs}
 }
+const LAST_ENTRY_KEY='maniements:last-entry:v1';
+function rememberEntry(a,b){try{localStorage.setItem(LAST_ENTRY_KEY,JSON.stringify([a,b]));}catch(_){}}
+function restoreEntryPlaceholder(){
+ try{
+  const v=JSON.parse(localStorage.getItem(LAST_ENTRY_KEY)||'null');
+  if(Array.isArray(v)&&v.length===2&&v.every(x=>typeof x==='string'&&x.trim()&&x.length<=40)&&!validateHands(v[0],v[1]).error){
+   n.placeholder=v[0];s.placeholder=v[1];
+  }
+ }catch(_){}
+}
+restoreEntryPlaceholder();
 function updateMissing(){
  const box=document.getElementById('missing');box.hidden=true;if(!n.value.trim()||!s.value.trim())return;
  const v=validateHands(n.value,s.value);if(v.error)return;
@@ -336,6 +349,7 @@ async function go(deep=false){
  const a=n.value.trim(),b=s.value.trim(),my=++seq;if(controller)controller.abort();scanView=null;clearEntryError();updateMissing();
  if(!a||!b){status.textContent=entryHint();out.innerHTML='';return}
  const valid=validateHands(a,b);if(valid.error){out.innerHTML='';showEntryError(valid);return}
+ if(!comparisonBack&&!restoreComparison)rememberEntry(a,b);
  controller=new AbortController();const total=Math.max(handInfo(a).cards.length+handInfo(a).xs,handInfo(b).cards.length+handInfo(b).xs);
  out.innerHTML='';let progressBusy=false,complete=false,hasProgress=false;
  const cancel=()=>{
