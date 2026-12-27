@@ -61,3 +61,7 @@ Lorsque l'objectif est exactement décrit par une conjonction simple de réparti
 ### Ergonomie PC
 
 Deux champs empilés sans libellé visible (les libellés accessibles sont conservés), légende compacte, et toutes les probabilités non triviales regroupées avant le détail sélectionné. Les seuils non aboutis restent explicitement signalés, sans conseil inventé ; le choix actif est conservé après une récupération de résultats. L'affichage mobile garde la présentation antérieure. Les calculs, les textes des conseils, les données enregistrées et les actions du parcours guidé restent inchangés.
+
+### Finition visuelle PC
+
+Palette bleu nuit et vert doux, saisie centrée, choix des probabilités plus lisibles, traitement graphique des conseils et des conditions certifiées. Le bandeau des petites cartes occupe moins de hauteur en affichage PC, sans changer ses actions. La présentation mobile et le moteur sont conservés.
