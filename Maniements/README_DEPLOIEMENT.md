@@ -49,3 +49,7 @@ Les suites sont regroupées par carte de départ avant de détailler les prises 
 ### Rectification de rédaction
 
 Les rangs A, R, D, V restent majuscules dans les sous-conditions. Si le premier adversaire ne fournit pas et que le témoin demande de fournir un honneur inférieur, le texte cite la carte exacte plutôt que « petit ». Les règles de décision, probabilités et sorties du guide sont inchangées. Les preuves numériques enregistrées sont conservées.
+
+### Comparaison des petites cartes
+
+Le résultat principal concerne toujours une réalisation explicitée. Le comparateur, placé avant les conseils, indique pour chaque objectif l'intervalle exact si toutes les réalisations ont été prouvées, sinon les seules valeurs observées (pas de borne garantie). Les seuils universellement garantis ou impossibles sont masqués ; les extrêmes différents sont accompagnés des mains concrètes correspondantes, ouvrables pour obtenir le maniement exact. La reprise précharge tous les résultats déjà enregistrés et examine d'abord les réalisations encore non calculées. Un résultat inconnu ne remplace jamais une probabilité prouvée. Le calcul optimal et le cache numérique sont inchangés.

@@ -1966,14 +1966,19 @@ class Dictionary:
    if mode=='joint' and gain:need>>=e.N
 
  def scan(self,n,s,stale=lambda:False):
-  ex,generic=materialize(n,s);start=time.perf_counter();records=[];total=len(ex);M=max(len(ex[0][0]),len(ex[0][1]))
+  ex,generic=materialize(n,s);start=time.perf_counter();total=len(ex);M=max(len(ex[0][0]),len(ex[0][1]))
+  # Gather EVERY cached realization before spending any calculation time.
+  # A retry reaches untouched holdings first, then incomplete ones. Rotation
+  # equivalents share a calculation without changing the displayed counts.
+  entries={};order=[];seen=set();pending=[]
   for aa,bb in ex:
    if stale():raise Cancelled()
-   if time.perf_counter()-start>75:break
-   a,b,_=canonical(aa,bb);key=VERSION+'|scan|'+a+'|'+b
+   a,b,_=canonical(aa,bb);pair=(a,b);order.append(pair)
+   if pair in entries:continue
+   key=VERSION+'|scan|'+a+'|'+b
    direct=trivial_result(a,b)
    if direct is not None:
-    records.append({'mean':direct['mean'],'curve':[x['percent'] for x in direct['curve']],'dist':direct['distribution']});continue
+    entries[pair]={'mean':direct['mean'],'curve':[x['percent'] for x in direct['curve']],'dist':direct['distribution']};seen.add(pair);continue
    with self.connect() as c:
     row=c.execute('select payload from results where key=?',(key,)).fetchone()
     full=c.execute('select payload from results where key=?',(VERSION+'|'+a+'|'+b,)).fetchone()
@@ -1983,28 +1988,50 @@ class Dictionary:
    if full:
     q=json.loads(full[0]);r={'mean':q['mean'],'curve':[x['percent'] for x in q['curve']],'dist':q['distribution']}
    if targets:
-    for x in json.loads(targets[0]):r['curve'][x['target']-1]=x['percent']
-   if joint:
+    for x in json.loads(targets[0]):
+     # An unresolved target must never erase a previously proved result.
+     if x['percent'] is not None and r['curve'][x['target']-1] is None:r['curve'][x['target']-1]=x['percent']
+   if joint and r['mean'] is None:
     q=json.loads(joint[0]);r['mean']=q['mean'];r['dist']=q['distribution']
-   if r['mean'] is None or any(x is None for x in r['curve']):
-    try:
-     e=EarlyFrontierSolver(a,b,max_seconds=min(2,max(.05,75-(time.perf_counter()-start))),max_frontier=2500,max_states=350000,cancelled=stale);q=e.solve();r={'mean':float(q['mean']),'curve':[float(v)*100 for v in q['curve']],'dist':[{'tricks':k,'percent':float(v)*100} for k,v in sorted(q['dist'].items(),reverse=True) if v]}
-    except ComplexityLimit:
-     for t in range(M,0,-1):
-      if r['curve'][t-1] is not None or time.perf_counter()-start>75:continue
-      try:
-       e=JointSolver(a,b,max_seconds=min(2,max(.05,75-(time.perf_counter()-start))),max_states=350000,cancelled=stale);m=e.optimize(t);r['curve'][t-1]=100*e.weight(m)/e.denom
-      except ComplexityLimit:pass
-     if r['mean'] is None and time.perf_counter()-start<70:
-      try:
-       e=JointSolver(a,b,max_seconds=4,max_states=350000,cancelled=stale);v=e.max_joint();tails=e.fractions(v);r['mean']=e.score(v)/e.denom;r['dist']=[{'tricks':i,'percent':float((tails[i-1] if i else 1)-(tails[i] if i<len(tails) else 0))*100} for i in range(len(tails),-1,-1) if (tails[i-1] if i else 1)!=(tails[i] if i<len(tails) else 0)]
-      except ComplexityLimit:pass
-   records.append(r)
+   entries[pair]=r
+   if row or full or targets or joint:seen.add(pair)
+   if r['mean'] is None or any(x is None for x in r['curve']):pending.append(pair)
+  # When a previous attempt consumed the whole budget, start with the
+  # unseen realizations instead of repeatedly getting stuck on its prefix.
+  pending.sort(key=lambda pair:pair in seen)
+  for a,b in pending:
+   if stale():raise Cancelled()
+   if time.perf_counter()-start>75:break
+   pair=(a,b);r=entries[pair];key=VERSION+'|scan|'+a+'|'+b
+   try:
+    e=EarlyFrontierSolver(a,b,max_seconds=min(2,max(.05,75-(time.perf_counter()-start))),max_frontier=2500,max_states=350000,cancelled=stale);q=e.solve();r={'mean':float(q['mean']),'curve':[float(v)*100 for v in q['curve']],'dist':[{'tricks':k,'percent':float(v)*100} for k,v in sorted(q['dist'].items(),reverse=True) if v]}
+   except ComplexityLimit:
+    for t in range(M,0,-1):
+     if r['curve'][t-1] is not None or time.perf_counter()-start>75:continue
+     try:
+      e=JointSolver(a,b,max_seconds=min(2,max(.05,75-(time.perf_counter()-start))),max_states=350000,cancelled=stale);m=e.optimize(t);r['curve'][t-1]=100*e.weight(m)/e.denom
+     except ComplexityLimit:pass
+    if r['mean'] is None and time.perf_counter()-start<70:
+     try:
+      e=JointSolver(a,b,max_seconds=4,max_states=350000,cancelled=stale);v=e.max_joint();tails=e.fractions(v);r['mean']=e.score(v)/e.denom;r['dist']=[{'tricks':i,'percent':float((tails[i-1] if i else 1)-(tails[i] if i<len(tails) else 0))*100} for i in range(len(tails),-1,-1) if (tails[i-1] if i else 1)!=(tails[i] if i<len(tails) else 0)]
+     except ComplexityLimit:pass
+   entries[pair]=r;seen.add(pair)
    with self.connect() as c:c.execute('insert or replace into results values (?,?)',(key,json.dumps(r)))
+  records=[entries[pair] for pair in order if pair in seen]
   means=[x['mean'] for x in records if x['mean'] is not None];curves=[[x['curve'][i] for x in records if x['curve'][i] is not None] for i in range(M)];all_done=len(records)==total and len(means)==total and all(len(x)==total for x in curves)
-  dist=[tuple((h['tricks'],round(h['percent'],9)) for h in x['dist']) for x in records if x['dist'] is not None]
+  dist=[tuple((h['tricks'],round(h['percent'],9)) for h in x['dist']) for x in records if x.get('dist') is not None]
   def bounds(xs):return [min(xs),max(xs)] if xs else None
-  return {'tested':len(records),'total':total,'complete':all_done,'mean':bounds(means),'mean_count':len(means),'curve':[bounds(x) for x in curves],'curve_counts':[len(x) for x in curves],'invariant':all_done and len(set(means))==1 and all(len(set(c))==1 for c in curves) and len(set(dist))==1}
+  # Return concrete witness holdings for the observed extrema. Use the
+  # original input orientation rather than canonical rotation.
+  examples=[]
+  for i,values in enumerate(curves):
+   if not values:examples.append(None);continue
+   lo,hi=min(values),max(values);ends=[]
+   for value in (lo,hi):
+    a,b=next(hands for pair,hands in zip(order,ex) if pair in seen and entries[pair]['curve'][i]==value)
+    ends.append([french(a) or '-',french(b) or '-'])
+   examples.append(ends)
+  return {'tested':len(records),'total':total,'complete':all_done,'mean':bounds(means),'mean_count':len(means),'curve':[bounds(x) for x in curves],'curve_counts':[len(x) for x in curves],'curve_examples':examples,'invariant':all_done and len(dist)==total and len(set(means))==1 and all(len(set(c))==1 for c in curves) and len(set(dist))==1}
  def fast_targets(self,a,b,stale,progress=lambda x:None,seconds=6,states=500000):
   if stale():raise Cancelled()
   direct=trivial_result(a,b)

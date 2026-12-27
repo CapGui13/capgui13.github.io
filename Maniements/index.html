@@ -84,10 +84,10 @@ function fullAdvanced(j){
 }
 function render(j){
  const my=seq;let h='';
- if(j.pattern.generic&&!j.pattern.invariant)h+='<p class="muted">Petites cartes non précisées : exemple concret '+esc(j.north)+' / '+esc(j.south)+'. Les résultats peuvent varier selon les petites cartes.</p>';
+ if(j.pattern.generic&&!j.pattern.invariant)h+='<section class="box" id="patternbox"><p><b>Petites cartes non précisées</b> : les résultats ci-dessous concernent '+esc(j.north)+' / '+esc(j.south)+', un exemple sur '+esc(j.pattern.total)+' réalisations possibles.</p><button id="scan">Comparer les petites cartes</button><div id="scanresult" class="muted" aria-live="polite"></div></section>';
  h+='<section class="box stats" id="objectives">'+objectiveHTML(j)+'</section>';
  h+='<details><summary>Détails avancés — moyenne et départs</summary>'+(j.partial?'<div id="pendingmax"><button id="calcmax">Calculer la meilleure ligne statistique</button></div><p class="muted">Rentrées extérieures illimitées ; aucune information préalable.</p>':fullAdvanced(j))+'</details><div id="guidebox" hidden></div>';
- if(j.pattern.generic&&!j.pattern.invariant)h+='<p><button id="scan">Comparer toutes les petites cartes possibles</button></p><div id="scanresult" class="muted"></div>';
+
  out.innerHTML=h;bindGuides(out,j);const scan=out.querySelector('#scan');if(scan)scan.onclick=()=>scanX(n.value,s.value);
  if(j.partial){const max=out.querySelector('#calcmax');max.onclick=()=>calculateMax(j,my);if(goalState(j.curve).unresolved)recoverTargets(j,my);}
 }
@@ -111,7 +111,29 @@ const client=String(Math.random()).slice(2);async function go(deep=false){const 
 const compass=['Main haute','Est','Main basse','Ouest'];let guideState=null;
 async function beginGuide(j,target){guideState={n:j.north,s:j.south,target,observed:[]};await guideMove();}
 async function guideMove(){const box=out.querySelector('#guidebox'),g=guideState;if(!box||!g)return;box.hidden=false;box.innerHTML='<div class="box muted">Calcul de la suite exacte…</div>';try{const q='/api/guide?n='+encodeURIComponent(g.n)+'&s='+encodeURIComponent(g.s)+'&target='+g.target+'&observed='+encodeURIComponent(JSON.stringify(g.observed));const res=await apiFetch(q),j=await res.json();if(g!==guideState||!box.isConnected)return;if(!res.ok){box.innerHTML='<div class="box error">'+esc(j.error)+' <button id="undoGuide">Retour</button></div>';box.querySelector('#undoGuide').onclick=()=>{g.observed.pop();guideMove()};return;}let h='<div class="box"><button id="closeGuide">Fermer</button><h3>Parcours guidé</h3><p class="muted">Rentrées extérieures supposées disponibles ; le départ peut changer de main à chaque pli.</p>';for(let i=0;i<j.history.length;i+=4){h+='<p>Pli '+(1+i/4)+' : '+j.history.slice(i,i+4).map(([p,c])=>esc(compass[p]+': '+c)).join(' · ')+'</p>'}h+=j.finished?'<b>Terminé : '+j.won+' levées.</b>':'<label for="defcard">Carte fournie par '+compass[j.seat]+' (– si chicane)</label><input id="defcard" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="width:7em"><button id="submitCard">Continuer</button>';if(g.observed.length)h+='<p><button id="undoGuide">Revenir d’une carte</button></p>';box.innerHTML=h+'</div>';box.querySelector('#closeGuide').onclick=()=>{guideState=null;box.hidden=true};const back=box.querySelector('#undoGuide');if(back)back.onclick=()=>{g.observed.pop();guideMove()};const input=box.querySelector('#defcard');if(input){const next=()=>{if(input.value.trim()){g.observed.push(input.value.trim());guideMove()}};box.querySelector('#submitCard').onclick=next;bindCardInput(input);input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!composingInputs.has(input))next()};input.focus()}box.scrollIntoView({block:'nearest'});}catch(e){if(box.isConnected)box.textContent='Calcul interrompu.'}}
-async function scanX(a,b){const el=out.querySelector('#scanresult');el.textContent='Comparaison en cours…';try{const r=await apiFetch('/api/scan?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+seq),j=await r.json();if(!el.isConnected)return;if(!r.ok){el.textContent=j.error;return;}el.innerHTML=(j.complete?'Toutes les réalisations testées. ':'Comparaison partielle : ')+j.tested+' / '+j.total+' examinées ; '+(j.invariant?'résultats numériques identiques.':(j.mean?'moyennes observées ('+j.mean_count+'/'+j.total+') : '+dec(j.mean[0])+' à '+dec(j.mean[1])+' ; ':'MAX non abouti ; ')+j.curve.map((v,i)=>'≥ '+(i+1)+' ('+j.curve_counts[i]+'/'+j.total+') : '+(v?pct(v[0])+' à '+pct(v[1]):'non abouti')).join(' · '));}catch(e){if(el.isConnected)el.textContent='Comparaison interrompue.'}}
+function scanHTML(j){
+ const all=j.total,exact=(i)=>j.curve_counts[i]===all;
+ let h='<p><b>'+j.tested+' / '+all+' réalisations examinées.</b> '+(j.curve_counts.every(x=>x===all)?'Probabilités comparées intégralement.':'Comparaison partielle : les intervalles non exhaustifs peuvent encore s’élargir.')+'</p>';
+ // Display objectives from most ambitious to least. Hide only a threshold
+ // proved impossible or guaranteed for EVERY realization.
+ let relevant=j.curve.map((v,i)=>({v,i})).filter(({v,i})=>!(exact(i)&&v&&((v[0]===100&&v[1]===100)||(v[0]===0&&v[1]===0)))).reverse();
+ if(!relevant.length)h+='<p>Les objectifs sont tous garantis ou impossibles.</p>';
+ for(const {v,i} of relevant){
+  h+='<div class="goal"><div class="head"><b>'+lev(i+1)+'</b><span class="num">'+(!v?'Non abouti':(v[0]===v[1]?goalPct(v[0]):goalPct(v[0])+' à '+goalPct(v[1])))+'</span></div><p class="muted">'+(exact(i)?'Intervalle exact':j.curve_counts[i]+' / '+all+' calculées ; valeurs observées seulement')+'</p>';
+  const examples=j.curve_examples?.[i];
+  if(v&&v[0]!==v[1]&&examples){
+   for(const [idx,label] of ['Minimum','Maximum'].entries()){
+    const pair=examples[idx];if(!pair)continue;
+    h+='<p>'+label+' '+(exact(i)?'':'observé ')+' : '+esc(pair[0])+' / '+esc(pair[1])+' <button class="scan-example" data-n="'+esc(pair[0])+'" data-s="'+esc(pair[1])+'">Voir le maniement</button></p>';
+   }
+  }
+  h+='</div>';
+ }
+ if(j.mean)h+='<details><summary>Moyenne statistique</summary><p>'+dec(j.mean[0])+' à '+dec(j.mean[1])+' levées ('+j.mean_count+'/'+all+' calculées)</p></details>';
+ return h;
+}
+async function scanX(a,b){const el=out.querySelector('#scanresult'),btn=out.querySelector('#scan'),my=seq;if(!el||!btn||btn.disabled)return;btn.disabled=true;el.textContent='Comparaison en cours…';try{const r=await apiFetch('/api/scan?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my,{signal:controller.signal}),j=await r.json();if(my!==seq||!el.isConnected)return;if(!r.ok){el.textContent=j.error;return;}el.innerHTML=scanHTML(j);for(const action of el.querySelectorAll('.scan-example'))action.onclick=()=>{n.value=action.dataset.n;s.value=action.dataset.s;go()};btn.textContent=j.curve_counts.every(x=>x===j.total)?'Revoir la comparaison':'Poursuivre la comparaison';}catch(e){if(my===seq&&el.isConnected)el.textContent='Comparaison interrompue.'}finally{if(my===seq&&btn.isConnected)btn.disabled=false}}
+
 function invalidateInput(){guideState=null;++seq;if(controller)controller.abort();apiFetch('/api/cancel?client='+client+'&generation='+seq).catch(()=>{});out.innerHTML='';}
 function changed(event){invalidateInput();if(event.target.value.includes('/')){let a=event.target.value.split('/',2);n.value=a[0].trim();s.value=a[1].trim()}clearTimeout(timer);timer=setTimeout(go,450)}// The French honor letters are uppercase; x (small card) and X (ten) differ.
 const composingInputs=new WeakSet();
