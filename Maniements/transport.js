@@ -9,7 +9,44 @@
  function persist(value){if(typeof value!=='string'||value.length>LIMIT)return;stored=value;saveChain=saveChain.catch(()=>{}).then(async()=>{try{const d=await db();await new Promise((resolve,reject)=>{const tx=d.transaction('cache','readwrite');tx.objectStore('cache').put(value,'snapshot');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}catch(_){}});}
  let worker=null,ready=null,readyResolve,readyReject,next=0,pending=new Map(),progress=new Map(),workerEpoch=0;
  function abortError(){return new DOMException('Calcul annulé','AbortError');}
- function cancel(){if(!pending.size)return;if(worker)worker.terminate();worker=null;ready=null;workerEpoch++;for(const p of pending.values()){p.cleanup();p.reject(abortError());}pending.clear();progress.clear();}
+ // A requested guide must not wait behind the synchronous Pyodide MAX
+ // proof. An on-demand second worker uses the already saved exact target
+ // proof, never writes the shared cache, and expires when idle.
+ let guideWorker=null,guideReady=null,guideReject=null,guideKey='',guideEpoch=0,guideIdle=null,guidePending=new Map();
+ function stopGuide(error=abortError()){
+  clearTimeout(guideIdle);guideIdle=null;guideEpoch++;if(guideWorker)guideWorker.terminate();guideWorker=null;guideReady=null;guideKey='';
+  if(guideReject){guideReject(error);guideReject=null;}
+  for(const p of guidePending.values()){p.cleanup();p.reject(error);}guidePending.clear();
+ }
+ function startGuide(key){
+  if(guideReady&&guideKey===key)return guideReady;
+  stopGuide();guideKey=key;const epoch=++guideEpoch;const w=guideWorker=new Worker(new URL('worker.mjs',document.baseURI),{type:'module'});
+  let resolveReady;guideReady=new Promise((res,rej)=>{resolveReady=res;guideReject=rej;});
+  const fail=message=>{if(epoch===guideEpoch&&w===guideWorker)stopGuide(new Error(message||'Guide indisponible.'));};
+  w.onmessage=({data:m})=>{
+   if(epoch!==guideEpoch||w!==guideWorker)return;
+   if(m?.type==='ready'){guideReject=null;resolveReady();return;}
+   if(m?.type==='fatal'){fail(m.error);return;}
+   // Guide calls do not change the stored proof cache. In particular, never
+   // overwrite a more recent snapshot emitted by the main calculation.
+   if(m?.type==='result'){const p=guidePending.get(m.id);if(!p)return;guidePending.delete(m.id);p.cleanup();p.resolve({ok:m.result.status>=200&&m.result.status<300,status:m.result.status,json:async()=>m.result.body});if(!guidePending.size)guideIdle=setTimeout(()=>stopGuide(),20000);}
+  };
+  w.onerror=()=>fail('Le guide n’a pas pu démarrer.');w.onmessageerror=()=>fail('Le guide a été interrompu.');
+  w.postMessage({type:'init',cache:stored});return guideReady;
+ }
+ async function guideRequest(payload,generation,signal,key){
+  clearTimeout(guideIdle);await startGuide(key);if(signal?.aborted)throw abortError();
+  return new Promise((resolve,reject)=>{const id=++next;const onAbort=()=>{if(guidePending.has(id))stopGuide();};const cleanup=()=>signal?.removeEventListener('abort',onAbort);guidePending.set(id,{resolve,reject,cleanup});signal?.addEventListener('abort',onAbort,{once:true});if(signal?.aborted){onAbort();return;}guideWorker.postMessage({type:'request',id,generation,payload});});
+ }
+ function guideCanRunSeparately(key){
+  if(guideReady&&guideKey===key)return true;
+  // On-demand concurrency is conservatively limited to devices explicitly
+  // reporting at least 8 GB of memory and four logical CPUs. Safari's unknown
+  // memory, older phones and other low-capacity devices stay single-worker.
+  if((navigator.hardwareConcurrency||0)<4||!Number.isFinite(navigator.deviceMemory)||navigator.deviceMemory<8)return false;
+  return !!stored&&Array.from(pending.values()).some(p=>p.action==='joint'||p.action==='recover');
+ }
+ function cancel(){if(guideWorker)stopGuide();if(!pending.size)return;if(worker)worker.terminate();worker=null;ready=null;workerEpoch++;for(const p of pending.values()){p.cleanup();p.reject(abortError());}pending.clear();progress.clear();}
  function start(){if(ready)return ready;const epoch=++workerEpoch;worker=new Worker(new URL('worker.mjs',document.baseURI),{type:'module'});const w=worker;
   ready=new Promise((res,rej)=>{readyResolve=res;readyReject=rej;});
   w.onmessage=({data:m})=>{if(epoch!==workerEpoch||w!==worker)return;
@@ -28,10 +65,17 @@
   if(action==='progress')return reply(progress.get(generation)||{});
   if(action==='cancel'){cancel();return reply({});}
   if(!['combination','joint','recover','guide','scan'].includes(action))return reply({error:'Opération inconnue.'},404);
-  if(signal?.aborted)throw abortError();await start();if(signal?.aborted)throw abortError();
+  if(signal?.aborted)throw abortError();
   const payload={action,n:p.get('n')||'',s:p.get('s')||'',deep:p.get('deep')==='1'};
-  if(action==='guide'){payload.target=Number(p.get('target')||0);try{payload.observed=JSON.parse(p.get('observed')||'[]');}catch(_){return reply({error:'Observation invalide.'},400);}}
-  return new Promise((resolve,reject)=>{const id=++next;const onAbort=()=>{if(pending.has(id))cancel();};const cleanup=()=>signal?.removeEventListener('abort',onAbort);pending.set(id,{resolve,reject,cleanup});signal?.addEventListener('abort',onAbort,{once:true});if(signal?.aborted){onAbort();return;}worker.postMessage({type:'request',id,generation,payload});});
+  if(action==='guide'){
+   payload.target=Number(p.get('target')||0);try{payload.observed=JSON.parse(p.get('observed')||'[]');}catch(_){return reply({error:'Observation invalide.'},400);}
+   const key=JSON.stringify([payload.n,payload.s,payload.target]);
+   if(guideCanRunSeparately(key)){
+    try{return await guideRequest(payload,generation,signal,key);}catch(e){if(e.name==='AbortError'||signal?.aborted)throw e;/* normal worker fallback */}
+   }
+  }
+  await start();if(signal?.aborted)throw abortError();
+  return new Promise((resolve,reject)=>{const id=++next;const onAbort=()=>{if(pending.has(id))cancel();};const cleanup=()=>signal?.removeEventListener('abort',onAbort);pending.set(id,{resolve,reject,cleanup,action});signal?.addEventListener('abort',onAbort,{once:true});if(signal?.aborted){onAbort();return;}worker.postMessage({type:'request',id,generation,payload});});
  };
  // Warm up the local runtime as soon as the page is opened; typing before
  // initialization does not unnecessarily restart it. User input cancels
