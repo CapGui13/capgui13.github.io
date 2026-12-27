@@ -105,3 +105,7 @@ Recette locale : 141 combinaisons de 3 à 12 cartes, résultats JSON complets id
 Disposition à deux colonnes sur ordinateur, saisie au-dessus des objectifs sur petits écrans. Titre typographique, notation sur deux lignes en italique, cartes manquantes connues en gras et inconnues sur une ligne séparée. Les mêmes objectifs, conseils, comparateur, parcours, détails avancés et sauvegarde locale de la dernière saisie sont conservés. Le code de calcul, les poids, les preuves, le worker, les fichiers WASM et le transport sont identiques à V36. Version du cache statique mise à jour et feuille de style locale mise en cache ; aucun cache d’une autre application n’est touché.
 
 Recette Chrome : ordinateur, 320, 375 et 601 px ; combinaison ARXxx/xxx (13,57 %, 81,96 %, 98,04 %), ARXx/xxx (7,11 %, 57,75 %), comparaison complète 60/60 et retour à la combinaison, parcours guidé avec choix légal et annulation, détail statistique 2,595 levées pour ARX7/654, réouverture avec les valeurs mémorisées en placeholders et champs vides. Aucun débordement horizontal sur les trois largeurs. Les fichiers de calcul ont été comparés octet pour octet avec V36. Safari/iPhone physique non testé.
+
+## V38 — saisie allégée
+
+Titre de saisie explicite, suppression des deux textes redondants et centrage de la notation sur deux lignes. Aucune modification du JavaScript applicatif ni du moteur. Cache statique renouvelé. Vérifications ciblées du HTML, des CSS et des empreintes ; recette visuelle à refaire lorsque le navigateur de test est disponible.
