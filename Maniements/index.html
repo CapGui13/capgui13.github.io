@@ -41,53 +41,73 @@ function advice(d){return '<div class="advice">'+esc(d.title)+'</div>'+(d.contin
 function readableSuites(d){const x=d.suites||{};let h='';if(x.first?.length){h+='<h4>Premier pli : carte à fournir</h4><ul class="suites-list">';for(const r of x.first)h+='<li>'+esc(r.condition)+' <b>'+esc(r.action)+'</b></li>';h+='</ul>';}if(x.complex){h+='<p>Le deuxième pli dépend des cartes fournies. Le parcours guidé donne la suite exacte.</p>';}else if(x.second?.length){h+='<h4>Deuxième pli : carte à jouer</h4><ul class="suites-list">';for(const r of x.second){h+='<li><b>'+esc(r.action)+'</b><br>'+r.conditions.map(c=>esc(c.text)).join('<br>')+'</li>'}h+='</ul>';}return h;}
 function suite(d,target){return '<details class="suite"><summary>Voir les suites</summary>'+readableSuites(d)+(target!==undefined?'<button class="guide" data-target="'+target+'">Suivre pli par pli</button>':'')+'</details>'}
 const lev=x=>x+' levée'+(x===1?'':'s');
-function certainty(rows){const sure=rows.filter(x=>x.percent===100);if(!sure.length)return '';const label=sure.length===1?lev(sure[0].target):sure.map(x=>x.target).sort((a,b)=>a-b).join(' ou ')+' levées';return '<div class="head"><b>Pour faire '+label+'</b><span class="num">100,00 %</span></div>'}
-function render(j){if(j.partial){renderPartial(j);return;}let h='<section class="box stats"><div class="head"><b>Avec la meilleure ligne statistique :</b><span class="num">'+dec(j.mean)+' levées de moyenne</span></div><div class="dist">'+j.distribution.map(x=>'<span>'+x.tricks+' levée'+(x.tricks!==1?'s':'')+' : <b>'+pct(x.percent)+'</b></span>').join('')+'</div>'+advice(j.max_advice)+'</section>';
-if(j.pattern.generic&&!j.pattern.invariant)h+='<p class="muted">'+(j.pattern.difference?'Selon les petites cartes, les résultats diffèrent. ':'Petites cartes non précisées : exemple concret ') +esc(j.north)+' / '+esc(j.south)+'.</p>';
-let groups=[];for(const r of j.rows){let g=groups.find(g=>g.rows[0].guide_target===r.guide_target&&g.rows[0].title===r.title&&g.rows[0].continuation===r.continuation);if(!g){g={rows:[]};groups.push(g)}g.rows.push(r)}
-if(groups.length){h+='<section class="box">';for(const g of groups){const r=g.rows[0];h+='<div class="goal">';for(const x of g.rows)h+='<div class="head"><b>Pour faire '+x.target+' levée'+(x.target>1?'s':'')+'</b><span class="num">'+pct(x.percent)+'</span></div>';h+=r.guide_target===0?'<p>Même maniement que la meilleure ligne statistique.</p>':advice(r);if(r.alternative)h+='<div class="alt">Autre départ pour '+r.target+' levées (suite optimale) : '+esc(r.alternative.title)+' — '+pct(r.alternative.percent)+(r.alternative.continuation?'<p>'+esc(r.alternative.continuation)+'</p>':'')+'</div>';h+='</div>'}h+='</section>'}
-const omitted=j.curve.filter(t=>!j.rows.some(r=>r.target===t.target));if(omitted.length){h+='<section class="box">'+certainty(omitted);const zero=omitted.filter(t=>t.percent===0);if(zero.length){const label=zero.length===1?lev(zero[0].target):zero.map(t=>t.target).sort((a,b)=>a-b).join(' ou ')+' levées';h+='<div class="head"><b>Pour faire '+label+'</b><span class="num">0,00 %</span></div>'}h+='</section>'}
-h+='<details><summary>Détails avancés — départs et parcours guidé</summary><p class="muted">Rentrées extérieures illimitées, aucune information préalable, défense optimale. Si plusieurs lignes ont la même moyenne, priorité aux chances de faire davantage de levées. Pour chaque objectif, le pourcentage signifie au moins ce nombre de levées.</p><div class="scroll"><table><tr><th>Premier coup</th><th>Moyenne</th>'+j.curve.map(x=>'<th>≥ '+x.target+'</th>').join('')+'</tr>';for(const [a,vals] of Object.entries(j.root_actions)){h+='<tr><td>'+esc(a[0]==='N'?'Haute':'Basse')+' — '+esc(a.slice(2).replace('K','R').replace('Q','D').replace('J','V').replace('T','10'))+'</td><td>'+dec(frac(vals[0]))+'</td>'+vals.slice(1).map(x=>'<td>'+pct(frac(x)*100)+'</td>').join('')+'</tr>'}h+='</table></div>';
-const details=[['MAX',j.max_advice],...j.rows.map(r=>['Objectif '+r.target,r])];for(const [name,r] of details){h+='<h3>'+esc(name)+'</h3>'+readableSuites(r)+'<button class="guide" data-target="'+r.guide_target+'">Suivre pli par pli</button>'}h+='</details><div id="guidebox" hidden></div>';if(j.pattern.generic&&!j.pattern.invariant)h+='<p><button id="scan">Comparer toutes les petites cartes possibles</button></p><div id="scanresult" class="muted"></div>';out.innerHTML=h;for(const btn of out.querySelectorAll('.guide'))btn.onclick=()=>beginGuide(j,Number(btn.dataset.target));const scan=out.querySelector('#scan');if(scan)scan.onclick=()=>scanX(n.value,s.value);
+// Each threshold has its own optimal strategy; never derive it from a MAX distribution.
+function goalState(curve){
+ const ordered=[...curve].sort((a,b)=>b.target-a.target);
+ const guaranteed=Math.max(0,...ordered.filter(t=>t.percent===100).map(t=>t.target));
+ const impossible=Math.min(Infinity,...ordered.filter(t=>t.percent===0).map(t=>t.target));
+ const possible=ordered.find(t=>t.percent!==null&&t.percent>0);
+ const relevant=ordered.filter(t=>t.target>guaranteed&&t.target<impossible&&(t.percent===null||t.percent>0&&t.percent<100));
+ const unresolved=ordered.some(t=>t.percent===null&&t.target>guaranteed&&t.target<impossible);
+ const maxUnresolved=relevant.some(t=>t.percent===null&&(!possible||t.target>possible.target));
+ return {relevant,possible,guaranteed,unresolved,maxUnresolved};
 }
-// A recovered exact target must expose its proven continuation, not just its number.
-function partialGoalDetail(t,sameMax=false){
- if(sameMax)return '<p id="advicegoal'+t.target+'">Même maniement que la meilleure ligne statistique.</p>';
- if(t.advice)return '<p id="advicegoal'+t.target+'">'+esc(t.advice)+' '+esc(t.continuation||'')+'</p>'+suite(t,t.target);
- return '';
+function goalPct(p){return p>0&&p<.005?'Moins de 0,01 %':p<100&&p>=99.995?'Plus de 99,99 %':pct(p);}
+function goalDetail(t,j){
+ const r=j.rows?.find(x=>x.target===t.target);
+ const d=r||{...t,title:t.advice,guide_target:t.target};
+ const guide=d.guide_target??t.target;
+ // A proven threshold may have an exact witness even if rendering its prose timed out.
+ let h=d.title?advice({...d,guide_target:guide}):'<p class="muted">Premier coup non détaillé ; consulter le parcours guidé de cet objectif.</p><button class="guide" data-target="'+guide+'">Suivre pli par pli</button>';
+ if(r?.alternative)h+='<div class="alt">Autre départ pour '+lev(t.target)+' (suite optimale) : '+esc(r.alternative.title)+' — '+goalPct(r.alternative.percent)+(r.alternative.continuation?'<p>'+esc(r.alternative.continuation)+'</p>':'')+'</div>';
+ return h;
 }
-function sameAsMax(t,max){
- return !!max&&t.percent!==null&&t.percent>0&&Math.abs(max.distribution.filter(a=>a.tricks>=t.target).reduce((a,b)=>a+b.percent,0)-t.percent)<1e-8;
+function objectiveHTML(j,progress=false){
+ const g=goalState(j.curve);let h='<p class="muted">Probabilité optimale de réaliser au moins le nombre de levées indiqué, contre une défense optimale.</p>';
+ if(g.maxUnresolved||progress){h+='<p class="muted">Maximum réalisable : '+(g.possible?'au moins '+lev(g.possible.target)+' ; maximum à confirmer.':'à confirmer.')+'</p>';}
+ else if(!g.possible)h+='<p>Aucune levée réalisable contre une défense optimale.</p>';
+ else if(!g.relevant.length)h+='<p>Maximum réalisable : '+lev(g.possible.target)+' garanties. Aucun maniement à rechercher.</p>';
+ else h+='<p class="muted">Maximum réalisable : '+lev(g.possible.target)+'.</p>';
+ for(const t of g.relevant){h+='<div class="goal" data-goal="'+t.target+'"><div class="head"><b>Pour faire '+lev(t.target)+'</b><span class="num" id="goal'+t.target+'">'+(t.percent===null?(progress?'Calcul en cours…':'Calcul à poursuivre'):goalPct(t.percent))+'</span></div><div id="detailgoal'+t.target+'">'+(t.percent===null||progress?'':goalDetail(t,j))+'</div></div>';}
+ return h;
 }
-function bindPartialGuides(container,j){
- for(const btn of container.querySelectorAll('.guide'))btn.onclick=()=>beginGuide(j,Number(btn.dataset.target));
+function bindGuides(container,j){for(const btn of container.querySelectorAll('.guide'))btn.onclick=()=>beginGuide(j,Number(btn.dataset.target));}
+function maxHTML(x,full=false){
+ const d=full?x.max_advice:{...x,title:x.advice,guide_target:0};
+ return '<div class="head"><b>Meilleure ligne statistique :</b><span class="num">'+dec(x.mean)+' levées de moyenne</span></div><div class="dist">'+x.distribution.map(a=>'<span>'+lev(a.tricks)+' : <b>'+pct(a.percent)+'</b></span>').join('')+'</div>'+(d.title?advice(d):'<button class="guide" data-target="0">Suivre pli par pli</button>');
 }
-function ensureRecoveredGuide(j,t,max){
- if(t.percent===null||t.percent<=0)return;
- const hg=out.querySelector('#hardguide');if(!hg)return;
- let btn=hg.querySelector('.guide[data-target="'+t.target+'"]');
- if(!btn){const row=document.createElement('p');btn=document.createElement('button');btn.className='guide';btn.dataset.target=t.target;btn.textContent='Objectif '+lev(t.target);row.append(btn);const next=[...hg.querySelectorAll('p')].find(p=>Number(p.querySelector('.guide')?.dataset.target)<t.target);hg.insertBefore(row,next||null);}
- btn.onclick=()=>beginGuide(j,sameAsMax(t,max)?0:t.target);
+function fullAdvanced(j){
+ const targets=goalState(j.curve).relevant.filter(t=>t.percent!==null).sort((a,b)=>a.target-b.target);
+ let h='<div id="pendingmax">'+maxHTML(j,true)+'</div><p class="muted">Rentrées extérieures illimitées, aucune information préalable, défense optimale. La moyenne favorise davantage de levées en cas d’égalité ; elle peut conduire à un maniement distinct de celui d’un objectif particulier.</p>';
+ if(targets.length){h+='<div class="scroll"><table><tr><th>Premier coup</th><th>Moyenne</th>'+targets.map(x=>'<th>≥ '+x.target+'</th>').join('')+'</tr>';for(const [a,vals] of Object.entries(j.root_actions)){h+='<tr><td>'+esc(a[0]==='N'?'Haute':'Basse')+' — '+esc(a.slice(2).replace('K','R').replace('Q','D').replace('J','V').replace('T','10'))+'</td><td>'+dec(frac(vals[0]))+'</td>'+targets.map(x=>'<td>'+goalPct(frac(vals[x.target])*100)+'</td>').join('')+'</tr>';}h+='</table></div>';}
+ return h;
 }
-async function renderPartial(j){const my=seq;let h='<section class="box stats" id="pendingmax"><b>Meilleure ligne statistique : calcul exact en cours…</b></section><section class="box">'+j.curve.filter(x=>x.percent!==100).map(x=>'<div class="head"><b>Pour faire '+lev(x.target)+'</b><span class="num" id="goal'+x.target+'">'+(x.percent===null?'Calcul à poursuivre':pct(x.percent))+'</span></div>'+('<div id="detailgoal'+x.target+'">'+partialGoalDetail(x)+'</div>')).join('')+certainty(j.curve)+'</section><details><summary>Détails avancés — parcours guidé</summary><div id="hardguide">'+j.curve.filter(r=>r.percent!==null&&r.percent>0).map(r=>'<p><button class="guide" data-target="'+r.target+'">Objectif '+lev(r.target)+'</button></p>').join('')+'</div></details><div id="guidebox" hidden></div>';if(j.pattern.generic)h+='<p class="muted">Exemple concret : '+esc(j.north)+' / '+esc(j.south)+'. Les petites cartes peuvent modifier les résultats.</p><p><button id="scan">Comparer toutes les petites cartes possibles</button></p><div id="scanresult" class="muted"></div>';out.innerHTML=h;for(const btn of out.querySelectorAll('.guide'))btn.onclick=()=>beginGuide(j,Number(btn.dataset.target));const scan=out.querySelector('#scan');if(scan)scan.onclick=()=>scanX(n.value,s.value);try{const r=await apiFetch('/api/joint?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:controller.signal}),x=await r.json();if(my!==seq)return;const box=document.querySelector('#pendingmax');if(!box)return;if(!r.ok){box.innerHTML='<b>MAX non abouti dans le délai. Les objectifs calculés ci-dessous restent exacts.</b>';recoverTargets(j,my);return;}box.innerHTML='<b>Meilleure ligne statistique : '+dec(x.mean)+' levées de moyenne</b><div class="dist">'+x.distribution.map(a=>'<span>'+a.tricks+' levées : '+pct(a.percent)+'</span>').join('')+'</div><p>'+esc(x.advice)+'</p>'+(x.continuation?'<p>'+esc(x.continuation)+'</p>':'')+suite(x,0);for(const btn of box.querySelectorAll('.guide'))btn.onclick=()=>beginGuide(j,0);for(const goal of j.curve){if(goal.percent===null)continue;const tail=x.distribution.filter(a=>a.tricks>=goal.target).reduce((a,b)=>a+b.percent,0);if(Math.abs(tail-goal.percent)<1e-8){const node=document.querySelector('#advicegoal'+goal.target);if(node){node.textContent='Même maniement que la meilleure ligne statistique.';if(node.nextElementSibling?.classList.contains('suite'))node.nextElementSibling.remove();}for(const btn of out.querySelectorAll('.guide[data-target="'+goal.target+'"]'))btn.onclick=()=>beginGuide(j,0);}}const hg=out.querySelector('#hardguide');if(hg){const btn=document.createElement('button');btn.textContent='Meilleure ligne statistique';btn.onclick=()=>beginGuide(j,0);hg.prepend(btn);}recoverTargets(j,my,x);}catch(e){if(my===seq&&e.name!=='AbortError')document.querySelector('#pendingmax').textContent='MAX interrompu ; objectifs calculés conservés.';}}
-async function recoverTargets(j,my,max=null){
- const pending=j.curve.filter(t=>t.percent===null);if(!pending.length)return;
+function render(j){
+ const my=seq;let h='';
+ if(j.pattern.generic&&!j.pattern.invariant)h+='<p class="muted">Petites cartes non précisées : exemple concret '+esc(j.north)+' / '+esc(j.south)+'. Les résultats peuvent varier selon les petites cartes.</p>';
+ h+='<section class="box stats" id="objectives">'+objectiveHTML(j)+'</section>';
+ h+='<details><summary>Détails avancés — moyenne et départs</summary>'+(j.partial?'<div id="pendingmax"><button id="calcmax">Calculer la meilleure ligne statistique</button></div><p class="muted">Rentrées extérieures illimitées ; aucune information préalable.</p>':fullAdvanced(j))+'</details><div id="guidebox" hidden></div>';
+ if(j.pattern.generic&&!j.pattern.invariant)h+='<p><button id="scan">Comparer toutes les petites cartes possibles</button></p><div id="scanresult" class="muted"></div>';
+ out.innerHTML=h;bindGuides(out,j);const scan=out.querySelector('#scan');if(scan)scan.onclick=()=>scanX(n.value,s.value);
+ if(j.partial){const max=out.querySelector('#calcmax');max.onclick=()=>calculateMax(j,my);if(goalState(j.curve).unresolved)recoverTargets(j,my);}
+}
+async function calculateMax(j,my){
+ const box=out.querySelector('#pendingmax');if(!box||my!==seq)return;
+ box.textContent='Calcul exact de la moyenne en cours…';
+ try{const r=await apiFetch('/api/joint?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:controller.signal}),x=await r.json();if(my!==seq||!box.isConnected)return;if(!r.ok){box.textContent='Moyenne non aboutie dans le délai. Les objectifs prouvés restent exacts.';return;}box.innerHTML=maxHTML(x);bindGuides(box,j);}catch(e){if(my===seq&&box.isConnected)box.textContent='Calcul de la moyenne interrompu.';}
+}
+async function recoverTargets(j,my){
+ const pending=goalState(j.curve).relevant.filter(t=>t.percent===null);if(!pending.length)return;
  try{
   const r=await apiFetch('/api/recover?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:controller.signal}),x=await r.json();
   if(my!==seq)return;if(!r.ok||!Array.isArray(x.curve))throw Error('recovery');
-  for(const old of pending){
-   const t=x.curve.find(row=>row.target===old.target),el=out.querySelector('#goal'+old.target);
-   if(!el)continue;
-   if(!t||t.percent===null){el.textContent='Non abouti dans le délai';continue;}
-   el.textContent=pct(t.percent);
-   const detail=out.querySelector('#detailgoal'+t.target);
-   if(detail){detail.innerHTML=partialGoalDetail(t,sameAsMax(t,max));bindPartialGuides(detail,j);}
-   ensureRecoveredGuide(j,t,max);
-  }
+  j.curve=j.curve.map(t=>t.percent===null?(x.curve.find(row=>row.target===t.target&&row.percent!==null)||t):t);
+  const box=out.querySelector('#objectives');if(!box)return;box.innerHTML=objectiveHTML(j);bindGuides(box,j);
+  for(const t of goalState(j.curve).relevant.filter(t=>t.percent===null)){const el=out.querySelector('#goal'+t.target);if(el)el.textContent='Non abouti dans le délai';}
  }catch(e){if(my===seq)for(const t of pending){const el=out.querySelector('#goal'+t.target);if(el)el.textContent='Calcul interrompu';}}
 }
 
-const client=String(Math.random()).slice(2);async function go(deep=false){const a=n.value.trim(),b=s.value.trim(),my=++seq;if(controller)controller.abort();if(!a||!b){status.textContent='Saisis les deux mains (– pour une chicane).';out.innerHTML='';return}controller=new AbortController();status.textContent='Calcul exact…';out.innerHTML='';let progressBusy=false,complete=false;const tick=setInterval(async()=>{if(my!==seq||progressBusy)return;progressBusy=true;try{const r=await apiFetch('/api/progress?client='+client+'&generation='+my),j=await r.json();if(my===seq&&!complete&&j.curve){out.innerHTML='<section class="box stats"><b>Calcul exact en cours…</b><p class="muted">'+esc(j.north)+' / '+esc(j.south)+'</p>'+j.curve.map(x=>'<div class="head"><b>Pour faire '+lev(x.target)+'</b><span class="num">'+(x.percent===null?'Calcul non abouti':pct(x.percent))+'</span></div>').join('')+'</section>';}}catch(e){}finally{progressBusy=false}},350);try{const r=await apiFetch('/api/combination?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(deep?'&deep=1':''),{signal:controller.signal}),j=await r.json();complete=true;clearInterval(tick);if(my!==seq)return;if(!r.ok){status.innerHTML='<span class="error">'+esc(j.error)+'</span>';if(j.complexity&&!deep){status.innerHTML+=' <button id="deep">Poursuivre le calcul</button>';document.getElementById('deep').onclick=()=>go(true)}return;}status.textContent='';render(j)}catch(e){if(my===seq&&e.name!=='AbortError')status.textContent=e.message||'Calcul interrompu.'}finally{complete=true;clearInterval(tick)}}
+const client=String(Math.random()).slice(2);async function go(deep=false){const a=n.value.trim(),b=s.value.trim(),my=++seq;if(controller)controller.abort();if(!a||!b){status.textContent='Saisis les deux mains (– pour une chicane).';out.innerHTML='';return}controller=new AbortController();status.textContent='Calcul exact…';out.innerHTML='';let progressBusy=false,complete=false;const tick=setInterval(async()=>{if(my!==seq||progressBusy)return;progressBusy=true;try{const r=await apiFetch('/api/progress?client='+client+'&generation='+my),j=await r.json();if(my===seq&&!complete&&j.curve){out.innerHTML='<section class="box stats"><b>Calcul exact en cours…</b><p class="muted">'+esc(j.north)+' / '+esc(j.south)+'</p>'+objectiveHTML(j,true)+'</section>';}}catch(e){}finally{progressBusy=false}},350);try{const r=await apiFetch('/api/combination?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(deep?'&deep=1':''),{signal:controller.signal}),j=await r.json();complete=true;clearInterval(tick);if(my!==seq)return;if(!r.ok){status.innerHTML='<span class="error">'+esc(j.error)+'</span>';if(j.complexity&&!deep){status.innerHTML+=' <button id="deep">Poursuivre le calcul</button>';document.getElementById('deep').onclick=()=>go(true)}return;}status.textContent='';render(j)}catch(e){if(my===seq&&e.name!=='AbortError')status.textContent=e.message||'Calcul interrompu.'}finally{complete=true;clearInterval(tick)}}
 const compass=['Main haute','Est','Main basse','Ouest'];let guideState=null;
 async function beginGuide(j,target){guideState={n:j.north,s:j.south,target,observed:[]};await guideMove();}
 async function guideMove(){const box=out.querySelector('#guidebox'),g=guideState;if(!box||!g)return;box.hidden=false;box.innerHTML='<div class="box muted">Calcul de la suite exacte…</div>';try{const q='/api/guide?n='+encodeURIComponent(g.n)+'&s='+encodeURIComponent(g.s)+'&target='+g.target+'&observed='+encodeURIComponent(JSON.stringify(g.observed));const res=await apiFetch(q),j=await res.json();if(g!==guideState||!box.isConnected)return;if(!res.ok){box.innerHTML='<div class="box error">'+esc(j.error)+' <button id="undoGuide">Retour</button></div>';box.querySelector('#undoGuide').onclick=()=>{g.observed.pop();guideMove()};return;}let h='<div class="box"><button id="closeGuide">Fermer</button><h3>Parcours guidé</h3><p class="muted">Rentrées extérieures supposées disponibles ; le départ peut changer de main à chaque pli.</p>';for(let i=0;i<j.history.length;i+=4){h+='<p>Pli '+(1+i/4)+' : '+j.history.slice(i,i+4).map(([p,c])=>esc(compass[p]+': '+c)).join(' · ')+'</p>'}h+=j.finished?'<b>Terminé : '+j.won+' levées.</b>':'<label for="defcard">Carte fournie par '+compass[j.seat]+' (– si chicane)</label><input id="defcard" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="width:7em"><button id="submitCard">Continuer</button>';if(g.observed.length)h+='<p><button id="undoGuide">Revenir d’une carte</button></p>';box.innerHTML=h+'</div>';box.querySelector('#closeGuide').onclick=()=>{guideState=null;box.hidden=true};const back=box.querySelector('#undoGuide');if(back)back.onclick=()=>{g.observed.pop();guideMove()};const input=box.querySelector('#defcard');if(input){const next=()=>{if(input.value.trim()){g.observed.push(input.value.trim());guideMove()}};box.querySelector('#submitCard').onclick=next;bindCardInput(input);input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!composingInputs.has(input))next()};input.focus()}box.scrollIntoView({block:'nearest'});}catch(e){if(box.isConnected)box.textContent='Calcul interrompu.'}}
