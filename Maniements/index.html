@@ -191,6 +191,7 @@ html{scrollbar-gutter:stable}
 #scanresult .scan-summary .complete{color:var(--green)}
 #scanresult .scan-summary button{margin-left:7px;min-height:34px}
 @media(max-width:600px){#scanresult .scan-summary{font-size:.77rem}#scanresult .scan-summary button{min-height:44px}}
+.rank-effects select{border:1px solid var(--line);border-radius:5px;background:#10212a;color:var(--text);padding:6px 12px;font:inherit}.rank-effects label{display:inline-block;margin:8px 8px 8px 0}.rank-effects .dist span{white-space:normal}.rank-effects .dist{gap:4px 12px}
 </style></head><body><main><h1>MANIEMENTS</h1><p class="muted mobile-only">Deux mains, une couleur. X = 10, x = petite carte du 2 au 7.</p><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend">X = 10 ; x = petite carte du 2 au 7 ; - = chicane</p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div><section id="out"></section><script src="transport.js"></script><script>
 const n=document.getElementById('n'),s=document.getElementById('s'),out=document.getElementById('out'),status=document.getElementById('status');let seq=0,timer,controller,comparisonBack=null,restoreComparison=null,scanView=null;
 const entryHint=()=>'';status.textContent=entryHint();
@@ -439,6 +440,7 @@ function scanHTML(j){
   }
   h+='</div>';
  }
+ if(j.rank_effects?.length)h+='<details class="rank-effects"><summary>Influence des petites cartes</summary><label for="rank-effect">Rang à examiner</label><select id="rank-effect">'+j.rank_effects.map(x=>'<option value="'+esc(x.rank)+'">'+esc(x.rank)+'</option>').join('')+'</select><div id="rank-effect-results"></div></details>';
  if(j.mean)h+='<details><summary>Moyenne statistique</summary><p>'+dec(j.mean[0])+' à '+dec(j.mean[1])+' levées ('+j.mean_count+'/'+all+' calculées)</p></details>';
  return h;
 }
@@ -446,7 +448,7 @@ function scanComplete(j){return j.curve_counts.every(x=>x===j.total)}
 function invariantScan(j){return scanComplete(j)&&j.curve.every(v=>v&&v[0]===v[1])}
 function scanSummary(j){
  const done=scanComplete(j),same=invariantScan(j);
- return '<p class="scan-summary"><b>'+j.tested+' / '+j.total+' réalisations examinées.</b> '+(same?'<span class="complete">Les probabilités sont identiques pour toutes les petites cartes.</span>':done?'<span class="complete">Les petites cartes modifient certaines probabilités.</span>':'Comparaison partielle : seules les valeurs observées sont indiquées.')+'</p>'
+ return '<p class="scan-summary"><b>'+j.tested+' / '+j.total+' réalisations examinées.</b> '+(j.equivalence_groups&&j.equivalence_groups<j.total?'('+j.equivalence_groups+' classe'+(j.equivalence_groups===1?'':'s')+' de calcul) ':'')+(same?'<span class="complete">Les probabilités sont identiques pour toutes les petites cartes.</span>':done?'<span class="complete">Les petites cartes modifient certaines probabilités.</span>':'Comparaison partielle : seules les valeurs observées sont indiquées.')+'</p>'
 }
 function showScanRanges(j){
  const reference=out.querySelector('#reference-hand');
@@ -457,12 +459,20 @@ function showScanRanges(j){
   el.textContent=count===j.total&&v[0]===v[1]?'Identique pour toutes les réalisations':(count===j.total?'Toutes les réalisations : ':'Observé ('+count+'/'+j.total+') : ')+text;
  }
 }
+function bindRankEffects(el,j){
+ const sel=el.querySelector('#rank-effect'),target=el.querySelector('#rank-effect-results');if(!sel||!target)return;
+ if(j.rank_effects.length===1)sel.disabled=true;
+ const draw=()=>{const row=j.rank_effects.find(r=>r.rank===sel.value);if(!row)return;
+  const labels=['Main haute','Main basse','Adversaires'];
+  target.innerHTML='<p class="muted">Intervalles exacts selon le côté qui détient le '+esc(row.rank)+', parmi les réalisations compatibles.</p>'+row.targets.map(t=>'<p><b>'+lev(t.target)+'</b></p><div class="dist">'+t.locations.map((v,i)=>v?'<span>'+labels[i]+' : <b>'+(v.range[0]===v.range[1]?goalPct(v.range[0]):goalPct(v.range[0])+' à '+goalPct(v.range[1]))+'</b> ('+v.count+')</span>':'').join('')+'</div>').join('');
+ };sel.onchange=draw;draw()
+}
 function displayScan(a,b,j,expanded=true){
  const el=out.querySelector('#scanresult'),btn=out.querySelector('#scan');if(!el||!btn)return;
  scanView={a,b,result:j,expanded};const done=scanComplete(j);
- el.innerHTML=expanded?scanHTML(j):scanSummary(j);showScanRanges(j);
+ el.innerHTML=expanded?scanHTML(j):scanSummary(j);showScanRanges(j);if(expanded)bindRankEffects(el,j);
  if(!done&&!expanded){el.querySelector('.scan-summary').insertAdjacentHTML('beforeend',' <button id="scanDetails">Voir les détails</button>');el.querySelector('#scanDetails').onclick=()=>displayScan(a,b,j,true)}
- if(done&&expanded&&j.mean_count<j.total){el.insertAdjacentHTML('beforeend','<p><button id="scanMean">Poursuivre la moyenne</button></p>');el.querySelector('#scanMean').onclick=()=>scanX(a,b);}
+ if(done&&expanded&&j.mean_count<j.total){el.insertAdjacentHTML('beforeend','<p><button id="scanMean">Poursuivre la moyenne</button></p>');el.querySelector('#scanMean').onclick=()=>scanX(a,b,false,true);}
  for(const action of el.querySelectorAll('.scan-example'))action.onclick=()=>{
   comparisonBack={a,b,result:j};restoreComparison=null;n.value=action.dataset.n;s.value=action.dataset.s;updateMissing();go();
  };
@@ -470,12 +480,19 @@ function displayScan(a,b,j,expanded=true){
  btn.setAttribute('aria-expanded',String(expanded));
  btn.onclick=done?()=>displayScan(a,b,j,!scanView.expanded):()=>scanX(a,b)
 }
-async function scanX(a,b,quick=false){
+async function scanX(a,b,quick=false,withMean=false){
  const el=out.querySelector('#scanresult'),btn=out.querySelector('#scan'),my=seq;if(!el||!btn||btn.disabled)return;btn.disabled=true;const task=childWork();
  if(scanView){el.insertAdjacentHTML('beforeend','<p id="scanWorking">Comparaison en cours… <button class="work-cancel">Annuler</button></p>')}
  else el.innerHTML=(quick?'Comparaison rapide…':'Comparaison en cours… <button class="work-cancel">Annuler</button>');
  const stop=el.querySelector('.work-cancel');if(stop)stop.onclick=task.abort;
- try{const r=await apiFetch('/api/scan?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(quick?'&quick=1':''),{signal:task.signal}),j=await r.json();if(my!==seq||!el.isConnected)return;if(!r.ok){if(scanView){const saved=scanView;displayScan(saved.a,saved.b,saved.result,saved.expanded);el.insertAdjacentHTML('afterbegin','<p>'+esc(j.error)+'</p>')}else el.textContent=j.error;return;}displayScan(a,b,j,!quick)}catch(e){if(my===seq&&el.isConnected){if(scanView){const saved=scanView;displayScan(saved.a,saved.b,saved.result,saved.expanded);el.insertAdjacentHTML('afterbegin','<p>Comparaison interrompue ; résultats précédents conservés.</p>')}else el.textContent='Comparaison interrompue.'}}finally{task.cleanup();if(my===seq&&btn.isConnected)btn.disabled=false}
+ const meter=document.createElement('span');meter.className='muted';el.append(meter);
+ const tick=setInterval(async()=>{if(my!==seq||!meter.isConnected)return;try{const p=await (await apiFetch('/api/progress?client='+client+'&generation='+my)).json();if(p.kind==='scan'&&my===seq&&meter.isConnected)meter.textContent=' · '+p.groups_done+'/'+p.groups+' classes prouvées ('+p.tested+'/'+p.total+' réalisations examinées)'}catch(_){}},500);
+
+ try{const r=await apiFetch('/api/scan?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(quick?'&quick=1':'')+(withMean?'':'&objectives_only=1'),{signal:task.signal}),j=await r.json();if(my!==seq||!el.isConnected)return;if(!r.ok){if(scanView){const saved=scanView;displayScan(saved.a,saved.b,saved.result,saved.expanded);el.insertAdjacentHTML('afterbegin','<p>'+esc(j.error)+'</p>')}else el.textContent=j.error;return;}if(withMean&&scanView&&scanView.a===a&&scanView.b===b){
+  const prev=scanView.result;
+  for(let i=0;i<prev.curve_counts.length;i++)if(prev.curve_counts[i]===prev.total&&j.curve_counts[i]<j.total){j.curve[i]=prev.curve[i];j.curve_counts[i]=prev.curve_counts[i];j.curve_examples[i]=prev.curve_examples[i]}
+  j.tested=Math.max(j.tested,prev.tested);j.rank_effects=prev.rank_effects;j.equivalence_groups=prev.equivalence_groups;
+ }displayScan(a,b,j,!quick)}catch(e){if(my===seq&&el.isConnected){if(scanView){const saved=scanView;displayScan(saved.a,saved.b,saved.result,saved.expanded);el.insertAdjacentHTML('afterbegin','<p>Comparaison interrompue ; résultats précédents conservés.</p>')}else el.textContent='Comparaison interrompue.'}}finally{clearInterval(tick);task.cleanup();if(my===seq&&btn.isConnected)btn.disabled=false}
 }
 
 function invalidateInput(){guideState=null;++seq;if(controller)controller.abort();apiFetch('/api/cancel?client='+client+'&generation='+seq).catch(()=>{});freezeResults();}
