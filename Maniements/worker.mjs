@@ -1,7 +1,21 @@
 import {loadPyodide} from './runtime/pyodide.mjs';
 // All resources come from this same static directory. The worker accepts
 // only structured action messages, never arbitrary Python or JS source.
-let runtime, initialized=false;
+let runtime, initialized=false, proofsTried=false;
+async function loadRankProofs(){
+ if(proofsTried)return;proofsTried=true;
+ try{
+  const c=new AbortController(),timer=setTimeout(()=>c.abort(),1200);
+  let bytes;
+  try {const r=await fetch(new URL('./rank-proofs-v1.json',import.meta.url),{signal:c.signal});if(!r.ok)return;bytes=await r.arrayBuffer();}
+  finally{clearTimeout(timer);}
+  if(bytes.byteLength>700000)return;
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(x=>x.toString(16).padStart(2,'0')).join('');
+  if(digest!=='5b5670061a8bd31fe29c05a16417b7a91fca215c70d128994c86f9ecba414adf')return;
+  runtime.globals.set('_rank_proof_json',new TextDecoder().decode(bytes));
+  try{runtime.runPython('rank_proofs_install(_rank_proof_json)');}finally{runtime.globals.delete('_rank_proof_json');}
+ }catch(e){/* optional acceleration, exact on-demand solver remains active */}
+}
 const post=(m)=>self.postMessage(m);
 self.onmessage=async({data:m})=>{
  if(m?.type==='init'&&!initialized){
@@ -15,7 +29,7 @@ self.onmessage=async({data:m})=>{
  }
  if(m?.type!=='request'||!initialized)return;
  try{
-  const t=performance.now();runtime.globals.set('_request_json',JSON.stringify(m.payload));
+  const t=performance.now();if(m.payload?.action==='scan'&&m.payload?.objectives_only===true)await loadRankProofs();runtime.globals.set('_request_json',JSON.stringify(m.payload));
   runtime.globals.set('_progress_cb',(value,cache)=>post({type:'progress',id:m.id,generation:m.generation,value:JSON.parse(value),cache}));
   const result=JSON.parse(runtime.runPython('web_call(_request_json, _progress_cb)'));
   const cache=runtime.runPython('cache_export()');runtime.globals.delete('_request_json');runtime.globals.delete('_progress_cb');

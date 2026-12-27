@@ -1846,6 +1846,25 @@ def comparison_rank_signature(n,s):
   return tuple(runs)
  return min(encode(n,s),encode(s,n))
 
+# Optional precomputed exact numerical curves, loaded only for comparisons.
+_rank_proofs={}
+def rank_proofs_install(raw):
+ global _rank_proofs
+ try:
+  data=json.loads(raw)
+  if data.get('version')!='rank-proof-v1' or data.get('denominator')!=comb(26,13):return False
+  rows=data.get('curves')
+  if not isinstance(rows,dict) or len(rows)>20000:return False
+  _rank_proofs=rows
+  return True
+ except Exception:return False
+
+def rank_proof_curve(sig,m):
+ key=''.join('z' if a<0 else format(a,'x')+format(b,'x') for a,b in sig)
+ row=_rank_proofs.get(key);den=comb(26,13)
+ if not isinstance(row,list) or len(row)!=m or any(type(v)!=int or not 0<=v<=den for v in row) or any(a<b for a,b in zip(row,row[1:])):return None
+ return [100*v/den for v in row]
+
 def flip_action(a):return ('S' if a[0]=='N' else 'N')+a[1:]
 def rotated(r,flip):
  if not flip:return r
@@ -2056,7 +2075,10 @@ class Dictionary:
     with self.connect() as c:row=c.execute('select payload from results where key=?',(key,)).fetchone()
     saved=json.loads(row[0]) if row else {'curve':[None]*M,'mean':None}
     if isinstance(saved,list):saved={'curve':saved,'mean':None}
-    groups[sig]={'pair':(a,b),'curve':saved['curve'],'mean':saved.get('mean'),'seen':bool(row),'key':key,'count':0}
+    proof=rank_proof_curve(sig,M)
+    if proof is not None:
+     if not merge(saved['curve'],proof):return self.scan(n,s,stale,quick)
+    groups[sig]={'pair':(a,b),'curve':saved['curve'],'mean':saved.get('mean'),'seen':bool(row) or proof is not None,'key':key,'count':0}
    g=groups[sig];g['count']+=1
    direct=trivial_result(a,b)
    if direct is not None:cur=[r['percent'] for r in direct['curve']];mean=direct['mean']
