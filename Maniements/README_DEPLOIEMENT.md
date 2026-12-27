@@ -109,3 +109,7 @@ Recette Chrome : ordinateur, 320, 375 et 601 px ; combinaison ARXxx/xxx (13,57 %
 ## V38 — saisie allégée
 
 Titre de saisie explicite, suppression des deux textes redondants et centrage de la notation sur deux lignes. Aucune modification du JavaScript applicatif ni du moteur. Cache statique renouvelé. Vérifications ciblées du HTML, des CSS et des empreintes ; recette visuelle à refaire lorsque le navigateur de test est disponible.
+
+## V39 — typographie et état vide
+
+Titre de saisie plus petit et non gras, cartes manquantes centrées et deux-points après « parmi », état vide centré en italique gris identique aux placeholders. Aucun changement de calcul ; seule retouche textuelle dans updateMissing. Tests ciblés sur le rendu logique des cartes manquantes (singulier, pluriel, exact, aucune, invalide) et les styles responsive. Navigateur de test indisponible.
