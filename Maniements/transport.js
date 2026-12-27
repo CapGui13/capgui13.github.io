@@ -7,18 +7,18 @@
  function db(){if(!('indexedDB'in window))return Promise.reject(Error('Cache indisponible'));if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{const r=indexedDB.open(CACHE_ID,1);r.onupgradeneeded=()=>r.result.createObjectStore('cache');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('Cache indisponible'));});return dbPromise;}
  const restored=(async()=>{try{const d=await db();await new Promise((resolve,reject)=>{const r=d.transaction('cache').objectStore('cache').get('snapshot');r.onsuccess=()=>{if(typeof r.result==='string'&&r.result.length<=LIMIT)stored=r.result;resolve();};r.onerror=()=>reject(r.error);});}catch(_){}return stored;})();
  function persist(value){if(typeof value!=='string'||value.length>LIMIT)return;stored=value;saveChain=saveChain.catch(()=>{}).then(async()=>{try{const d=await db();await new Promise((resolve,reject)=>{const tx=d.transaction('cache','readwrite');tx.objectStore('cache').put(value,'snapshot');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}catch(_){}});}
- let worker=null,ready=null,readyResolve,readyReject,next=0,pending=new Map(),progress=new Map(),workerEpoch=0;
+ let worker=null,ready=null,isReady=false,readyResolve,readyReject,next=0,pending=new Map(),progress=new Map(),workerEpoch=0;
  function abortError(){return new DOMException('Calcul annulé','AbortError');}
- function cancel(){if(!pending.size)return;if(worker)worker.terminate();worker=null;ready=null;workerEpoch++;for(const p of pending.values()){p.cleanup();p.reject(abortError());}pending.clear();progress.clear();}
+ function cancel(){if(!pending.size)return;if(worker)worker.terminate();worker=null;ready=null;isReady=false;workerEpoch++;for(const p of pending.values()){p.cleanup();p.reject(abortError());}pending.clear();progress.clear();}
  function start(){if(ready)return ready;const epoch=++workerEpoch;worker=new Worker(new URL('worker.mjs',document.baseURI),{type:'module'});const w=worker;
   ready=new Promise((res,rej)=>{readyResolve=res;readyReject=rej;});
   w.onmessage=({data:m})=>{if(epoch!==workerEpoch||w!==worker)return;
-   if(m?.type==='ready'){readyResolve();return;}
+   if(m?.type==='ready'){isReady=true;readyResolve();return;}
    if(m?.type==='fatal'){fail(m.error);return;}
    if(m?.type==='progress'){if(!pending.has(m.id))return;progress.set(m.generation,m.value);if(progress.size>16)progress.delete(progress.keys().next().value);persist(m.cache);return;}
    if(m?.type==='result'){const p=pending.get(m.id);if(!p)return;pending.delete(m.id);progress.delete(m.generation);p.cleanup();persist(m.cache);p.resolve({ok:m.result.status>=200&&m.result.status<300,status:m.result.status,json:async()=>m.result.body});}
   };
-  function fail(message){if(epoch!==workerEpoch||w!==worker)return;const error=new Error(message||'Impossible de charger le moteur de calcul.');readyReject(error);for(const p of pending.values()){p.cleanup();p.reject(error);}pending.clear();worker.terminate();worker=null;ready=null;progress.clear();}
+  function fail(message){if(epoch!==workerEpoch||w!==worker)return;const error=new Error(message||'Impossible de charger le moteur de calcul.');readyReject(error);for(const p of pending.values()){p.cleanup();p.reject(error);}pending.clear();worker.terminate();worker=null;ready=null;isReady=false;progress.clear();}
   w.onerror=()=>fail('Le moteur de calcul n’a pas pu démarrer. Recharge la page.');w.onmessageerror=()=>fail('Le moteur de calcul a été interrompu.');
   restored.then(()=>{if(epoch===workerEpoch&&w===worker)w.postMessage({type:'init',cache:stored});});return ready;
  }
@@ -26,6 +26,7 @@
  window.apiFetch=async function(path,options={}){
   const url=new URL(path,document.baseURI);const action=url.pathname.split('/').pop();const p=url.searchParams;const generation=Number(p.get('generation')||0);const signal=options.signal;
   if(action==='progress')return reply(progress.get(generation)||{});
+  if(action==='status')return reply({ready:isReady,busy:pending.size>0});
   if(action==='cancel'){cancel();return reply({});}
   if(!['combination','joint','recover','guide','scan'].includes(action))return reply({error:'Opération inconnue.'},404);
   if(signal?.aborted)throw abortError();await start();if(signal?.aborted)throw abortError();

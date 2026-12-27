@@ -1,4 +1,4 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MANIEMENTS</title><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#101820"><style>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MANIEMENTS</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/svg+xml" href="icon.svg"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="theme-color" content="#101820"><style>
 :root {color-scheme:dark;--bg:#101820;--panel:#192530;--line:#344655;--text:#eef3f6;--muted:#a9bac5;--green:#80d2b1;--accent:#b5cddb}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,Segoe UI,Arial,sans-serif}main{max-width:820px;margin:auto;padding:28px 18px 60px}h1{font-size:1.55rem;letter-spacing:.04em;margin:0}p{margin:.5rem 0}.muted{color:var(--muted);font-size:.87rem}.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:15px;margin:12px 0}.inputs{display:grid;grid-template-columns:1fr 1fr;gap:12px}label{font-weight:600;display:block;margin-bottom:5px}input{font:600 1.15rem/1.3 system-ui;background:#0d141b;color:var(--text);border:1px solid #536576;border-radius:6px;padding:12px;width:100%;letter-spacing:.07em}input:focus{outline:2px solid #87aac4;outline-offset:1px}.stats{border-top:2px solid var(--green)}.head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.num{color:var(--green);font-weight:750;font-size:1.15rem}.dist{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px}.dist span{white-space:nowrap}.goal{border-top:1px solid var(--line);padding:16px 0}.goal:last-child{padding-bottom:0}.advice{font-weight:700;margin-top:5px}.alt{font-size:.9rem;color:var(--accent);margin-top:7px}.error{color:#f3b2b2}details{font-size:.9rem;margin-top:17px;border-top:1px solid var(--line);padding-top:10px}summary{cursor:pointer;color:var(--muted)}.suite{border:0;padding:0;margin:6px 0 12px}.suite summary{font-size:.87rem;color:var(--muted)}table{border-collapse:collapse;font-size:.86rem;width:100%}td,th{padding:7px;border-bottom:1px solid var(--line);text-align:left}.scroll{overflow:auto}#status{min-height:1.6em}/* Keep the existing desktop panels; controls share the page's palette. */
 button{font:600 .92rem/1.3 system-ui,-apple-system,Segoe UI,Arial,sans-serif;color:var(--text);background:#253849;border:1px solid #536576;border-radius:6px;padding:8px 12px;min-height:34px;max-width:100%;cursor:pointer;white-space:normal}button:focus-visible,summary:focus-visible{outline:2px solid #87aac4;outline-offset:2px}button:hover{background:#304858}#submitCard{margin-left:8px}.head>span.num{font-variant-numeric:tabular-nums}
 /* Desktop visual treatment: restrained bridge-table palette and compact hierarchy. */
@@ -125,9 +125,59 @@ input[aria-invalid="true"]{border-color:#f3b2b2;outline-color:#f3b2b2}
  .guide-plays{grid-template-columns:1fr}
  .guide-choice-label{font-size:.96rem}
 }
+
+/* Same objective selector and stacked hands on small screens. */
+@media(max-width:600px){
+ :root{--bg:#101820;--panel:#192832;--line:#364c57;--text:#f2f6f7;--muted:#b0c1c8;--green:#94e1c0}
+ body{background:radial-gradient(ellipse 380px 230px at 50% 0%,#1b3036 0%,var(--bg) 100%)}
+ main{padding:10px 10px 28px}
+ h1{text-align:center;font-size:1.28rem;letter-spacing:.085em}
+ h1::after{content:"";display:block;width:28px;height:2px;background:var(--green);border-radius:3px;margin:6px auto 7px}
+ .mobile-only{display:none}
+ .desktop-only{display:block;text-align:center;margin:0 0 8px;font-size:.77rem}
+ .inputs{grid-template-columns:1fr;gap:5px;width:min(100%,230px);margin:0 auto 7px;padding:7px 10px;background:linear-gradient(150deg,#25403e,#1a2e34);border:1px solid #3e5b5e;border-radius:10px}
+ .inputs label{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .inputs input{min-height:44px;text-align:center;font-size:17px;letter-spacing:.13em;padding:8px 10px;background:#101b22;border-radius:7px}
+ .inputs input:focus{outline-color:var(--green)}
+ .missing{text-align:center;font-size:.76rem;margin:5px 0 6px}
+ #patternbox{padding:8px 10px;display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:5px 7px;align-items:center}
+ #patternbox>p{font-size:.77rem;line-height:1.3;margin:0}
+ #scan{width:auto;margin:0;padding:7px 9px;min-height:44px;max-width:145px;font-size:.77rem;line-height:1.2}
+ #scanresult{grid-column:1/-1}
+ #scanresult:empty{display:none}
+ .stats{padding:9px 10px;border-radius:10px}
+ .stats>p.muted{font-size:.78rem;line-height:1.35;margin:0 0 4px}
+ .goal-picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(91px,1fr));gap:5px;margin:8px 0}
+ .goal-choice{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:58px;background:#12212b;border:1px solid #3b515e;border-radius:7px;padding:5px 4px}
+ .goal-choice[aria-pressed="true"]{border-color:var(--green);background:#294b46;box-shadow:inset 0 0 0 1px var(--green)}
+ .goal-choice>span:first-child{font-size:.76rem}
+ .goal-choice .num{font-size:1.22rem;line-height:1.15;font-variant-numeric:tabular-nums}
+ .goal-choice:disabled .num{font-size:.8rem}
+ .goal-choice .goal-meta{font-size:.68rem}
+ .objective-goal:not(.selected){display:none}
+ .objective-goal.selected{padding:8px 0 0;border-top:1px solid var(--line)}
+ .objective-goal.selected .head>b{font-size:.95rem;color:var(--green)}
+ .objective-goal.selected .head .num,.objective-goal.selected .head>.goal-meta{display:none}
+ .objective-goal .advice{background:#21343f;border-left:2px solid #86c3b0;border-radius:0 6px 6px 0;padding:7px 9px;margin:4px 0 7px;font-size:.93rem;font-weight:630}
+ .objective-goal .condition-reason{color:#c8e6d9;padding:6px 8px;background:#203934;border-radius:6px;border:1px solid #35554c;margin:7px 0;font-size:.81rem}
+ .objective-goal .suites-list{margin:5px 0 7px}
+ .goal-tools{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+ .goal-tools .guide{width:auto;flex:1 1 130px;margin:0;font-size:.83rem;background:#294b46;border-color:#78bba9}
+ .goal-tools .suite{flex:1 1 90px}
+ .goal-tools .suite summary{font-size:.8rem}
+}
+.advanced-note{font-size:.84rem;color:var(--muted);margin:8px 0}
+#advancedTable th,#advancedTable td{white-space:nowrap}
+#advancedTable .active-column{background:#243a42}
+#advancedTable td.best-match{color:var(--green);font-weight:750;background:#294b46}
+#advancedTable td:first-child{min-width:105px}
+#advancedTable .best-match::after{content:" · optimal";font-size:.7rem;font-weight:600}
+.calc-status{display:flex;align-items:center;gap:8px;justify-content:center;flex-wrap:wrap;font-size:.84rem;margin:5px 0}
+.calc-status button,.work-cancel{min-height:34px;padding:5px 10px}
+@media(max-width:600px){.calc-status button,.work-cancel{min-height:44px}}
 </style></head><body><main><h1>MANIEMENTS</h1><p class="muted mobile-only">Deux mains, une couleur. X = 10, x = petite carte du 2 au 7.</p><p class="muted desktop-only">X = 10 ; x = petite carte du 2 au 7 ; - = chicane</p><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div><section id="out"></section><script src="transport.js"></script><script>
 const n=document.getElementById('n'),s=document.getElementById('s'),out=document.getElementById('out'),status=document.getElementById('status');let seq=0,timer,controller,comparisonBack=null,restoreComparison=null,scanView=null;
-const entryHint=()=>window.matchMedia('(min-width:601px)').matches?'':'Saisis les deux mains (– pour une chicane).';status.textContent=entryHint();
+const entryHint=()=>'';status.textContent=entryHint();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct=x=>Number(x).toFixed(2).replace('.',',')+' %';const dec=x=>Number(x).toFixed(3).replace('.',',');const frac=x=>{let a=String(x).split('/');return Number(a[0])/(a.length>1?Number(a[1]):1)};
 function advice(d,direct=false){const t=d.teaching;if(t&&Array.isArray(t.lines)&&t.lines.length)return (direct?'<p class="advice-step">1. Premier coup</p>':'')+'<div class="advice">'+esc(t.title)+'</div>'+(t.reason?'<p class="muted condition-reason">'+esc(t.reason)+'</p>':'')+(t.lines.length>1?'<p class="muted">'+(direct?'2. ':'')+'Après le premier tour, appliquer le premier cas qui convient :</p>':direct?'<p class="advice-step">2. Suite</p>':'')+'<ul class="suites-list">'+t.lines.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul>'+(t.equivalent_follow?'<p class="muted">Le parcours guidé peut proposer une suite équivalente.</p>':t.target_policy?'<p class="muted">Le parcours guidé détaille les variantes.</p>':'')+(direct?goalTools(d,d.guide_target):suite(d,d.guide_target));return (direct?'<p class="advice-step">1. Premier coup</p>':'')+'<div class="advice">'+esc(d.title)+'</div>'+(d.continuation?'<p>'+esc(d.continuation)+'</p>':'')+(direct?goalTools(d,d.guide_target):suite(d,d.guide_target))}
@@ -175,7 +225,7 @@ function bindObjectives(container){
   const selected=btn.dataset.selectGoal;
   if(guideState&&guideState.target!==Number(selected)){guideState=null;const guidebox=out.querySelector('#guidebox');if(guidebox)guidebox.hidden=true;}
   for(const b of container.querySelectorAll('.goal-choice'))b.setAttribute('aria-pressed',String(b===btn));
-  for(const panel of container.querySelectorAll('.objective-goal'))panel.classList.toggle('selected',panel.dataset.goal===selected);
+  for(const panel of container.querySelectorAll('.objective-goal'))panel.classList.toggle('selected',panel.dataset.goal===selected);markAdvanced();
  };
 }
 function setGoalStatus(target,text){for(const prefix of ['goal','pickgoal']){const el=out.querySelector('#'+prefix+target);if(el)el.textContent=text;}}
@@ -184,11 +234,29 @@ function maxHTML(x,full=false){
  const d=full?x.max_advice:{...x,title:x.advice,guide_target:0};
  return '<div class="head"><b>Meilleure ligne statistique :</b><span class="num">'+dec(x.mean)+' levées de moyenne</span></div><div class="dist">'+x.distribution.map(a=>'<span>'+lev(a.tricks)+' : <b>'+pct(a.percent)+'</b></span>').join('')+'</div>'+(d.title?advice(d):'<button class="guide" data-target="0">Suivre pli par pli</button>');
 }
+function compareFraction(a,b){
+ const parse=v=>{const [n,d='1']=String(v).split('/');return [BigInt(n),BigInt(d)]};
+ try{const [an,ad]=parse(a),[bn,bd]=parse(b),delta=an*bd-bn*ad;return delta>0n?1:delta<0n?-1:0}catch(_){return Math.sign(frac(a)-frac(b))}
+}
+function markAdvanced(){
+ const tbl=out.querySelector('#advancedTable');if(!tbl)return;
+ const target=out.querySelector('.goal-choice[aria-pressed="true"]')?.dataset.selectGoal??'0';
+ for(const el of tbl.querySelectorAll('[data-advanced-target]')){
+  const active=el.dataset.advancedTarget===target;el.classList.toggle('active-column',active);el.classList.toggle('best-match',active&&el.dataset.best==='true');
+ }
+}
 function fullAdvanced(j){
  const targets=goalState(j.curve).relevant.filter(t=>t.percent!==null).sort((a,b)=>a.target-b.target);
  let h='<div id="pendingmax">'+maxHTML(j,true)+'</div><p class="muted">Rentrées extérieures illimitées, aucune information préalable, défense optimale. La moyenne favorise davantage de levées en cas d’égalité ; elle peut conduire à un maniement distinct de celui d’un objectif particulier.</p>';
- if(targets.length){h+='<div class="scroll"><table><tr><th>Premier coup</th><th>Moyenne</th>'+targets.map(x=>'<th>≥ '+x.target+'</th>').join('')+'</tr>';for(const [a,vals] of Object.entries(j.root_actions)){h+='<tr><td>'+esc(a[0]==='N'?'Haute':'Basse')+' — '+esc(a.slice(2).replace('K','R').replace('Q','D').replace('J','V').replace('T','10'))+'</td><td>'+dec(frac(vals[0]))+'</td>'+targets.map(x=>'<td>'+goalPct(frac(vals[x.target])*100)+'</td>').join('')+'</tr>';}h+='</table></div>';}
- return h;
+ if(targets.length&&j.root_actions){
+  const rows=Object.entries(j.root_actions),columns=[0,...targets.map(t=>t.target)],best=new Map();
+  for(const k of columns)for(const [,v] of rows)if(v[k]!=null&&(!best.has(k)||compareFraction(v[k],best.get(k))>0))best.set(k,v[k]);
+  const cell=(v,k)=>'<td data-advanced-target="'+k+'" data-best="'+(best.has(k)&&compareFraction(v[k],best.get(k))===0)+'">'+(k===0?dec(frac(v[k])):goalPct(frac(v[k])*100))+'</td>';
+  h+='<p class="advanced-note">Le meilleur départ pour l’objectif sélectionné est mis en évidence ; les ex æquo restent visibles.</p><div class="scroll"><table id="advancedTable"><tr><th>Premier coup</th><th data-advanced-target="0">Moyenne</th>'+targets.map(x=>'<th data-advanced-target="'+x.target+'">≥ '+x.target+'</th>').join('')+'</tr>';
+  for(const [a,vals] of rows)h+='<tr><td>'+esc(a[0]==='N'?'Haute':'Basse')+' — '+esc(a.slice(2).replace('K','R').replace('Q','D').replace('J','V').replace('T','10'))+'</td>'+columns.map(k=>cell(vals,k)).join('')+'</tr>';
+  h+='</table></div>'
+ }
+ return h
 }
 function render(j){
  const my=seq;let h='';
@@ -197,26 +265,40 @@ function render(j){
  h+='<section class="box stats" id="objectives">'+objectiveHTML(j)+'</section>';
  h+='<div id="guidebox" hidden></div><details><summary>Détails avancés — moyenne et départs</summary>'+(j.partial?'<div id="pendingmax"><button id="calcmax">Calculer la meilleure ligne statistique</button></div><p class="muted">Rentrées extérieures illimitées ; aucune information préalable.</p>':fullAdvanced(j))+'</details>';
 
- out.innerHTML=h;bindObjectives(out);bindGuides(out,j);const back=out.querySelector('#comparisonBack');if(back)back.onclick=()=>{const saved=comparisonBack;comparisonBack=null;restoreComparison=saved;n.value=saved.a;s.value=saved.b;updateMissing();go()};
+ out.innerHTML=h;bindObjectives(out);bindGuides(out,j);markAdvanced();const back=out.querySelector('#comparisonBack');if(back)back.onclick=()=>{const saved=comparisonBack;comparisonBack=null;restoreComparison=saved;n.value=saved.a;s.value=saved.b;updateMissing();go()};
  const scan=out.querySelector('#scan');if(scan){scan.onclick=()=>scanX(n.value,s.value);if(restoreComparison){const saved=restoreComparison;restoreComparison=null;if(saved.a===n.value&&saved.b===s.value)displayScan(saved.a,saved.b,saved.result);}
  else if(j.pattern.total<=6&&!goalState(j.curve).unresolved){setTimeout(()=>{if(my===seq&&!guideState&&scan.isConnected&&!scan.disabled&&!scanView)scanX(n.value,s.value,true)},200);}}
 
  if(j.partial){const max=out.querySelector('#calcmax');max.onclick=()=>calculateMax(j,my);if(goalState(j.curve).unresolved)recoverTargets(j,my);}
 }
+function childWork(){
+ const child=new AbortController(),parent=controller?.signal,relay=()=>child.abort();
+ if(parent?.aborted)child.abort();else parent?.addEventListener('abort',relay,{once:true});
+ return {signal:child.signal,abort:()=>child.abort(),cleanup:()=>parent?.removeEventListener('abort',relay)}
+}
+function workStatus(label,onCancel){
+ status.innerHTML='<span class="calc-status"><span id="workLabel">'+esc(label)+'</span><button id="cancelWork">Annuler</button></span>';
+ status.querySelector('#cancelWork').onclick=onCancel
+}
+function workLabel(text){const label=status.querySelector('#workLabel');if(label)label.textContent=text}
+function retryStatus(text,onRetry){status.innerHTML='<span class="calc-status">'+esc(text)+' <button id="retryWork">Reprendre</button></span>';status.querySelector('#retryWork').onclick=onRetry}
 async function calculateMax(j,my){
- const box=out.querySelector('#pendingmax');if(!box||my!==seq)return;
- box.textContent='Calcul exact de la moyenne en cours…';
- try{const r=await apiFetch('/api/joint?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:controller.signal}),x=await r.json();if(my!==seq||!box.isConnected)return;if(!r.ok){box.textContent='Moyenne non aboutie dans le délai. Les objectifs prouvés restent exacts.';return;}box.innerHTML=maxHTML(x);bindGuides(box,j);}catch(e){if(my===seq&&box.isConnected)box.textContent='Calcul de la moyenne interrompu.';}
+ const box=out.querySelector('#pendingmax');if(!box||my!==seq)return;const task=childWork();
+ box.innerHTML='<p class="muted">Calcul exact de la moyenne en cours… <button class="work-cancel">Annuler</button></p>';box.querySelector('button').onclick=task.abort;
+ const retry=label=>{box.innerHTML='<p class="muted">'+esc(label)+'</p><button id="calcmax">Calculer la meilleure ligne statistique</button>';box.querySelector('button').onclick=()=>calculateMax(j,my)};
+ try{const r=await apiFetch('/api/joint?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();if(my!==seq||!box.isConnected)return;if(!r.ok){retry('Moyenne non aboutie dans le délai. Les objectifs prouvés restent exacts.');return;}box.innerHTML=maxHTML(x);bindGuides(box,j);}catch(e){if(my===seq&&box.isConnected)retry(e.name==='AbortError'?'Moyenne interrompue ; les objectifs prouvés restent exacts.':'Calcul de la moyenne interrompu.');}finally{task.cleanup()}
 }
 async function recoverTargets(j,my){
- const pending=goalState(j.curve).relevant.filter(t=>t.percent===null);if(!pending.length)return;
+ const pending=goalState(j.curve).relevant.filter(t=>t.percent===null);if(!pending.length)return;const task=childWork();
+ workStatus('Recherche des '+pending.length+' objectif'+(pending.length===1?' restant':'s restants')+'…',task.abort);
  try{
-  const r=await apiFetch('/api/recover?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:controller.signal}),x=await r.json();
+  const r=await apiFetch('/api/recover?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();
   if(my!==seq)return;if(!r.ok||!Array.isArray(x.curve))throw Error('recovery');
   j.curve=j.curve.map(t=>t.percent===null?(x.curve.find(row=>row.target===t.target&&row.percent!==null)||t):t);
-  const box=out.querySelector('#objectives');if(!box)return;const preferred=Number(box.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal);const focused=box.contains(document.activeElement)?document.activeElement?.dataset.selectGoal:null;box.innerHTML=objectiveHTML(j,false,preferred);bindObjectives(box);bindGuides(box,j);if(scanView)showScanRanges(scanView.result);if(focused)box.querySelector('[data-select-goal="'+focused+'"]')?.focus();
+  const box=out.querySelector('#objectives');if(!box)return;const preferred=Number(box.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal);const focused=box.contains(document.activeElement)?document.activeElement?.dataset.selectGoal:null;box.innerHTML=objectiveHTML(j,false,preferred);bindObjectives(box);bindGuides(box,j);markAdvanced();if(scanView)showScanRanges(scanView.result);if(focused)box.querySelector('[data-select-goal="'+focused+'"]')?.focus();
   for(const t of goalState(j.curve).relevant.filter(t=>t.percent===null))setGoalStatus(t.target,'Non abouti dans le délai');
- }catch(e){if(my===seq)for(const t of pending)setGoalStatus(t.target,'Calcul interrompu');}
+  if(goalState(j.curve).unresolved)retryStatus('Certains objectifs restent non conclus.',()=>recoverTargets(j,my));else status.textContent='';
+ }catch(e){if(my===seq){for(const t of pending)setGoalStatus(t.target,'Calcul interrompu');retryStatus('Recherche interrompue ; les probabilités prouvées restent disponibles.',()=>recoverTargets(j,my));}}finally{task.cleanup()}
 }
 
 const RANKS_UI=['A','R','D','V','10','9','8','7','6','5','4','3','2'];
@@ -246,7 +328,37 @@ function updateMissing(){
 }
 function clearEntryError(){for(const el of [n,s]){el.removeAttribute('aria-invalid');el.removeAttribute('aria-describedby')}if(status.querySelector('.error'))status.textContent=entryHint();}
 function showEntryError(v){status.innerHTML='<span class="error">'+esc(v.error)+'</span>';for(const el of v.fields){el.setAttribute('aria-invalid','true');el.setAttribute('aria-describedby','status')}}
-const client=String(Math.random()).slice(2);async function go(deep=false){const a=n.value.trim(),b=s.value.trim(),my=++seq;if(controller)controller.abort();scanView=null;clearEntryError();updateMissing();if(!a||!b){status.textContent=entryHint();out.innerHTML='';return}const valid=validateHands(a,b);if(valid.error){out.innerHTML='';showEntryError(valid);return}controller=new AbortController();status.textContent='Calcul exact…';out.innerHTML='';let progressBusy=false,complete=false;const tick=setInterval(async()=>{if(my!==seq||progressBusy)return;progressBusy=true;try{const r=await apiFetch('/api/progress?client='+client+'&generation='+my),j=await r.json();if(my===seq&&!complete&&j.curve){out.innerHTML='<section class="box stats"><b>Calcul exact en cours…</b><p class="muted">'+esc(j.north)+' / '+esc(j.south)+'</p>'+objectiveHTML(j,true)+'</section>';}}catch(e){}finally{progressBusy=false}},350);try{const r=await apiFetch('/api/combination?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(deep?'&deep=1':''),{signal:controller.signal}),j=await r.json();complete=true;clearInterval(tick);if(my!==seq)return;if(!r.ok){status.innerHTML='<span class="error">'+esc(j.error)+'</span>';if(j.complexity&&!deep){status.innerHTML+=' <button id="deep">Poursuivre le calcul</button>';document.getElementById('deep').onclick=()=>go(true)}return;}status.textContent='';render(j)}catch(e){if(my===seq&&e.name!=='AbortError')status.textContent=e.message||'Calcul interrompu.'}finally{complete=true;clearInterval(tick)}}
+const client=String(Math.random()).slice(2);
+async function go(deep=false){
+ const a=n.value.trim(),b=s.value.trim(),my=++seq;if(controller)controller.abort();scanView=null;clearEntryError();updateMissing();
+ if(!a||!b){status.textContent=entryHint();out.innerHTML='';return}
+ const valid=validateHands(a,b);if(valid.error){out.innerHTML='';showEntryError(valid);return}
+ controller=new AbortController();const total=Math.max(handInfo(a).cards.length+handInfo(a).xs,handInfo(b).cards.length+handInfo(b).xs);
+ out.innerHTML='';let progressBusy=false,complete=false,hasProgress=false;
+ const cancel=()=>{
+  if(my!==seq||complete)return;++seq;controller.abort();apiFetch('/api/cancel?client='+client+'&generation='+seq).catch(()=>{});
+  retryStatus(hasProgress?'Calcul arrêté ; les chiffres affichés sont les seuls déjà prouvés.':'Calcul arrêté.',()=>go(deep));
+ };
+ workStatus('Préparation du moteur…',cancel);
+ const tick=setInterval(async()=>{
+  if(my!==seq||progressBusy)return;progressBusy=true;
+  try{
+   const info=await (await apiFetch('/api/status')).json();const j=await (await apiFetch('/api/progress?client='+client+'&generation='+my)).json();
+   if(my!==seq||complete)return;
+   if(j.curve){hasProgress=true;const proven=j.curve.filter(t=>t.percent!==null).length;
+    workLabel('Objectifs prouvés : '+proven+' / '+total);
+    out.innerHTML='<section class="box stats"><b>Calcul exact en cours…</b><p class="muted">'+esc(j.north)+' / '+esc(j.south)+'</p>'+objectiveHTML(j,true)+'</section>';
+   }else workLabel(info.ready?'Calcul exact en cours…':'Chargement du moteur…');
+  }catch(e){}finally{progressBusy=false}
+ },350);
+ try{
+  const r=await apiFetch('/api/combination?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(deep?'&deep=1':''),{signal:controller.signal}),j=await r.json();
+  complete=true;clearInterval(tick);if(my!==seq)return;
+  if(!r.ok){status.innerHTML='<span class="error">'+esc(j.error)+'</span>';if(j.complexity&&!deep){status.innerHTML+=' <button id="deep">Poursuivre le calcul</button>';document.getElementById('deep').onclick=()=>go(true)}return;}
+  status.textContent='';render(j)
+ }catch(e){if(my===seq&&e.name!=='AbortError')retryStatus(e.message||'Calcul interrompu.',()=>go(deep))}
+ finally{complete=true;clearInterval(tick)}
+}
 const compass=['Main haute','Est','Main basse','Ouest'],compassShort=['Haut','Est','Bas','Ouest'];let guideState=null;
 function closeGuide(g){if(g!==guideState)return;guideState=null;const box=out.querySelector('#guidebox');if(box)box.hidden=true;if(g.origin?.isConnected)g.origin.focus();}
 async function beginGuide(j,target,origin){guideState={n:j.north,s:j.south,target,observed:[],confirmed:[],origin,request:0,last:null};await guideMove();}
@@ -310,12 +422,12 @@ function displayScan(a,b,j){
  btn.textContent=j.curve_counts.every(x=>x===j.total)?'Revoir la comparaison':'Poursuivre la comparaison'
 }
 async function scanX(a,b,quick=false){
- const el=out.querySelector('#scanresult'),btn=out.querySelector('#scan'),my=seq;if(!el||!btn||btn.disabled)return;btn.disabled=true;el.textContent=quick?'Comparaison rapide…':'Comparaison en cours…';
- try{const r=await apiFetch('/api/scan?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(quick?'&quick=1':''),{signal:controller.signal}),j=await r.json();if(my!==seq||!el.isConnected)return;if(!r.ok){el.textContent=j.error;return;}displayScan(a,b,j)}catch(e){if(my===seq&&el.isConnected)el.textContent='Comparaison interrompue.'}finally{if(my===seq&&btn.isConnected)btn.disabled=false}
+ const el=out.querySelector('#scanresult'),btn=out.querySelector('#scan'),my=seq;if(!el||!btn||btn.disabled)return;btn.disabled=true;const task=childWork();el.innerHTML=(quick?'Comparaison rapide…':'Comparaison en cours… <button class="work-cancel">Annuler</button>');const stop=el.querySelector('button');if(stop)stop.onclick=task.abort;
+ try{const r=await apiFetch('/api/scan?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(quick?'&quick=1':''),{signal:task.signal}),j=await r.json();if(my!==seq||!el.isConnected)return;if(!r.ok){el.textContent=j.error;return;}displayScan(a,b,j)}catch(e){if(my===seq&&el.isConnected){if(scanView){const saved=scanView;displayScan(saved.a,saved.b,saved.result);el.insertAdjacentHTML('afterbegin','<p>Comparaison interrompue ; résultats précédents conservés.</p>')}else el.textContent='Comparaison interrompue.'}}finally{task.cleanup();if(my===seq&&btn.isConnected)btn.disabled=false}
 }
 
 function invalidateInput(){guideState=null;++seq;if(controller)controller.abort();apiFetch('/api/cancel?client='+client+'&generation='+seq).catch(()=>{});out.innerHTML='';}
-function changed(event){comparisonBack=null;restoreComparison=null;scanView=null;clearEntryError();invalidateInput();if(event.target.value.includes('/')){let a=event.target.value.split('/',2);n.value=a[0].trim();s.value=a[1].trim()}updateMissing();clearTimeout(timer);timer=setTimeout(()=>{timer=null;go()},450)}// The French honor letters are uppercase; x (small card) and X (ten) differ.
+function changed(event){comparisonBack=null;restoreComparison=null;scanView=null;clearEntryError();status.textContent='';invalidateInput();if(event.target.value.includes('/')){let a=event.target.value.split('/',2);n.value=a[0].trim();s.value=a[1].trim()}updateMissing();clearTimeout(timer);timer=setTimeout(()=>{timer=null;go()},450)}// The French honor letters are uppercase; x (small card) and X (ten) differ.
 const composingInputs=new WeakSet();
 function normalizeHonors(input){
  const value=input.value,next=value.replace(/[ardv]/g,c=>c.toUpperCase());
