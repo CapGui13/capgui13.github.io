@@ -1544,13 +1544,13 @@ def teaching_conditions(records,missing):
  preds=[('le premier pli est gagné',lambda w,d:w),('le premier pli est perdu',lambda w,d:not w),('le premier adversaire défausse',lambda w,d:d[0]<0),('le dernier adversaire défausse',lambda w,d:d[1]<0),('les deux adversaires fournissent',lambda w,d:min(d)>=0)]
  groups=[(tuple([r]),frcard(r)) for r in sorted(missing,reverse=True)]
  if len(honors)>1:
-  groups.append((honors,'un honneur parmi '+cardlist(honors)))
+  groups.append((honors,' ou '.join(frcard(r) for r in honors)))
   preds.append(('deux honneurs parmi '+cardlist(honors)+' tombent au premier tour',lambda w,d,honors=honors:all(x in honors for x in d)))
  if len(intermediates)>1:groups.append((intermediates,'une carte parmi '+cardlist(intermediates)))
  small=tuple(r for r in sorted(missing) if r<=5)
  if len(small)>1:groups.append((small,'petit'))
  for cards,label in groups:
-  if label!='petit':preds.append((label+' tombe'+('' if len(cards)==1 else ' au premier tour'),lambda w,d,cards=cards:any(x in cards for x in d)))
+  if label!='petit':preds.append((label+' tombe',lambda w,d,cards=cards:any(x in cards for x in d)))
   for side,who in [(0,'le premier adversaire'),(1,'le dernier adversaire')]:
    preds.append((who+' fournit '+label,lambda w,d,cards=cards,side=side:d[side] in cards))
  n=len(records);allbits=(1<<n)-1;act_masks={};base={}
@@ -1609,48 +1609,124 @@ def teaching_conditions(records,missing):
  assert not left
  return list(rules)
 
+def teaching_cash_then_finesse(eng,W,target,roots,ns,missing):
+ # Prove a simpler third-turn alternative on EVERY distribution certified
+ # by the original target witness, rather than describing arbitrary tie
+ # breaks. This is a read-only pedagogical proof, not another optimization.
+ if not isinstance(eng,JointSolver) or not target or target<3:return {}
+ certificate=(W['value']>>((target-1)*eng.N))&eng.all
+ groups=defaultdict(list)
+ for h in W['policy']:
+  if len(h)!=8 or h[:4] not in roots:continue
+  st=eng.root;wins=0
+  for seat,r in h:st,g=eng.advance(st,seat,r);wins+=int(g)
+  b=certificate&eng.belief(*st[2:6]);need=target-wins
+  if not b or need<=0:continue
+  groups[roots[h[:4]]].append((h,st,b,need))
+ out={}
+ for group,rows in groups.items():
+  if len(rows)>1500:continue
+  # The first two tricks were cashes in the same hand. Exactly one
+  # further trick is needed; a short-hand lead towards its remaining
+  # intermediate, ducking an interposed higher card, may be equivalent.
+  seat=group[0];other=2-seat;plans=[]
+  for h,st,b,need in rows:
+   long=list(rankbits(st[seat//2]));short=list(rankbits(st[other//2]))
+   if need!=1 or h[0][0]!=seat or h[4]!=group or len(short)!=1 or len(long)!=2 or long[-1]<6:
+    plans=[];break
+   lead=short[0];rank=long[-1];low=long[0]
+   def prove(st,b,k):
+    if not b or k<=0:return True
+    if st[7]==0:return eng.joint(st,b<<((k-1)*eng.N))
+    if (st[6]+st[7])%2==0:
+     r=rank if st[8]<rank else low
+     child,g=eng.advance(st,seat,r);return prove(child,b,k-int(g))
+    for who,r,legal in eng.defender_moves(st,eng.belief(*st[2:6])):
+     child,g=eng.advance(st,who,r)
+     if not prove(child,b&legal,k-int(g)):return False
+    return True
+   child,g=eng.advance(st,other,lead)
+   if not prove(child,b,need-int(g)):plans=[];break
+   plans.append(rank)
+  if plans and len(set(plans))==1:
+   out[group]=' puis jouer petit vers '+NAMES[plans[0]]+' (laisser passer si une carte supérieure s’intercale)'
+ return out
+
 def teaching_projection(W,eng,ans,target=None):
  P=W['policy']; ns={0:tuple(rankbits(eng.n)),2:tuple(rankbits(eng.s))};missing=set(eng.mr)
  first=teaching_turn(P,(),ns,missing)
  if not first or first[2] or W.get('mean')==0:return ans
- records=[];thirds=defaultdict(set)
+ # The chosen witness proves the target on its certified distributions.
+ # On a history with no such distribution, the witness may make arbitrary
+ # losing choices: keep those in the exact guide, not in the teaching text.
+ # No hidden cards are used to choose a rule at play time.
+ certificate=(W['value']>>((target-1)*eng.N))&eng.all if target else None
+ def relevant(h):
+  if certificate is None:return True
+  st=eng.root;wins=0
+  for seat,r in h:st,g=eng.advance(st,seat,r);wins+=int(g)
+  return wins<target and bool(certificate&eng.belief(*st[2:6]))
+ records=[];thirds=defaultdict(set);cash_roots={}
  for h in P:
-  if len(h)==8:
+  if len(h)==8 and relevant(h):
    q=teaching_turn(P,h,ns,missing)
    if q:thirds[h[:4]].add(q)
  for h in P:
-  if len(h)!=4:continue
+  if len(h)!=4 or (target==eng.M and not relevant(h)):continue
   q=teaching_turn(P,h,ns,missing)
   if q is None:continue
   if q[2]:return ans
+  if first[1].startswith('tirer ') and q[1].startswith('tirer ') and q[0][0]==first[0][0]:cash_roots[h]=q[0]
+  # Only append a uniform third action across every protected continuation.
   if q[1].startswith('tirer ') and len(thirds.get(h,()))==1:
    follow=next(iter(thirds[h]))
    if follow[1].startswith('tirer ') and not follow[2]:q=(q[0],q[1]+' puis '+follow[1][len('tirer '):],q[2])
   win=max(h,key=lambda a:a[1]);won=win[0]%2==0
-  # The target no longer needs a decision if already met, or arithmetically
-  # unreachable even if every remaining card wins. No hidden hand assumption.
   remaining=max(len(set(ns[0])-{r for p,r in h if p==0}),len(set(ns[2])-{r for p,r in h if p==2}))
   if target and (int(won)>=target or int(won)+remaining<target):continue
   records.append((won,tuple(r for p,r in h if p%2),q,win[1]))
  if not records:return ans
- rules=teaching_conditions(records,missing)
+ try:cash_follow=teaching_cash_then_finesse(eng,W,target,cash_roots,ns,missing)
+ except ComplexityLimit:cash_follow={}
+ records=[(r[0],r[1],(r[2][0],r[2][1]+cash_follow[r[2][0]],r[2][2]) if r[2][0] in cash_follow and ' puis ' not in r[2][1] else r[2],r[3]) for r in records]
+ # Group by actual leading gesture first; reserve the card-response nuances
+ # for subrules when that same lead has different certified responses.
+ bylead=defaultdict(list)
+ for r in records:bylead[r[2][0]].append(r)
+ grouped=[]
+ for lead,rs in bylead.items():
+  distinct={r[2] for r in rs}
+  if len(distinct)==1:
+   profile=next(iter(distinct))
+  elif lead[1]<=5 and all(a[1].startswith('jouer petit') for a in distinct):
+   nested=teaching_conditions(rs,missing)
+   if not nested:return ans
+   # Prefer the usual fork as default, if its complementary conditions
+   # were actually certified. Both lead and replies stay exact.
+   pieces=[]
+   for condition,a in nested:
+    phrase=a[1]
+    if phrase.startswith('jouer petit vers '):phrase='viser '+phrase[len('jouer petit vers '):]
+    elif phrase.startswith('jouer petit de ') and ' et prendre ' in phrase:phrase='prendre '+phrase.split(' et prendre ',1)[1]
+    pieces.append((condition.lower()+' au premier tour, ' if condition.startswith('Si ') else 'sinon, ' if condition=='Sinon' else '')+phrase)
+   holding0=holding(ns[lead[0]])
+   profile=(lead,'partir d’un petit de '+holding0+' : '+' ; '.join(pieces),False)
+  else:
+   # Different continuation gestures cannot be collapsed into one.
+   for r in rs:grouped.append(r)
+   continue
+  for r in rs:grouped.append((r[0],r[1],profile,r[3]))
+ rules=teaching_conditions(grouped,missing)
  if not rules:
-  # Retain the already verified first-step explanation and existing summary.
   if not first[2] and len(first[1])<160:ans['teaching']={'title':cap(first[1])+'.','lines':[ans['continuation']] if ans['continuation'] else [],'detail_needed':True}
   return ans
- # The root cash is a coup de sonde only when an actual later low-card line
- # toward an intermediate exists. Other cash sequences are simply tirages.
  title=cap(first[1])+'.'
- if first[1].startswith('tirer ') and any(a[1].startswith('jouer petit') for _,a in rules):title='Faire un coup de sonde en '+first[1].replace('tirer ','tirant ',1)+'.'
+ if first[1].startswith('tirer ') and any(a[1].startswith(('jouer petit','partir d’un petit')) for _,a in rules):title='Faire un coup de sonde en '+first[1].replace('tirer ','tirant ',1)+'.'
  lines=[(cond+(', ' if cond!='Puis' else ' ')+a[1]+'.') for cond,a in rules]
- # A short main text, not an exhaustive card-by-card guide. Longer and more
- # delicate rules stay in the existing exact detail; no conditions elided.
  if len(title)+sum(map(len,lines))>550:
-  # Preserve the detailed table for complicated histories, and never list only
-  # some decision rules as though they cover all cases.
   if not first[2]:ans['teaching']={'title':title,'lines':[ans['continuation']] if ans['continuation'] else [],'detail_needed':True}
   return ans
- ans['teaching']={'title':title,'lines':lines,'detail_needed':True}
+ ans['teaching']={'title':title,'lines':lines,'detail_needed':True,'target_policy':certificate is not None,'equivalent_follow':bool(cash_follow)}
  return ans
 
 _teaching_prev_describe=describe
