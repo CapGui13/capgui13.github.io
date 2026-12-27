@@ -1653,6 +1653,52 @@ def teaching_cash_then_finesse(eng,W,target,roots,ns,missing):
    out[group]=' puis jouer petit vers '+NAMES[plans[0]]+' (laisser passer si une carte supérieure s’intercale)'
  return out
 
+def teaching_success_conditions(W,eng,target,first):
+ # Explain simple EXACT placement/split conditions, not conjectures from
+ # the opening move. The witness's optimal threshold mask is authoritative.
+ # A phrase is emitted only when its conjunction equals that entire mask.
+ if not target or eng.N>1024:return None
+ cert=(W['value']>>((target-1)*eng.N))&eng.all
+ if cert in (0,eng.all):return None
+ seat=first[0][0];front_is_west=(seat==2);preds=[]
+ q=one_turn(W['policy'],(),{0:tuple(rankbits(eng.n)),2:tuple(rankbits(eng.s))},set(eng.mr))
+ default=q['default'] if q else -1
+ for r in sorted(eng.mr,reverse=True):
+  if r<8:continue
+  front=eng.owner[r] if front_is_west else eng.ecards[r]
+  if cert&front==cert:preds.append((front,'front',r))
+  elif cert&(eng.all^front)==cert:preds.append((eng.all^front,'back',r))
+ m=len(eng.mr);counts={world.bit_count() for world in rankbits(cert)}
+ if len(counts)==1 or (len(counts)==2 and sum(counts)==m):
+  mask=sum(1<<world for world in range(eng.N) if world.bit_count() in counts)
+  if len(counts)==2 or 2*next(iter(counts))==m:
+   k=min(counts);label=f'partage {m-k}/{k}'
+  else:
+   k=next(iter(counts));nf=k if front_is_west else m-k
+   label=f'{nf} carte'+('s' if nf!=1 else '')+' chez le premier adversaire, '+str(m-nf)+' chez le dernier'
+  if mask!=eng.all:preds.append((mask,'split',label))
+ from itertools import combinations
+ candidates=[]
+ for size in range(1,len(preds)+1):
+  for parts in combinations(preds,size):
+   mask=eng.all
+   for bit,_,_ in parts:mask&=bit
+   if mask!=cert:continue
+   labels=[];front=[];back=[]
+   for _,kind,value in parts:
+    if kind=='split':labels.append(value)
+    elif kind=='front':front.append(frcard(value))
+    else:back.append(frcard(value))
+   if front:
+    names=' et '.join(front)
+    if first[1].startswith('jouer petit vers') and default>=6 and all(next(r for r in eng.mr if frcard(r)==x)>default for x in front):labels.append(names+' du côté de l’impasse')
+    else:labels.append(names+' chez le premier adversaire')
+   if back:labels.append(' et '.join(back)+' chez le dernier adversaire')
+   phrase='Conditions de réussite : '+' ; '.join(labels)+'.'
+   candidates.append((len(phrase),phrase))
+ if not candidates:return None
+ return min(candidates)[1]
+
 def teaching_projection(W,eng,ans,target=None):
  P=W['policy']; ns={0:tuple(rankbits(eng.n)),2:tuple(rankbits(eng.s))};missing=set(eng.mr)
  first=teaching_turn(P,(),ns,missing)
@@ -1728,6 +1774,9 @@ def teaching_projection(W,eng,ans,target=None):
   if not first[2]:ans['teaching']={'title':title,'lines':[ans['continuation']] if ans['continuation'] else [],'detail_needed':True}
   return ans
  ans['teaching']={'title':title,'lines':lines,'detail_needed':True,'target_policy':certificate is not None,'equivalent_follow':bool(cash_follow)}
+ reason=teaching_success_conditions(W,eng,target,first)
+ if target:ans['teaching']['reason_checked']=True
+ if reason:ans['teaching']['reason']=reason
  return ans
 
 _teaching_prev_describe=describe
@@ -2152,7 +2201,7 @@ class Dictionary:
  def enrich_cached_teaching(self,a,b,r,stale):
   if not r.get('partial'):return r
   key=VERSION+'|targets|'+a+'|'+b
-  pending=[row for row in r.get('curve',[]) if row.get('percent') is not None and 0<row['percent']<100 and 'teaching' not in row]
+  pending=[row for row in r.get('curve',[]) if row.get('percent') is not None and 0<row['percent']<100 and ('teaching' not in row or (isinstance(row.get('teaching'),dict) and row['teaching'].get('target_policy') and not row['teaching'].get('reason_checked')))]
   if not pending:return r
   with self.connect() as c:item=c.execute('select payload from results where key=?',(key+'|proofs',)).fetchone()
   if not item:return r
@@ -2166,7 +2215,15 @@ class Dictionary:
     m=int(m)
     if m<0 or m&e.all!=m or str(Fraction(e.weight(m),e.denom))!=row.get('fraction'):continue
     w=e.witness_joint(m<<((t-1)*e.N),max_depth=12)
-    d=describe_joint(w,e,t);row['teaching']=d.get('teaching');changed=True
+    d=describe_joint(w,e,t);fresh=d.get('teaching');prior=row.get('teaching')
+    if prior and isinstance(prior,dict):
+     # Keep cached prose exactly; a reconstructed proof may add a reason
+     # only if it describes the SAME projected plan.
+     if fresh and fresh.get('title')==prior.get('title') and fresh.get('lines')==prior.get('lines') and fresh.get('reason'):
+      prior['reason']=fresh['reason']
+     prior['reason_checked']=True
+    else:row['teaching']=fresh
+    changed=True
    except (ValueError,AssertionError,ComplexityLimit):continue
   if changed:
    with self.connect() as c:c.execute('insert or replace into results values (?,?)',(key,json.dumps(r)))
