@@ -27,13 +27,25 @@ class FrontierSolver:
   self.n=parse(north);self.s=parse(south)
   if self.n&self.s:raise ValueError('carte présente des deux côtés')
   self.m=FULL^self.n^self.s;self.mr=tuple(rankbits(self.m));self.N=1<<len(self.mr);self.all=(1<<self.N)-1;self.M=max(self.n.bit_count(),self.s.bit_count());self.denom=comb(26,13)
-  self.weights=[comb(26-len(self.mr),13-i.bit_count()) for i in range(self.N)]
+  # World index is the binary mask of West's missing ranks. Construct the
+  # mapping incrementally; ownership masks are exact repeating bit blocks.
+  weights_by_count=[comb(26-len(self.mr),13-k) for k in range(len(self.mr)+1)]
+  self.weights=[weights_by_count[i.bit_count()] for i in range(self.N)]
   assert sum(self.weights)==self.denom
-  self.world={};self.owner=[0]*13
-  for i in range(self.N):
-   w=sum(1<<r for j,r in enumerate(self.mr) if i>>j&1);self.world[w]=1<<i
-   for r in rankbits(w):self.owner[r]|=1<<i
-  self.owner=tuple(self.owner);self.ecards=tuple(self.all^x for x in self.owner)
+  self.world={0:1};owner=[0]*13
+  for j,r in enumerate(self.mr):
+   step=1<<j
+   self.world.update({w|(1<<r):mask<<step for w,mask in self.world.items()})
+   owner[r]=(self.all//((1<<step)+1))<<step
+  self.owner=tuple(owner);self.ecards=tuple(self.all^x for x in self.owner)
+  # All allocations with the same West card count have the same weight.
+  # Build bytearrays first to avoid thousands of large integer updates.
+  masks={}
+  for i,w in enumerate(self.weights):
+   row=masks.get(w)
+   if row is None:row=masks[w]=bytearray((self.N+7)//8)
+   row[i//8]|=1<<(i%8)
+  self.weight_classes=tuple((w,int.from_bytes(row,'little')) for w,row in masks.items())
   self.rep=sum(1<<(i*self.N) for i in range(self.M));self.width=(1<<(self.N*self.M))-1
   self.cache={};self._belief_cache={};self._weight_cache={0:0};self.peakfront=0;self.pairs=0;self.calls=0
   self.cancelled=cancelled;self.deadline=perf_counter()+max_seconds;self.limit_states=max_states;self.limit_front=max_frontier;self.limit_pairs=max_pairs
@@ -53,7 +65,7 @@ class FrontierSolver:
  def weight(self,mask):
   got=self._weight_cache.get(mask)
   if got is not None:return got
-  got=sum(self.weights[i] for i in rankbits(mask));self._weight_cache[mask]=got;return got
+  got=(sum(w*(mask&bits).bit_count() for w,bits in self.weight_classes) if mask.bit_count()>len(self.weight_classes) else sum(self.weights[i] for i in rankbits(mask)));self._weight_cache[mask]=got;return got
 
  def score(self,v):
   ans=0
@@ -753,8 +765,8 @@ class CoreSymmetry:
    if missing[i+1]!=missing[i]+1:continue
    # World labels are binary seat allocations; swap ownership bits i/i+1.
    a=1<<i;b=1<<(i+1)
-   left=sum(1<<j for j in range(N) if j&a and not j&b)
-   right=sum(1<<j for j in range(N) if j&b and not j&a)
+   left=((1<<N)-1)//((1<<a)+1)<<a;right=((1<<N)-1)//((1<<b)+1)<<b
+   left,right=left&~right,right&~left
    self.swaps.append((left,right,b-a))
   self.seen=set()
  def canonical_public(self,st,need):
@@ -788,8 +800,8 @@ class CoreSymmetry:
   key=i,j
   if key not in self.ops:
    a,b=1<<i,1<<j
-   left=sum(1<<w for w in range(self.N) if w&a and not w&b)
-   right=sum(1<<w for w in range(self.N) if w&b and not w&a)
+   left=((1<<self.N)-1)//((1<<a)+1)<<a;right=((1<<self.N)-1)//((1<<b)+1)<<b
+   left,right=left&~right,right&~left
    self.ops[key]=left,right,b-a
   return self.ops[key]
  def swap(self,mask,op):
@@ -1229,21 +1241,31 @@ def second_round_rules(W,eng):
  for label,fn in candidates:
   m=sum(1<<i for i,row in enumerate(rows) if fn(*row[:2]))
   if m and (m not in masks or len(label)<len(masks[m])):masks[m]=label
+ # The action masks partition these histories exactly. A candidate rule
+ # is homogeneous iff all histories hit have the action of its first bit.
+ # At least one rule is needed per distinct remaining action; pruning
+ # impossible or strictly longer branches cannot change the optimum.
+ by_row=[(r[2],act_masks[r[2]]) for r in rows]
+ @lru_cache(maxsize=40000)
+ def action_count(left):
+  return sum(bool(left&am) for am in act_masks.values())
  @lru_cache(maxsize=40000)
  def search(left,depth):
-  for act,mask in act_masks.items():
-   if left&mask==left:return (('Sinon',act),)
-  if depth<=1:return None
+  count=action_count(left)
+  if count==1:
+   act,_=by_row[(left&-left).bit_length()-1]
+   return (('Sinon',act),)
+  if depth<=1 or count>depth:return None
   best=None;choices={}
   for mask,label in masks.items():
    hit=left&mask
    if not hit or hit==left:continue
-   for act,am in act_masks.items():
-    if hit&am==hit:
-     if hit not in choices or len(label)<len(choices[hit][0]):choices[hit]=label,act
-     break
+   act,am=by_row[(hit&-hit).bit_length()-1]
+   if hit&am==hit and (hit not in choices or len(label)<len(choices[hit][0])):choices[hit]=label,act
   for hit,(label,act) in sorted(choices.items(),key=lambda z:(-z[0].bit_count(),len(z[1][0]))):
-   rest=search(left^hit,depth-1)
+   remaining=left^hit
+   if best is not None and 1+action_count(remaining)>len(best):continue
+   rest=search(remaining,depth-1)
    if not rest:continue
    option=(('Si '+label,act),)+rest
    if best is None or (len(option),sum(len(a)+len(b) for a,b in option))<(len(best),sum(len(a)+len(b) for a,b in best)):best=option
