@@ -480,55 +480,73 @@ from functools import reduce
 
 
 
-def pair_lp(edges,cost,check):
- # Half-integral pair LP via bipartite graph with two copies per vertex.
- # Any feasible integer cover induces a feasible double cover of twice cost.
- # A minimum double cover induces x=(left+right)/2, satisfying each pair.
- n=len(cost);source=2*n;sink=source+1;adj=[[] for _ in range(sink+1)];inf=sum(max(0,w) for w in cost)*2+1
- neg={i for i,w in enumerate(cost) if w<0};base=sum(cost[i] for i in neg)
- def add(u,v,c):
-  adj[u].append([v,len(adj[v]),c]);adj[v].append([u,len(adj[u])-1,0])
- for i,w in enumerate(cost):
-  if w>=0:add(source,i,w);add(i+n,sink,w)
- for i,j in edges:
-  if i not in neg and j not in neg:add(i,j+n,inf);add(j,i+n,inf)
- flow=0
- while True:
-  check();lev=[-1]*len(adj);lev[source]=0;q=deque([source])
-  while q:
-   i=q.popleft()
-   for j,rev,c in adj[i]:
-    if c and lev[j]<0:lev[j]=lev[i]+1;q.append(j)
-  if lev[sink]<0:break
-  cursor=[0]*len(adj)
-  def dfs(i,f):
-   if i==sink:return f
-   while cursor[i]<len(adj[i]):
-    e=adj[i][cursor[i]];j,rev,c=e
-    if c and lev[j]==lev[i]+1:
-     x=dfs(j,min(c,f))
-     if x:e[2]-=x;adj[j][rev][2]+=x;return x
-    cursor[i]+=1
-   return 0
+class PairLPGraph:
+ """Fixed topology for the exact doubled-graph relaxation.
+
+ Negative-cost variables are forced selected, just as in pair_lp; incident
+ pair arcs are disabled. Reusing the immutable adjacency avoids constructing
+ millions of Python edge objects during Lagrangian iterations.
+ """
+ def __init__(self,edges,n):
+  self.n=n;self.source=2*n;self.sink=2*n+1
+  adj=[[] for _ in range(self.sink+1)];to=[]
+  def add(i,j):
+   e=len(to);to.extend((j,i));adj[i].append(e);adj[j].append(e+1);return e
+  self.left=[add(self.source,i) for i in range(n)]
+  self.right=[add(i+n,self.sink) for i in range(n)]
+  self.pairs=[(i,j,add(i,j+n),add(j,i+n)) for i,j in edges]
+  self.adj=adj;self.to=to
+ def solve(self,cost,check):
+  n=self.n;source=self.source;sink=self.sink;adj=self.adj;to=self.to
+  cap=[0]*len(to);base=0;inf=1
+  for i,w in enumerate(cost):
+   if w<0:base+=w
+   else:
+    cap[self.left[i]]=w;cap[self.right[i]]=w;inf+=2*w
+  for i,j,a,b in self.pairs:
+   if cost[i]>=0 and cost[j]>=0:cap[a]=cap[b]=inf
+  flow=0
   while True:
-   x=dfs(source,inf)
-   if not x:break
-   flow+=x
- sol=[2 if i in neg else int(lev[i]<0)+int(lev[i+n]>=0) for i in range(n)]
- assert all(sol[i]+sol[j]>=2 for i,j in edges)
- assert sum(v*w for v,w in zip(sol,cost))==flow+2*base
- return flow+2*base,sol
+   check();lev=[-1]*len(adj);lev[source]=0;q=deque([source])
+   while q:
+    i=q.popleft();level=lev[i]+1
+    for e in adj[i]:
+     j=to[e]
+     if cap[e] and lev[j]<0:lev[j]=level;q.append(j)
+   if lev[sink]<0:break
+   cursor=[0]*len(adj)
+   def dfs(i,f):
+    if i==sink:return f
+    edges=adj[i];k=cursor[i]
+    while k<len(edges):
+     e=edges[k];j=to[e];c=cap[e]
+     if c and lev[j]==lev[i]+1:
+      x=dfs(j,c if c<f else f)
+      if x:cap[e]-=x;cap[e^1]+=x;return x
+     k+=1;cursor[i]=k
+    return 0
+   while True:
+    x=dfs(source,inf)
+    if not x:break
+    flow+=x
+  sol=[2 if w<0 else int(lev[i]<0)+int(lev[i+n]>=0) for i,w in enumerate(cost)]
+  assert all(sol[i]+sol[j]>=2 for i,j,a,b in self.pairs)
+  assert sum(v*w for v,w in zip(sol,cost))==flow+2*base
+  return flow+2*base,sol
+
+def pair_lp(edges,cost,check):
+ return PairLPGraph(edges,len(cost)).solve(cost,check)
 
 def relax(edges,hyper,w,limit,check,iterations=25):
  # Lagrangian lower bound: for y>=0, any feasible integer cover has cost
  # >= sum(y)+min over pair constraints[(w-A^T y)*x].
- y=[0]*len(hyper);best=-1;bestsol=None
+ y=[0]*len(hyper);best=-1;bestsol=None;graph=PairLPGraph(edges,len(w))
  for k in range(iterations):
   c=list(w)
   for e,v in zip(hyper,y):
    if v:
     for i in e:c[i]-=v
-  val,x=pair_lp(edges,c,check);lb=val+2*sum(y)
+  val,x=graph.solve(c,check);lb=val+2*sum(y)
   if lb>best:best=lb;bestsol=x
   if best>=2*limit:return best,bestsol
   g=[2-sum(x[i] for i in e) for e in hyper]
@@ -1048,10 +1066,12 @@ def one_turn(P,h,ns,missing):
  lead=P.get(h)
  if lead is None:return None
  seat,rank=lead;other=2-seat
+ # The only possible key extends the history by the lead and one legal
+ # defensive observation. Direct lookups avoid rescanning the entire policy.
  replies=[]
- for k,(p,r) in P.items():
-  if len(k)==len(h)+2 and k[:len(h)]==h and k[len(h)]==lead and p==other:replies.append((k[-1][1],r))
- replies.sort()
+ for d in sorted(missing|{-1}):
+  answer=P.get(h+(lead,((seat+1)%4,d)))
+  if answer is not None and answer[0]==other:replies.append((d,answer[1]))
  played={r for _,r in h if r>=0};hand=[r for r in ns[seat] if r not in played];otherhand=[r for r in ns[other] if r not in played]
  active_missing=missing-played
  ordinary=[(d,r) for d,r in replies if d>=0] or replies
@@ -1625,6 +1645,7 @@ class Dictionary:
    return out
  def guide(self,n,s,target,observed):
   ex,_=materialize(n,s);a,b,flip=canonical(*ex[0]);key=(a,b,target)
+  if not 0<=target<=max(len(a),len(b)):raise ValueError('Objectif inconnu.')
   if trivial_value(a,b) is not None:return rotated(trivial_guide(a,b,target,observed),flip)
   with self.guide_lock:
    item=self.guides.get(key)
@@ -1636,24 +1657,39 @@ class Dictionary:
      masks=json.loads(targetproof[0]) if targetproof else {}
      if maxproof or str(target) in masks:
       e=JointSolver(a,b,max_seconds=60,max_states=1000000);need=int(maxproof[0]) if maxproof else int(masks[str(target)])<<((target-1)*e.N)
-      w=e.witness_joint(need);item=e,w['policy']
+      item=('joint',e,need)
      else:
       e=self.last[2] if self.last and self.last[:2]==(a,b) else FrontierSolver(a,b,max_seconds=60,max_states=500000,max_frontier=40000,max_pairs=3000000)
       e.deadline=time.perf_counter()+60;e.cancelled=None;e.solve()
-      if not 0<=target<=e.M:raise ValueError('Objectif inconnu.')
-      w=e.witness(target or None);item=(e,w['policy'])
+      w=e.witness(target or None);item=('frontier',e,w['policy'])
     if len(self.guides)>=3:self.guides.pop(next(iter(self.guides)))
     self.guides[key]=item
-  e,policy=item;st=e.root;hist=();pending=list(observed);won=0
+  mode,e,proof=item;st=e.root;hist=();pending=list(observed);won=0
+  e.deadline=time.perf_counter()+60;e.cancelled=None
+  need=proof if mode=='joint' else None
   while True:
-   if st[7]==0 and not(st[0]|st[1]):return rotated({'history':[[seat,frcard(r)] for seat,r in hist],'finished':True,'won':won},flip)
-   if st[7]==0 or (st[6]+st[7])%2==0:seat,r=policy[hist]
+   if st[7]==0 and not(st[0]|st[1]):
+    if pending:raise ValueError('La couleur est terminée.')
+    return rotated({'history':[[seat,frcard(r)] for seat,r in hist],'finished':True,'won':won},flip)
+   if st[7]==0 or (st[6]+st[7])%2==0:
+    if mode=='joint':
+     # Use the same deterministic order and exact subproof test as
+     # witness_joint, but only on the actually observed public path.
+     for seat,r,_ in e.witness_order(st):
+      ns,g=e.advance(st,seat,r);sub=need>>e.N if g else need
+      if e.joint(ns,sub):break
+     else:raise AssertionError('no witness')
+    else:seat,r=proof[hist]
    else:
     seat=(st[6]+st[7])%4
     if not pending:return rotated({'history':[[p,frcard(r)] for p,r in hist],'seat':seat,'finished':False,'won':won},flip)
     r=observed_rank(pending.pop(0))
-    if r not in [r for p,r,m in e.defender_moves(st,e.belief(*st[2:6]))]:raise ValueError('Cette carte ne peut pas être jouée après les cartes déjà fournies.')
+    legal=next((m for p,rr,m in e.defender_moves(st,e.belief(*st[2:6])) if rr==r),0)
+    if not legal:raise ValueError('Cette carte ne peut pas être jouée après les cartes déjà fournies.')
+    if mode=='joint':need&=legal*e.rep
    st,gain=e.advance(st,seat,r);won+=gain;hist+=((seat,r),)
+   if mode=='joint' and gain:need>>=e.N
+
  def scan(self,n,s,stale=lambda:False):
   ex,generic=materialize(n,s);start=time.perf_counter();records=[];total=len(ex);M=max(len(ex[0][0]),len(ex[0][1]))
   for aa,bb in ex:
