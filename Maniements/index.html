@@ -175,6 +175,9 @@ input[aria-invalid="true"]{border-color:#f3b2b2;outline-color:#f3b2b2}
 .calc-status{display:flex;align-items:center;gap:8px;justify-content:center;flex-wrap:wrap;font-size:.84rem;margin:5px 0}
 .calc-status button,.work-cancel{min-height:34px;padding:5px 10px}
 @media(max-width:600px){.calc-status button,.work-cancel{min-height:44px}}
+/* Keep the single gradient anchored at the top even when the form is empty. */
+html{min-height:100%;background:var(--bg)}
+body{min-height:100vh;min-height:100dvh;background-color:var(--bg);background-repeat:no-repeat}
 </style></head><body><main><h1>MANIEMENTS</h1><p class="muted mobile-only">Deux mains, une couleur. X = 10, x = petite carte du 2 au 7.</p><p class="muted desktop-only">X = 10 ; x = petite carte du 2 au 7 ; - = chicane</p><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div><section id="out"></section><script src="transport.js"></script><script>
 const n=document.getElementById('n'),s=document.getElementById('s'),out=document.getElementById('out'),status=document.getElementById('status');let seq=0,timer,controller,comparisonBack=null,restoreComparison=null,scanView=null;
 const entryHint=()=>'';status.textContent=entryHint();

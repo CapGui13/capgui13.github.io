@@ -73,3 +73,7 @@ Validation de saisie immédiate, erreurs localisées, cartes manquantes calculé
 ### Confort mobile et suivi des calculs
 
 Les deux champs empilés, la légende et les sélecteurs d'objectifs sont maintenant adaptés aux écrans étroits ; un seul détail est déployé à la fois, sans modifier les seuils. Les tableaux avancés distinguent exactement les meilleurs départs de l'objectif sélectionné et les ex æquo via comparaison des fractions. Les calculs peuvent être interrompus et repris ; le premier chargement et le nombre d'objectifs prouvés sont des états observés (pas de pourcentage de temps estimé). L'arrêt conserve les preuves déjà affichées ou les résultats de comparaison précédents. Une icône originale locale est intégrée au manifeste, à l'onglet et à l'écran d'accueil. Aucune modification du moteur numérique ni de la version de son cache.
+
+### Fond sans répétition
+
+Le dégradé est unique et ancré en haut de page, sur toute la hauteur disponible, y compris lorsque les champs sont vides ; aucune rupture horizontale du fond.
