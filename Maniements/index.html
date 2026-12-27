@@ -1,6 +1,24 @@
 <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MANIEMENTS</title><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#101820"><style>
 :root {color-scheme:dark;--bg:#101820;--panel:#192530;--line:#344655;--text:#eef3f6;--muted:#a9bac5;--green:#80d2b1;--accent:#b5cddb}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,Segoe UI,Arial,sans-serif}main{max-width:820px;margin:auto;padding:28px 18px 60px}h1{font-size:1.55rem;letter-spacing:.04em;margin:0}p{margin:.5rem 0}.muted{color:var(--muted);font-size:.87rem}.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:15px;margin:12px 0}.inputs{display:grid;grid-template-columns:1fr 1fr;gap:12px}label{font-weight:600;display:block;margin-bottom:5px}input{font:600 1.15rem/1.3 system-ui;background:#0d141b;color:var(--text);border:1px solid #536576;border-radius:6px;padding:12px;width:100%;letter-spacing:.07em}input:focus{outline:2px solid #87aac4;outline-offset:1px}.stats{border-top:2px solid var(--green)}.head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.num{color:var(--green);font-weight:750;font-size:1.15rem}.dist{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px}.dist span{white-space:nowrap}.goal{border-top:1px solid var(--line);padding:16px 0}.goal:last-child{padding-bottom:0}.advice{font-weight:700;margin-top:5px}.alt{font-size:.9rem;color:var(--accent);margin-top:7px}.error{color:#f3b2b2}details{font-size:.9rem;margin-top:17px;border-top:1px solid var(--line);padding-top:10px}summary{cursor:pointer;color:var(--muted)}.suite{border:0;padding:0;margin:6px 0 12px}.suite summary{font-size:.87rem;color:var(--muted)}table{border-collapse:collapse;font-size:.86rem;width:100%}td,th{padding:7px;border-bottom:1px solid var(--line);text-align:left}.scroll{overflow:auto}#status{min-height:1.6em}/* Keep the existing desktop panels; controls share the page's palette. */
 button{font:600 .92rem/1.3 system-ui,-apple-system,Segoe UI,Arial,sans-serif;color:var(--text);background:#253849;border:1px solid #536576;border-radius:6px;padding:8px 12px;min-height:34px;max-width:100%;cursor:pointer;white-space:normal}button:focus-visible,summary:focus-visible{outline:2px solid #87aac4;outline-offset:2px}button:hover{background:#304858}#submitCard{margin-left:8px}.head>span.num{font-variant-numeric:tabular-nums}
+/* Desktop-first compact layout; phone layout remains unchanged. */
+.desktop-only,.goal-picker{display:none}
+@media(min-width:601px){
+ .mobile-only{display:none}
+ .desktop-only{display:block}
+ .inputs{grid-template-columns:minmax(0,1fr);gap:8px;width:min(100%,320px);padding:10px 12px}
+ .inputs label{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .inputs input{min-height:44px;padding:10px 12px;text-align:center}
+ #status:empty{display:none}
+ .goal-picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin:12px 0 16px}
+ .goal-choice{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:64px;background:#101820;border-color:var(--line)}
+ .goal-choice[aria-pressed="true"]{border-color:var(--green);background:#213b39;box-shadow:inset 0 0 0 1px var(--green)}
+ .goal-choice:disabled{cursor:default;opacity:.8}
+ .goal-choice .num{font-variant-numeric:tabular-nums}
+ .objective-goal:not(.selected){display:none}
+ .objective-goal.selected{padding:12px 0 0}
+ .objective-goal.selected .head .num{display:none}
+}
 @media(max-width:600px){
  body{font-size:15px;line-height:1.4;-webkit-text-size-adjust:100%;text-size-adjust:100%}
  main{padding:12px 10px 32px}
@@ -33,8 +51,9 @@ button{font:600 .92rem/1.3 system-ui,-apple-system,Segoe UI,Arial,sans-serif;col
  #submitCard{margin-left:8px;vertical-align:middle}
  td,th{padding:6px}
 }
-</style></head><body><main><h1>MANIEMENTS</h1><p class="muted">Deux mains, une couleur. X = 10, x = petite carte du 2 au 7.</p><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><div id="status" class="muted" aria-live="polite">Saisis les deux mains (– pour une chicane).</div><section id="out"></section><script src="transport.js"></script><script>
+</style></head><body><main><h1>MANIEMENTS</h1><p class="muted mobile-only">Deux mains, une couleur. X = 10, x = petite carte du 2 au 7.</p><p class="muted desktop-only">X = 10 ; x = petite carte du 2 au 7 ; - = chicane</p><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><div id="status" class="muted" aria-live="polite"></div><section id="out"></section><script src="transport.js"></script><script>
 const n=document.getElementById('n'),s=document.getElementById('s'),out=document.getElementById('out'),status=document.getElementById('status');let seq=0,timer,controller;
+const entryHint=()=>window.matchMedia('(min-width:601px)').matches?'':'Saisis les deux mains (– pour une chicane).';status.textContent=entryHint();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct=x=>Number(x).toFixed(2).replace('.',',')+' %';const dec=x=>Number(x).toFixed(3).replace('.',',');const frac=x=>{let a=String(x).split('/');return Number(a[0])/(a.length>1?Number(a[1]):1)};
 function advice(d){const t=d.teaching;if(t&&Array.isArray(t.lines)&&t.lines.length)return '<div class="advice">'+esc(t.title)+'</div>'+(t.reason?'<p class="muted">'+esc(t.reason)+'</p>':'')+(t.lines.length>1?'<p class="muted">Après le premier tour, appliquer le premier cas qui convient :</p>':'')+'<ul class="suites-list">'+t.lines.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul>'+(t.equivalent_follow?'<p class="muted">Le parcours guidé peut proposer une suite équivalente.</p>':t.target_policy?'<p class="muted">Le parcours guidé détaille les variantes.</p>':'')+suite(d,d.guide_target);return '<div class="advice">'+esc(d.title)+'</div>'+(d.continuation?'<p>'+esc(d.continuation)+'</p>':'')+suite(d,d.guide_target)}
@@ -62,15 +81,28 @@ function goalDetail(t,j){
  if(r?.alternative)h+='<div class="alt">Autre départ pour '+lev(t.target)+' (suite optimale) : '+esc(r.alternative.title)+' — '+goalPct(r.alternative.percent)+(r.alternative.continuation?'<p>'+esc(r.alternative.continuation)+'</p>':'')+'</div>';
  return h;
 }
-function objectiveHTML(j,progress=false){
+function objectiveHTML(j,progress=false,preferred=null){
  const g=goalState(j.curve);let h='<p class="muted">Probabilité optimale de réaliser au moins le nombre de levées indiqué, contre une défense optimale.</p>';
  if(g.maxUnresolved||progress){h+='<p class="muted">Maximum réalisable : '+(g.possible?'au moins '+lev(g.possible.target)+' ; maximum à confirmer.':'à confirmer.')+'</p>';}
  else if(!g.possible)h+='<p>Aucune levée réalisable contre une défense optimale.</p>';
  else if(!g.relevant.length)h+='<p>Maximum réalisable : '+lev(g.possible.target)+' garanties. Aucun maniement à rechercher.</p>';
  else h+='<p class="muted">Maximum réalisable : '+lev(g.possible.target)+'.</p>';
- for(const t of g.relevant){h+='<div class="goal" data-goal="'+t.target+'"><div class="head"><b>Pour faire '+lev(t.target)+'</b><span class="num" id="goal'+t.target+'">'+(t.percent===null?(progress?'Calcul en cours…':'Calcul à poursuivre'):goalPct(t.percent))+'</span></div><div id="detailgoal'+t.target+'">'+(t.percent===null||progress?'':goalDetail(t,j))+'</div></div>';}
+ const selectable=progress?[]:g.relevant.filter(t=>t.percent!==null);
+ const selected=selectable.find(t=>t.target===preferred)?.target??selectable[0]?.target??null;
+ const value=t=>t.percent===null?(progress?'Calcul en cours…':'Calcul à poursuivre'):goalPct(t.percent);
+ if(g.relevant.length)h+='<div class="goal-picker" role="group" aria-label="Choisir le nombre de levées">'+g.relevant.map(t=>'<button type="button" class="goal-choice" data-select-goal="'+t.target+'" aria-controls="goalpanel'+t.target+'" aria-pressed="'+(t.target===selected)+'"'+(progress||t.percent===null?' disabled':'')+'><span>'+lev(t.target)+'</span><span class="num" id="pickgoal'+t.target+'">'+value(t)+'</span></button>').join('')+'</div>';
+ for(const t of g.relevant){h+='<div class="goal objective-goal'+(t.target===selected?' selected':'')+'" id="goalpanel'+t.target+'" data-goal="'+t.target+'"><div class="head"><b>Pour faire '+lev(t.target)+'</b><span class="num" id="goal'+t.target+'">'+value(t)+'</span></div><div id="detailgoal'+t.target+'">'+(t.percent===null||progress?'':goalDetail(t,j))+'</div></div>';}
  return h;
 }
+function bindObjectives(container){
+ for(const btn of container.querySelectorAll('.goal-choice:not(:disabled)'))btn.onclick=()=>{
+  const selected=btn.dataset.selectGoal;
+  if(guideState&&guideState.target!==Number(selected)){guideState=null;const guidebox=out.querySelector('#guidebox');if(guidebox)guidebox.hidden=true;}
+  for(const b of container.querySelectorAll('.goal-choice'))b.setAttribute('aria-pressed',String(b===btn));
+  for(const panel of container.querySelectorAll('.objective-goal'))panel.classList.toggle('selected',panel.dataset.goal===selected);
+ };
+}
+function setGoalStatus(target,text){for(const prefix of ['goal','pickgoal']){const el=out.querySelector('#'+prefix+target);if(el)el.textContent=text;}}
 function bindGuides(container,j){for(const btn of container.querySelectorAll('.guide'))btn.onclick=()=>beginGuide(j,Number(btn.dataset.target));}
 function maxHTML(x,full=false){
  const d=full?x.max_advice:{...x,title:x.advice,guide_target:0};
@@ -88,7 +120,7 @@ function render(j){
  h+='<section class="box stats" id="objectives">'+objectiveHTML(j)+'</section>';
  h+='<details><summary>Détails avancés — moyenne et départs</summary>'+(j.partial?'<div id="pendingmax"><button id="calcmax">Calculer la meilleure ligne statistique</button></div><p class="muted">Rentrées extérieures illimitées ; aucune information préalable.</p>':fullAdvanced(j))+'</details><div id="guidebox" hidden></div>';
 
- out.innerHTML=h;bindGuides(out,j);const scan=out.querySelector('#scan');if(scan)scan.onclick=()=>scanX(n.value,s.value);
+ out.innerHTML=h;bindObjectives(out);bindGuides(out,j);const scan=out.querySelector('#scan');if(scan)scan.onclick=()=>scanX(n.value,s.value);
  if(j.partial){const max=out.querySelector('#calcmax');max.onclick=()=>calculateMax(j,my);if(goalState(j.curve).unresolved)recoverTargets(j,my);}
 }
 async function calculateMax(j,my){
@@ -102,12 +134,12 @@ async function recoverTargets(j,my){
   const r=await apiFetch('/api/recover?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:controller.signal}),x=await r.json();
   if(my!==seq)return;if(!r.ok||!Array.isArray(x.curve))throw Error('recovery');
   j.curve=j.curve.map(t=>t.percent===null?(x.curve.find(row=>row.target===t.target&&row.percent!==null)||t):t);
-  const box=out.querySelector('#objectives');if(!box)return;box.innerHTML=objectiveHTML(j);bindGuides(box,j);
-  for(const t of goalState(j.curve).relevant.filter(t=>t.percent===null)){const el=out.querySelector('#goal'+t.target);if(el)el.textContent='Non abouti dans le délai';}
- }catch(e){if(my===seq)for(const t of pending){const el=out.querySelector('#goal'+t.target);if(el)el.textContent='Calcul interrompu';}}
+  const box=out.querySelector('#objectives');if(!box)return;const preferred=Number(box.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal);const focused=box.contains(document.activeElement)?document.activeElement?.dataset.selectGoal:null;box.innerHTML=objectiveHTML(j,false,preferred);bindObjectives(box);bindGuides(box,j);if(focused)box.querySelector('[data-select-goal="'+focused+'"]')?.focus();
+  for(const t of goalState(j.curve).relevant.filter(t=>t.percent===null))setGoalStatus(t.target,'Non abouti dans le délai');
+ }catch(e){if(my===seq)for(const t of pending)setGoalStatus(t.target,'Calcul interrompu');}
 }
 
-const client=String(Math.random()).slice(2);async function go(deep=false){const a=n.value.trim(),b=s.value.trim(),my=++seq;if(controller)controller.abort();if(!a||!b){status.textContent='Saisis les deux mains (– pour une chicane).';out.innerHTML='';return}controller=new AbortController();status.textContent='Calcul exact…';out.innerHTML='';let progressBusy=false,complete=false;const tick=setInterval(async()=>{if(my!==seq||progressBusy)return;progressBusy=true;try{const r=await apiFetch('/api/progress?client='+client+'&generation='+my),j=await r.json();if(my===seq&&!complete&&j.curve){out.innerHTML='<section class="box stats"><b>Calcul exact en cours…</b><p class="muted">'+esc(j.north)+' / '+esc(j.south)+'</p>'+objectiveHTML(j,true)+'</section>';}}catch(e){}finally{progressBusy=false}},350);try{const r=await apiFetch('/api/combination?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(deep?'&deep=1':''),{signal:controller.signal}),j=await r.json();complete=true;clearInterval(tick);if(my!==seq)return;if(!r.ok){status.innerHTML='<span class="error">'+esc(j.error)+'</span>';if(j.complexity&&!deep){status.innerHTML+=' <button id="deep">Poursuivre le calcul</button>';document.getElementById('deep').onclick=()=>go(true)}return;}status.textContent='';render(j)}catch(e){if(my===seq&&e.name!=='AbortError')status.textContent=e.message||'Calcul interrompu.'}finally{complete=true;clearInterval(tick)}}
+const client=String(Math.random()).slice(2);async function go(deep=false){const a=n.value.trim(),b=s.value.trim(),my=++seq;if(controller)controller.abort();if(!a||!b){status.textContent=entryHint();out.innerHTML='';return}controller=new AbortController();status.textContent='Calcul exact…';out.innerHTML='';let progressBusy=false,complete=false;const tick=setInterval(async()=>{if(my!==seq||progressBusy)return;progressBusy=true;try{const r=await apiFetch('/api/progress?client='+client+'&generation='+my),j=await r.json();if(my===seq&&!complete&&j.curve){out.innerHTML='<section class="box stats"><b>Calcul exact en cours…</b><p class="muted">'+esc(j.north)+' / '+esc(j.south)+'</p>'+objectiveHTML(j,true)+'</section>';}}catch(e){}finally{progressBusy=false}},350);try{const r=await apiFetch('/api/combination?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(deep?'&deep=1':''),{signal:controller.signal}),j=await r.json();complete=true;clearInterval(tick);if(my!==seq)return;if(!r.ok){status.innerHTML='<span class="error">'+esc(j.error)+'</span>';if(j.complexity&&!deep){status.innerHTML+=' <button id="deep">Poursuivre le calcul</button>';document.getElementById('deep').onclick=()=>go(true)}return;}status.textContent='';render(j)}catch(e){if(my===seq&&e.name!=='AbortError')status.textContent=e.message||'Calcul interrompu.'}finally{complete=true;clearInterval(tick)}}
 const compass=['Main haute','Est','Main basse','Ouest'];let guideState=null;
 async function beginGuide(j,target){guideState={n:j.north,s:j.south,target,observed:[]};await guideMove();}
 async function guideMove(){const box=out.querySelector('#guidebox'),g=guideState;if(!box||!g)return;box.hidden=false;box.innerHTML='<div class="box muted">Calcul de la suite exacte…</div>';try{const q='/api/guide?n='+encodeURIComponent(g.n)+'&s='+encodeURIComponent(g.s)+'&target='+g.target+'&observed='+encodeURIComponent(JSON.stringify(g.observed));const res=await apiFetch(q),j=await res.json();if(g!==guideState||!box.isConnected)return;if(!res.ok){box.innerHTML='<div class="box error">'+esc(j.error)+' <button id="undoGuide">Retour</button></div>';box.querySelector('#undoGuide').onclick=()=>{g.observed.pop();guideMove()};return;}let h='<div class="box"><button id="closeGuide">Fermer</button><h3>Parcours guidé</h3><p class="muted">Rentrées extérieures supposées disponibles ; le départ peut changer de main à chaque pli.</p>';for(let i=0;i<j.history.length;i+=4){h+='<p>Pli '+(1+i/4)+' : '+j.history.slice(i,i+4).map(([p,c])=>esc(compass[p]+': '+c)).join(' · ')+'</p>'}h+=j.finished?'<b>Terminé : '+j.won+' levées.</b>':'<label for="defcard">Carte fournie par '+compass[j.seat]+' (– si chicane)</label><input id="defcard" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="width:7em"><button id="submitCard">Continuer</button>';if(g.observed.length)h+='<p><button id="undoGuide">Revenir d’une carte</button></p>';box.innerHTML=h+'</div>';box.querySelector('#closeGuide').onclick=()=>{guideState=null;box.hidden=true};const back=box.querySelector('#undoGuide');if(back)back.onclick=()=>{g.observed.pop();guideMove()};const input=box.querySelector('#defcard');if(input){const next=()=>{if(input.value.trim()){g.observed.push(input.value.trim());guideMove()}};box.querySelector('#submitCard').onclick=next;bindCardInput(input);input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!composingInputs.has(input))next()};input.focus()}box.scrollIntoView({block:'nearest'});}catch(e){if(box.isConnected)box.textContent='Calcul interrompu.'}}
@@ -159,5 +191,6 @@ function bindCardInput(input,onChange=()=>{},onStart=()=>{}){
   normalizeHonors(input);onChange(event);
  });
 }
+window.matchMedia('(min-width:601px)').addEventListener('change',()=>{if(!n.value.trim()||!s.value.trim())status.textContent=entryHint();});
 for(const input of [n,s])bindCardInput(input,changed,()=>{clearTimeout(timer);invalidateInput()});
 </script></main></body></html>
