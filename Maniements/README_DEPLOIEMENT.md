@@ -65,3 +65,7 @@ Deux champs empilés sans libellé visible (les libellés accessibles sont conse
 ### Finition visuelle PC
 
 Palette bleu nuit et vert doux, saisie centrée, choix des probabilités plus lisibles, traitement graphique des conseils et des conditions certifiées. Le bandeau des petites cartes occupe moins de hauteur en affichage PC, sans changer ses actions. La présentation mobile et le moteur sont conservés.
+
+### Parcours et comparateur simplifiés
+
+Validation de saisie immédiate, erreurs localisées, cartes manquantes calculées à partir des informations publiques et incertitude des x explicitée ; la référence concrète des probabilités est immédiatement visible. Un comparateur automatique est tenté seulement pour au plus six réalisations, avec un budget local de 1,8 s ; les résultats incomplets restent observés, le bouton de poursuite conserve le budget manuel historique. Les intervalles prouvés sont affichés près des probabilités, et le retour depuis un exemple restitue la comparaison initiale. Le guide affiche les cartes adverses effectivement légales dans l'historique public, sans information sur les cartes cachées ; les mêmes décisions sont utilisées, avec un bouton direct, undo et fermeture accessibles. Le changement de version n'invalide pas les preuves numériques du cache.

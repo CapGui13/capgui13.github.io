@@ -1903,7 +1903,9 @@ def trivial_guide(n,s,target,observed):
    if j==0:r=card
    elif seat%2==0:r=min(hands[seat]) if hands[seat] else -1
    else:
-    if not pending:return {'history':[[p,frcard(r)] for p,r in hist],'seat':seat,'finished':False,'won':won}
+    if not pending:
+     legal=(sorted(missing,reverse=True) if seat not in void else [])+([-1] if (4-seat) not in void or not missing else [])
+     return {'history':[[p,frcard(r)] for p,r in hist],'seat':seat,'finished':False,'won':won,'legal':[frcard(r) for r in legal]}
     r=observed_rank(pending.pop(0))
     if r<0:
      if (4-seat) in void and missing:raise ValueError('Cette carte ne peut pas être jouée après les cartes déjà fournies.')
@@ -2006,7 +2008,9 @@ class Dictionary:
     else:seat,r=proof[hist]
    else:
     seat=(st[6]+st[7])%4
-    if not pending:return rotated({'history':[[p,frcard(r)] for p,r in hist],'seat':seat,'finished':False,'won':won},flip)
+    if not pending:
+     legal=sorted({rr for p,rr,m in e.defender_moves(st,e.belief(*st[2:6])) if m},reverse=True)
+     return rotated({'history':[[p,frcard(r)] for p,r in hist],'seat':seat,'finished':False,'won':won,'legal':[frcard(r) for r in legal]},flip)
     r=observed_rank(pending.pop(0))
     legal=next((m for p,rr,m in e.defender_moves(st,e.belief(*st[2:6])) if rr==r),0)
     if not legal:raise ValueError('Cette carte ne peut pas être jouée après les cartes déjà fournies.')
@@ -2014,8 +2018,8 @@ class Dictionary:
    st,gain=e.advance(st,seat,r);won+=gain;hist+=((seat,r),)
    if mode=='joint' and gain:need>>=e.N
 
- def scan(self,n,s,stale=lambda:False):
-  ex,generic=materialize(n,s);start=time.perf_counter();total=len(ex);M=max(len(ex[0][0]),len(ex[0][1]))
+ def scan(self,n,s,stale=lambda:False,quick=False):
+  budget=1.8 if quick else 75;ex,generic=materialize(n,s);start=time.perf_counter();total=len(ex);M=max(len(ex[0][0]),len(ex[0][1]))
   # Gather EVERY cached realization before spending any calculation time.
   # A retry reaches untouched holdings first, then incomplete ones. Rotation
   # equivalents share a calculation without changing the displayed counts.
@@ -2050,17 +2054,17 @@ class Dictionary:
   pending.sort(key=lambda pair:pair in seen)
   for a,b in pending:
    if stale():raise Cancelled()
-   if time.perf_counter()-start>75:break
+   if time.perf_counter()-start>budget:break
    pair=(a,b);r=entries[pair];key=VERSION+'|scan|'+a+'|'+b
    try:
-    e=EarlyFrontierSolver(a,b,max_seconds=min(2,max(.05,75-(time.perf_counter()-start))),max_frontier=2500,max_states=350000,cancelled=stale);q=e.solve();r={'mean':float(q['mean']),'curve':[float(v)*100 for v in q['curve']],'dist':[{'tricks':k,'percent':float(v)*100} for k,v in sorted(q['dist'].items(),reverse=True) if v]}
+    e=EarlyFrontierSolver(a,b,max_seconds=min(2,max(.05,budget-(time.perf_counter()-start))),max_frontier=2500,max_states=350000,cancelled=stale);q=e.solve();r={'mean':float(q['mean']),'curve':[float(v)*100 for v in q['curve']],'dist':[{'tricks':k,'percent':float(v)*100} for k,v in sorted(q['dist'].items(),reverse=True) if v]}
    except ComplexityLimit:
     for t in range(M,0,-1):
-     if r['curve'][t-1] is not None or time.perf_counter()-start>75:continue
+     if r['curve'][t-1] is not None or time.perf_counter()-start>budget:continue
      try:
-      e=JointSolver(a,b,max_seconds=min(2,max(.05,75-(time.perf_counter()-start))),max_states=350000,cancelled=stale);m=e.optimize(t);r['curve'][t-1]=100*e.weight(m)/e.denom
+      e=JointSolver(a,b,max_seconds=min(2,max(.05,budget-(time.perf_counter()-start))),max_states=350000,cancelled=stale);m=e.optimize(t);r['curve'][t-1]=100*e.weight(m)/e.denom
      except ComplexityLimit:pass
-    if r['mean'] is None and time.perf_counter()-start<70:
+    if r['mean'] is None and time.perf_counter()-start<budget-5:
      try:
       e=JointSolver(a,b,max_seconds=4,max_states=350000,cancelled=stale);v=e.max_joint();tails=e.fractions(v);r['mean']=e.score(v)/e.denom;r['dist']=[{'tricks':i,'percent':float((tails[i-1] if i else 1)-(tails[i] if i<len(tails) else 0))*100} for i in range(len(tails),-1,-1) if (tails[i-1] if i else 1)!=(tails[i] if i<len(tails) else 0)]
      except ComplexityLimit:pass
@@ -2305,7 +2309,7 @@ def web_call(raw,emit=None):
    observed=q.get('observed',[]);target=q.get('target',0)
    if not isinstance(target,int) or not 0<=target<=13 or not isinstance(observed,list) or len(observed)>26 or not all(isinstance(x,str) and len(x)<=10 for x in observed):raise ValueError('Observation invalide.')
    out=_dict.guide(n,s,target,observed)
-  elif action=='scan':out=_dict.scan(n,s,stale)
+  elif action=='scan':out=_dict.scan(n,s,stale,quick=q.get('quick') is True)
   else:return json.dumps({'status':404,'body':{'error':'Opération inconnue.'}},ensure_ascii=False)
   return json.dumps({'status':200,'body':out},ensure_ascii=False,separators=(',',':'))
  except ValueError as ex:return json.dumps({'status':400,'body':{'error':str(ex)}},ensure_ascii=False)
