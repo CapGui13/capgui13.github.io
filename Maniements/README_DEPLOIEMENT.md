@@ -39,3 +39,7 @@ Le cache de service worker change de version afin de servir les nouveaux fichier
 ## Expérience distincte : accélération des couvertures complexes de sept cartes
 
 Les deux ordres de parcours et la borne disjointe exacte du repli par départ sont conservés. Les ensembles de contraintes actives sont représentés par deux masques compacts ; l'élimination des contraintes partageant un sommet évite de rescanner toute la liste à chaque noeud. La couverture historique conserve son ordre et précalcule les sommets autorisés et leur poids minimum. Les valeurs mathématiques, le schéma et les preuves restent compatibles avec le cache numérique existant. Candidat distinct, à vérifier dans le navigateur avant publication.
+
+## Révision : conseils pédagogiques par objectif
+
+La lecture des témoins vérifiés ajoute des formulations courtes (coup de sonde, fourchette, prise à l'économie) et des conditions observables, regroupées seulement lorsque tous les historiques concernés donnent la même décision. Les règles suivent l'ordre affiché ; la suite exacte reste accessible. Les scores, preuves, départs et décisions du moteur sont inchangés. Les anciens résultats exacts sont conservés ; les objectifs précédemment calculés en mode partiel peuvent enrichir leur texte à partir du masque de preuve enregistré, sans réoptimiser les probabilités. Si la projection n'est pas courte ou ne peut pas être vérifiée, le texte antérieur est conservé.

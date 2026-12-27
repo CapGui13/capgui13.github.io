@@ -1481,6 +1481,188 @@ def describe(W,eng,target=None):
 def describe_joint(W,eng,target=None):
  ans=_describe_readable_joint(W,eng,target);ans['suites']=readable_details(W,eng);return ans
 
+# Pedagogic policy projection. Read only the certified public witness; this
+# layer does not alter a score, proof mask, search or tie-break. Conditions
+# partition the observed histories, not hypothetical hidden distributions.
+def teaching_turn(P,h,ns,missing):
+ q=one_turn(P,h,ns,missing)
+ if not q:return None
+ seat,rank=q['lead'];played={r for _,r in h if r>=0};other=sorted(set(ns[2-seat])-played)
+ active=missing-played;replies=q['replies'];holding0=holding(ns[seat])
+ # A master card is a cash regardless of which small card follows. Explicit
+ # unblocking is retained in the original detailed view.
+ if rank>=8 and not any(r>rank for r in active):
+  if all(r<6 for _,r in replies):return (q['lead'],f'tirer {NAMES[rank]}',False)
+  partners={r for _,r in replies}
+  if len(partners)==1 and next(iter(partners))>=6:return (q['lead'],f'tirer {NAMES[rank]} en fournissant {NAMES[next(iter(partners))]} de l’autre main',False)
+  return (q['lead'],q['literal_title'],bool(q['exceptions']))
+ if rank<=5 and other and replies:
+  # The most economical winning card, or the smallest when unable to win.
+  def economic(d):return next((r for r in other if r>max(rank,d)),other[0])
+  # Finesse: a single intermediate against small cards, with exact covering
+  # rule above it. A void may legitimately call for a smaller card.
+  for v in reversed(other):
+   if v<6:continue
+   low=[(d,r) for d,r in replies if 0<=d<v]
+   if not low or any(r!=v for _,r in low):continue
+   high=[(d,r) for d,r in replies if d>=v]
+   if not all(r>d or r==economic(d) for d,r in high):continue
+   if any(d<0 and r not in (v,other[0]) for d,r in replies):continue
+   higher=sorted({r for d,r in high if r>d and r>v},reverse=True)
+   phrase=f'jouer petit vers {NAMES[v]}'
+   if higher:
+    interposed='un honneur' if all(d>=9 for d,r in high if r>d) else 'une carte supérieure'
+    # The named fork consists solely of cards actually selected by the policy.
+    fork=''.join(frcard(r) for r in reversed(other) if r>v)+'-'+frcard(v)
+    phrase=f'jouer petit vers la fourchette {fork}'
+    if any(d>=v and r<=d for d,r in high):phrase+=' ; couvrir au plus juste si possible' if all(r==economic(d) for d,r in high) else ' ; prendre si possible selon le parcours guidé'
+    elif all(r==economic(d) for d,r in high):phrase+=' ; couvrir '+interposed+' au plus juste'
+    elif len(higher)==1:phrase+=' ; prendre avec '+NAMES[higher[0]]+' si '+interposed+' s’intercale'
+    else:continue
+   if any(d==-1 and r!=v for d,r in replies):phrase+=' ; fournir petit si le premier adversaire défausse'
+   return (q['lead'],phrase,False)
+  if all(r==economic(d) for d,r in replies) and any(r>=6 for _,r in replies):
+   return (q['lead'],f'jouer petit de {holding0} et prendre à l’économie si possible',False)
+ # Keep the exact existing literal description where the strategy is less
+ # idiomatic. Never pretend a summary including omitted exceptions is complete.
+ if not q['exceptions']:return (q['lead'],q['literal_title'],False)
+ if len(q['exceptions'])<=2 and len(q['literal_title'])+sum(map(len,q['exceptions']))<165:
+  return (q['lead'],q['literal_title']+' ; '+', '.join(q['exceptions']),False)
+ return (q['lead'],q['title'],True)
+
+def teaching_conditions(records,missing):
+ # records: (won, two chronological defensive observations, actual profile, winning rank).
+ # Exhaustive decision-list cover over observed public histories. An output
+ # rule is emitted only if every matching observation has precisely that action.
+ from functools import lru_cache
+ if not records:return []
+ profiles={r[2] for r in records}
+ if len(profiles)>4:return []
+ if len(profiles)==1:return [('Puis',next(iter(profiles)))]
+ honors=tuple(r for r in sorted(missing,reverse=True) if r>=9)
+ intermediates=tuple(r for r in sorted(missing,reverse=True) if 6<=r<9)
+ preds=[('le premier pli est gagné',lambda w,d:w),('le premier pli est perdu',lambda w,d:not w),('le premier adversaire défausse',lambda w,d:d[0]<0),('le dernier adversaire défausse',lambda w,d:d[1]<0),('les deux adversaires fournissent',lambda w,d:min(d)>=0)]
+ groups=[(tuple([r]),frcard(r)) for r in sorted(missing,reverse=True)]
+ if len(honors)>1:
+  groups.append((honors,'un honneur parmi '+cardlist(honors)))
+  preds.append(('deux honneurs parmi '+cardlist(honors)+' tombent au premier tour',lambda w,d,honors=honors:all(x in honors for x in d)))
+ if len(intermediates)>1:groups.append((intermediates,'une carte parmi '+cardlist(intermediates)))
+ small=tuple(r for r in sorted(missing) if r<=5)
+ if len(small)>1:groups.append((small,'petit'))
+ for cards,label in groups:
+  if label!='petit':preds.append((label+' tombe'+('' if len(cards)==1 else ' au premier tour'),lambda w,d,cards=cards:any(x in cards for x in d)))
+  for side,who in [(0,'le premier adversaire'),(1,'le dernier adversaire')]:
+   preds.append((who+' fournit '+label,lambda w,d,cards=cards,side=side:d[side] in cards))
+ n=len(records);allbits=(1<<n)-1;act_masks={};base={}
+ for i,rec in enumerate(records):act_masks[rec[2]]=act_masks.get(rec[2],0)|(1<<i)
+ for label,pred in preds:
+  mask=sum(1<<i for i,rec in enumerate(records) if pred(*rec[:2]))
+  if mask and mask!=allbits and (mask not in base or len(label)<len(base[mask])):base[mask]=label
+ for r in sorted({rec[3] for rec in records if rec[0]},reverse=True):
+  mask=sum(1<<i for i,rec in enumerate(records) if rec[0] and rec[3]==r)
+  label=NAMES[r]+' gagne le premier pli'
+  if mask and mask!=allbits and (mask not in base or len(label)<len(base[mask])):base[mask]=label
+ masks=dict(base)
+ for i,(ma,a) in enumerate(base.items()):
+  for mb,b in list(base.items())[i+1:]:
+   for m,label in [(ma|mb,a+' ou '+b),(ma&mb,('('+a+')' if ' ou ' in a else a)+' et '+('('+b+')' if ' ou ' in b else b))]:
+    if m and m!=allbits and (m not in masks or len(label)<len(masks[m])):masks[m]=label
+ # Prefer a complete action class expressed by a short union of pure conditions.
+ for am in act_masks.values():
+  rest=am;labels=[]
+  while rest and len(labels)<3:
+   options=[(m&rest,label) for m,label in base.items() if m&rest and m&am==m]
+   if not options:break
+   hit,label=max(options,key=lambda item:(item[0].bit_count(),-len(item[1])))
+   rest^=hit;labels.append(label)
+  if not rest:
+   label=' ou '.join(labels)
+   if am not in masks or len(label)<len(masks[am]):masks[am]=label
+ @lru_cache(maxsize=2500)
+ def search(left,depth):
+  for a,m in act_masks.items():
+   if left&m==left:return (('Sinon',a),)
+  if depth<=1:return None
+  opts={}
+  for m,label in masks.items():
+   hit=left&m
+   if not hit or hit==left:continue
+   for a,am in act_masks.items():
+    if hit&am==hit:
+     if hit not in opts or len(label)<len(opts[hit][0]):opts[hit]=(label,a)
+     break
+  best=None
+  for hit,(label,a) in sorted(opts.items(),key=lambda z:(-z[0].bit_count(),len(z[1][0])))[:24]:
+   rest=search(left^hit,depth-1)
+   if rest:
+    cand=(('Si '+label,a),)+rest
+    if best is None or (len(cand),sum(len(c)+len(a[1]) for c,a in cand))<(len(best),sum(len(c)+len(a[1]) for c,a in best)):best=cand
+  return best
+ rules=search(allbits,4)
+ # Re-run the exact coverage invariant before returning human-readable text.
+ if not rules:return []
+ left=allbits
+ for label,profile in rules:
+  hit=left if label=='Sinon' else left&next(mask for mask,text in masks.items() if text==label[3:])
+  assert hit and hit&act_masks[profile]==hit
+  left^=hit
+ assert not left
+ return list(rules)
+
+def teaching_projection(W,eng,ans,target=None):
+ P=W['policy']; ns={0:tuple(rankbits(eng.n)),2:tuple(rankbits(eng.s))};missing=set(eng.mr)
+ first=teaching_turn(P,(),ns,missing)
+ if not first or first[2] or W.get('mean')==0:return ans
+ records=[];thirds=defaultdict(set)
+ for h in P:
+  if len(h)==8:
+   q=teaching_turn(P,h,ns,missing)
+   if q:thirds[h[:4]].add(q)
+ for h in P:
+  if len(h)!=4:continue
+  q=teaching_turn(P,h,ns,missing)
+  if q is None:continue
+  if q[2]:return ans
+  if q[1].startswith('tirer ') and len(thirds.get(h,()))==1:
+   follow=next(iter(thirds[h]))
+   if follow[1].startswith('tirer ') and not follow[2]:q=(q[0],q[1]+' puis '+follow[1][len('tirer '):],q[2])
+  win=max(h,key=lambda a:a[1]);won=win[0]%2==0
+  # The target no longer needs a decision if already met, or arithmetically
+  # unreachable even if every remaining card wins. No hidden hand assumption.
+  remaining=max(len(set(ns[0])-{r for p,r in h if p==0}),len(set(ns[2])-{r for p,r in h if p==2}))
+  if target and (int(won)>=target or int(won)+remaining<target):continue
+  records.append((won,tuple(r for p,r in h if p%2),q,win[1]))
+ if not records:return ans
+ rules=teaching_conditions(records,missing)
+ if not rules:
+  # Retain the already verified first-step explanation and existing summary.
+  if not first[2] and len(first[1])<160:ans['teaching']={'title':cap(first[1])+'.','lines':[ans['continuation']] if ans['continuation'] else [],'detail_needed':True}
+  return ans
+ # The root cash is a coup de sonde only when an actual later low-card line
+ # toward an intermediate exists. Other cash sequences are simply tirages.
+ title=cap(first[1])+'.'
+ if first[1].startswith('tirer ') and any(a[1].startswith('jouer petit') for _,a in rules):title='Faire un coup de sonde en '+first[1].replace('tirer ','tirant ',1)+'.'
+ lines=[(cond+(', ' if cond!='Puis' else ' ')+a[1]+'.') for cond,a in rules]
+ # A short main text, not an exhaustive card-by-card guide. Longer and more
+ # delicate rules stay in the existing exact detail; no conditions elided.
+ if len(title)+sum(map(len,lines))>550:
+  # Preserve the detailed table for complicated histories, and never list only
+  # some decision rules as though they cover all cases.
+  if not first[2]:ans['teaching']={'title':title,'lines':[ans['continuation']] if ans['continuation'] else [],'detail_needed':True}
+  return ans
+ ans['teaching']={'title':title,'lines':lines,'detail_needed':True}
+ return ans
+
+_teaching_prev_describe=describe
+_teaching_prev_joint=describe_joint
+def safe_teaching_projection(W,eng,ans,target):
+ try:return teaching_projection(W,eng,ans,target)
+ except (AssertionError,ValueError,KeyError,StopIteration,ComplexityLimit):
+  # The numerical result and verified original guide take precedence over prose.
+  return ans
+def describe(W,eng,target=None):return safe_teaching_projection(W,eng,_teaching_prev_describe(W,eng,target),target)
+def describe_joint(W,eng,target=None):return safe_teaching_projection(W,eng,_teaching_prev_joint(W,eng,target),target)
+
 # Standalone HTTP dictionary application. Concatenated after the exact engine and reader.
 import itertools, json, re, threading, time
 from pathlib import Path
@@ -1785,7 +1967,7 @@ class Dictionary:
     masks[str(t)]=str(m);row={'target':t,'percent':100*e.weight(m)/e.denom,'fraction':str(Fraction(e.weight(m),e.denom))};out.append(row)
     if m and row['percent']<100:
      try:
-      w=e.witness_joint(m<<((t-1)*e.N),max_depth=12);d=describe_joint(w,e,t);row['advice']=d['title'];row['continuation']=d['continuation'];row['detail_title']=d['detail_title'];row['detail_continuation']=d['detail_continuation'];row['first_replies']=d['first_replies'];row['suites']=d['suites']
+      w=e.witness_joint(m<<((t-1)*e.N),max_depth=12);d=describe_joint(w,e,t);row['advice']=d['title'];row['continuation']=d['continuation'];row['detail_title']=d['detail_title'];row['detail_continuation']=d['detail_continuation'];row['first_replies']=d['first_replies'];row['suites']=d['suites'];row['teaching']=d.get('teaching')
      except ComplexityLimit:pass
    except ComplexityLimit:out.append({'target':t,'percent':None})
    with self.connect() as c:c.execute('insert or replace into results values (?,?)',(key+'|cores',json.dumps({str(k):[str(m) for m in cs[-2000:]] for k,cs in e.target_cores.items()})))
@@ -1856,19 +2038,41 @@ class Dictionary:
     c.execute('insert or replace into results values (?,?)',(key+'|proof',str(v)))
   try:
    e.deadline=time.perf_counter()+12;w=e.witness_joint(v,max_depth=12);d=describe_joint(w,e,None)
-   ans.update(advice=d['title'],continuation=d['continuation'],detail_title=d['detail_title'],detail_continuation=d['detail_continuation'],first_replies=d['first_replies'],suites=d['suites'])
+   ans.update(advice=d['title'],continuation=d['continuation'],detail_title=d['detail_title'],detail_continuation=d['detail_continuation'],first_replies=d['first_replies'],suites=d['suites'],teaching=d.get('teaching'))
   except ComplexityLimit:pass
   with self.connect() as c:
     c.execute('insert or replace into results values (?,?)',(key,json.dumps(ans)))
     c.execute('delete from results where rowid in (select rowid from results order by rowid desc limit -1 offset 500)')
 
   return ans
+ def enrich_cached_teaching(self,a,b,r,stale):
+  if not r.get('partial'):return r
+  key=VERSION+'|targets|'+a+'|'+b
+  pending=[row for row in r.get('curve',[]) if row.get('percent') is not None and 0<row['percent']<100 and 'teaching' not in row]
+  if not pending:return r
+  with self.connect() as c:item=c.execute('select payload from results where key=?',(key+'|proofs',)).fetchone()
+  if not item:return r
+  try:masks=json.loads(item[0]);e=JointSolver(a,b,max_seconds=2,max_states=350000,cancelled=stale)
+  except (ValueError,ComplexityLimit):return r
+  changed=False
+  for row in pending:
+   t=row['target'];m=masks.get(str(t))
+   if m is None or perf_counter()>e.deadline:continue
+   try:
+    m=int(m)
+    if m<0 or m&e.all!=m or str(Fraction(e.weight(m),e.denom))!=row.get('fraction'):continue
+    w=e.witness_joint(m<<((t-1)*e.N),max_depth=12)
+    d=describe_joint(w,e,t);row['teaching']=d.get('teaching');changed=True
+   except (ValueError,AssertionError,ComplexityLimit):continue
+  if changed:
+   with self.connect() as c:c.execute('insert or replace into results values (?,?)',(key,json.dumps(r)))
+  return r
  def query(self,n,s,deep=False,stale=lambda:False,progress=lambda x:None):
   examples,generic=materialize(n,s);a,b,flip=canonical(*examples[0])
   with self.connect() as c:
    cached=c.execute('select payload from results where key=?',(VERSION+'|targets|'+a+'|'+b,)).fetchone()
    prior=c.execute('select payload from results where key=?',(VERSION+'|targets|'+a+'|'+b+'|partial',)).fetchone()
-  if cached:r=json.loads(cached[0])
+  if cached:r=self.enrich_cached_teaching(a,b,json.loads(cached[0]),stale)
   elif prior:r=self.fast_targets(a,b,stale,lambda q:progress(rotated(q,flip)))
   else:
    try:r=dict(self.get(a,b,False,stale))
