@@ -335,3 +335,54 @@ td,th{padding:9px 11px;border-color:var(--line)}
 /* Plages de garantie : laisser respirer le nombre sans agrandir la grille. */
 .goal-choice .num.is-range{font-size:clamp(1.05rem,2vw,1.35rem);white-space:normal;overflow-wrap:normal;line-height:1.16}
 @media(max-width:600px){.goal-choice .num.is-range{font-size:1.04rem}}
+
+/* V66: unfolding control and invariant public-card slots. */
+.guide[aria-expanded]{background:var(--field);color:var(--text);border-color:var(--line);font-weight:650;transition:background-color .15s ease,border-color .15s ease,color .15s ease}
+.guide[aria-expanded]::before{content:"▸";display:inline-block;margin-right:6px;transition:transform .18s ease;transform-origin:center}
+.guide[aria-expanded=true]{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+.guide[aria-expanded=true]::before{transform:rotate(90deg)}
+.guide[aria-expanded=false]:hover{background:var(--raised);border-color:var(--focus)}
+#guidebox{animation:none;box-sizing:border-box;overflow-anchor:none}
+.interactive-table{
+ --guide-cell-w:26px;--guide-cell-h:34px;
+ grid-template-columns:minmax(0,1.1fr) minmax(0,1.3fr) minmax(0,1.1fr);
+ grid-template-areas:"north north north" "west trick east" ". south undo" "outside outside outside";
+ align-items:center;
+}
+.interactive-table .guide-holding-cards{display:flex;flex-wrap:wrap;justify-content:center;align-content:center;gap:3px}
+.interactive-table .guide-card-choice.observed-card,.interactive-table .guide-holding-rank,.interactive-table .guide-slot-placeholder{
+ display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:0 0 var(--guide-cell-w);
+ width:var(--guide-cell-w);min-width:var(--guide-cell-w);max-width:var(--guide-cell-w);
+ height:var(--guide-cell-h);min-height:var(--guide-cell-h);max-height:var(--guide-cell-h);
+ padding:0;margin:0;font-size:1rem;line-height:1;border:1px solid transparent;border-radius:5px;
+}
+.interactive-table .guide-card-choice.observed-card{border-color:var(--line)}
+.interactive-table .guide-card-choice.quality-optimal{border-color:#fff}
+.interactive-table .guide-card-choice.quality-worse{border-color:#f5a296}
+.interactive-table .guide-card-choice.quality-unknown{border-color:#718393}
+.interactive-table .guide-holding-rank.is-played{color:#8596a5}
+.interactive-table .guide-slot-placeholder{visibility:hidden;pointer-events:none}
+.interactive-table .guide-hand-south{grid-area:south;max-width:100%}
+.guide-undo-slot{grid-area:undo;display:flex;justify-content:center;align-items:center;min-height:44px}
+.guide-undo-slot #undoGuide{width:auto;min-width:74px;min-height:40px;padding:4px 10px;font-size:.73rem;line-height:1.15;background:var(--raised);color:var(--text);border-color:var(--line)}
+.guide-undo-slot #undoGuide.undo-unavailable{visibility:hidden}
+.interactive-table .interactive-instruction .guide-choice-label{display:block;min-height:1.3em}
+.guide-quality-legend.legend-inactive{visibility:hidden}
+.guide-live-actions:empty,.guide-controls:empty{display:none}
+@media(min-width:601px){
+ .guide-live-actions:has(.guide-keyboard){display:none}
+}
+@media(max-width:600px){
+ .interactive-table{--guide-cell-w:23px;--guide-cell-h:30px;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,1fr);grid-template-areas:"north north north" "west trick east" "south south south" ". . undo" "outside outside outside"}
+ .interactive-table .guide-holding-cards{gap:2px}
+ .interactive-table .guide-card-choice.observed-card,.interactive-table .guide-holding-rank,.interactive-table .guide-slot-placeholder{font-size:.87rem}
+ .interactive-table .guide-current .guide-rank{min-width:0}
+ .guide-undo-slot #undoGuide{min-width:62px;padding:4px 6px}
+}
+@media(max-width:360px){
+ .interactive-table{--guide-cell-w:20px;--guide-cell-h:29px;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,1fr)}
+ .interactive-table .guide-current .guide-rank{width:24px;height:28px}
+ .interactive-table .guide-card-choice.observed-card,.interactive-table .guide-holding-rank,.interactive-table .guide-slot-placeholder{font-size:.82rem}
+}
+@media(prefers-reduced-motion:reduce){.guide[aria-expanded],.guide[aria-expanded]::before{transition:none}}
+@media(min-width:601px){.interactive-table .guide-holding{padding-inline:6px}}

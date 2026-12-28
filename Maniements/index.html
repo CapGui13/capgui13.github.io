@@ -661,7 +661,7 @@ function goalDetail(t,j,guarantee={certified:t.percent===100}){
   const label=preference.strict?'Autre maniement : même probabilité, moins sûr':preference.sameStart?'Suite optimale pour cet objectif':'Autre maniement : même probabilité';
   h=safety+'<details class="conditions-details alternate-optimal"'+(preference.strict?'':' open')+'><summary>'+esc(label)+'</summary>'+reason+h+'</details>';
  }else h+=safety;
- if(r?.alternative)h+='<div class="alt">Autre départ pour '+lev(t.target)+' (suite optimale) : '+esc(simplifyAlternativeDeparture(r.alternative.title,j))+' — '+goalPct(r.alternative.percent)+(r.alternative.continuation?'<p>'+esc(clarifyFirstTrick(r.alternative.continuation))+'</p>':'')+'</div>';
+ if(r?.alternative)h+='<div class="alt">Autre départ pour '+lev(t.target)+' : '+esc(simplifyAlternativeDeparture(r.alternative.title,j))+' — '+goalPct(r.alternative.percent)+(r.alternative.continuation?'<p>'+esc(clarifyFirstTrick(r.alternative.continuation))+'</p>':'')+'</div>';
  return h;
 }
 function objectiveHTML(j,progress=false,preferred=null){
@@ -952,7 +952,7 @@ function syncGuideButtons(){
  for(const btn of out.querySelectorAll('.guide')){
   const active=guideState?.origin===btn;
   btn.setAttribute('aria-expanded',String(active));
-  btn.textContent=active?'Fermer le parcours':(btn.dataset.guideLabel||btn.textContent);
+  btn.textContent=btn.dataset.guideLabel||btn.textContent;
  }
 }
 function placeGuideBox(origin){
@@ -970,7 +970,7 @@ function reconcileGuideOrigin(){
 function closeGuide(g,restoreFocus=true){
  if(!g||g!==guideState)return;
  guideState=null;const box=out.querySelector('#guidebox');
- if(box){box.hidden=true;box.replaceChildren();}
+ if(box){if(box._unfold){box._unfold.cancel();box._unfold=null;box.style.overflow='';}box.hidden=true;box.replaceChildren();}
  syncGuideButtons();
  if(restoreFocus&&g.origin?.isConnected)g.origin.focus({preventScroll:true});
 }
@@ -998,6 +998,7 @@ function guideDiagram(cards,number,active=null,primary=false){
 function guideLiveTable(g,j,cards,number){
  const ranks=RANKS_UI,parse=x=>(String(x||'').match(/10|[ARDV2-9]/g)||[]);
  const holdings=[parse(g.n),[],parse(g.s),[]];
+ const unknown=ranks.filter(r=>!holdings[0].includes(r)&&!holdings[2].includes(r));
  const played=Array.from({length:4},()=>new Set()),voids=new Set(j.voids||[]);
  for(const [seat,rank] of j.history){if(rank==='chicane')voids.add(seat);else if(ranks.includes(rank))played[seat].add(rank);}
  const choices=new Map((j.choices||[]).map(c=>[c.seat+'|'+c.card,c]));
@@ -1008,23 +1009,33 @@ function guideLiveTable(g,j,cards,number){
   return '<button type="button" class="observed-card guide-card-choice quality-'+esc(quality)+'" data-seat="'+seat+'" data-card="'+esc(rank)+'" data-rank="'+esc(rank)+'" title="'+esc(description)+'" aria-label="'+esc(description)+'">'+esc(rank==='chicane'?'–':rank)+'</button>';
  };
  const panel=(seat,position)=>{
-  const ours=seat%2===0,possible=new Set(j.possible?.[seat]||[]),shown=ours?holdings[seat]:ranks.filter(r=>played[seat].has(r)||possible.has(r));
+  const ours=seat%2===0,possible=new Set(j.possible?.[seat]||[]),initial=ours?holdings[seat]:unknown;
   const active=!j.finished&&(j.choices||[]).some(c=>c.seat===seat);
-  const items=shown.map(rank=>{const seen=played[seat].has(rank),c=choices.get(seat+'|'+rank);return c&&!seen?cardButton(seat,rank,c):chip(rank,seen)});
-  const discard=choices.get(seat+'|chicane');if(discard)items.push(cardButton(seat,'chicane',discard));
-  else if(voids.has(seat)||!shown.length&&ours)items.push('<span class="guide-holding-note">Chicane</span>');
-  return '<section class="guide-holding guide-hand-'+position+(active?' active':'')+'" aria-label="'+esc(compass[seat])+'" data-hand="'+seat+'"><b>'+['Main haute','Est','Main basse','Ouest'][seat]+'</b><div class="guide-holding-cards">'+(items.join('')||'<span class="guide-holding-note">Aucune carte possible</span>')+'</div></section>';
+  // Slot geometry is determined by the INITIAL public holding, not the turn
+  // or the HTML element used to display a card. Invisible slots do not reveal
+  // a hidden distribution and prevent movement when a rank is ruled out.
+  const spacer='<span class="guide-slot-placeholder" aria-hidden="true"></span>';
+  const items=initial.map(rank=>{
+   const seen=played[seat].has(rank),c=choices.get(seat+'|'+rank);
+   if(!ours&&!seen&&!possible.has(rank))return spacer;
+   return c&&!seen?cardButton(seat,rank,c):chip(rank,seen);
+  });
+  const discard=choices.get(seat+'|chicane'),reserveDiscard=!ours||holdings[seat].length<Math.max(holdings[0].length,holdings[2].length);
+  if(discard)items.push(cardButton(seat,'chicane',discard));
+  else if(reserveDiscard)items.push(voids.has(seat)||!initial.length?'<span class="guide-holding-rank is-played" data-rank="chicane" title="Chicane" aria-label="Chicane">–</span>':spacer);
+  return '<section class="guide-holding guide-hand-'+position+(active?' active':'')+'" aria-label="'+esc(compass[seat])+'" data-hand="'+seat+'"><b>'+['Main haute','Est','Main basse','Ouest'][seat]+'</b><div class="guide-holding-cards">'+items.join('')+'</div></section>';
  };
  return '<div class="guide-table interactive-table">'+panel(0,'north')+panel(3,'west')+guideDiagram(cards,number,j.finished?null:j.seat,true)+panel(1,'east')+panel(2,'south')+
- '<div class="guide-outside interactive-instruction">'+(!j.finished?'<span class="guide-choice-label">'+(j.phase==='declarer'?(j.seat==null?'Choisir le départ dans l’une des deux mains.':'Choisir la carte de '+esc(compass[j.seat])+'.'):'Carte fournie par '+esc(compass[j.seat]))+'</span>':'')+(j.phase==='declarer'?'<span class="guide-quality-legend"><span>Blanc : optimal</span><span class="quality-worse-label">Rouge : moins bon</span><span class="quality-unknown-label">Gris : non déterminé</span></span>':'')+'</div></div>';
+ '<div class="guide-undo-slot"><button id="undoGuide"'+(!g.observed.length?' disabled class="undo-unavailable"':'')+' aria-label="Revenir en arrière">Revenir<br>en arrière</button></div>'+
+ '<div class="guide-outside interactive-instruction"><span class="guide-choice-label">'+(!j.finished?(j.phase==='declarer'?(j.seat==null?'Choisir le départ dans l’une des deux mains.':'Choisir la carte de '+esc(compass[j.seat])+'.'):'Carte fournie par '+esc(compass[j.seat])):'Terminé')+'</span><span class="guide-quality-legend'+(j.phase==='declarer'&&!j.finished?'':' legend-inactive')+'"'+(j.phase==='declarer'&&!j.finished?'':' aria-hidden="true"')+'><span>Blanc : optimal</span><span class="quality-worse-label">Rouge : moins bon</span><span class="quality-unknown-label">Gris : non déterminé</span></span></div></div>';
 }
 function guideHTML(g,j,message=''){
  const objective=Number(g.goalPanel)||g.target;
- let h='<div class="guide-inline"><div class="guide-heading"><h3>'+'Parcours guidé'+(objective?' · '+lev(objective):'')+'</h3><button id="closeGuide" aria-label="Fermer le parcours guidé">Fermer ×</button></div><p class="guide-assumption muted">Rentrées extérieures supposées disponibles.</p>';
- let past='';
+ let h='<div class="guide-inline"><div class="guide-heading"><h3>'+(objective?'Objectif : '+lev(objective):'Objectif : moyenne maximale')+'</h3><button id="closeGuide" aria-label="Fermer le parcours guidé">Fermer ×</button></div>';
+ let past='',outcome='';
  if(j){const tricks=[];
- if(j.objective_status==='impossible')h+='<p class="guide-objective-impossible">L’objectif est hors d’atteinte dans cette situation.</p>';
- else if(j.objective_status==='achieved')h+='<p class="guide-objective-achieved">Objectif atteint.</p>';
+ if(j.objective_status==='impossible')outcome='<p class="guide-objective-impossible">L’objectif est hors d’atteinte dans cette situation.</p>';
+ else if(j.objective_status==='achieved')outcome='<p class="guide-objective-achieved">Objectif atteint.</p>';
 for(let i=0;i<j.history.length;i+=4)tricks.push(j.history.slice(i,i+4));
  const latest=tricks.pop(),number=tricks.length+1;
  h+='<p class="guide-counter">'+lev(j.won)+' gagnée'+(j.won===1?'':'s')+'</p>';
@@ -1034,7 +1045,7 @@ for(let i=0;i<j.history.length;i+=4)tricks.push(j.history.slice(i,i+4));
  h+='</div></div>';
  if(tricks.length){past='<div class="guide-past"><h4>Plis précédents</h4><div class="guide-plays">'+tricks.map((cards,i)=>guideDiagram(cards,i+1)).join('')+'</div></div>';}
  }
- h+='<p class="guide-state '+(message?'error':'muted')+'" aria-live="polite">'+esc(message)+'</p><div class="guide-controls">'+(g.observed.length?'<button id="undoGuide">Revenir d’une carte</button>':'')+(!j&&message?'<button id="retryGuide">Réessayer</button>':j?.phase==='declarer'&&!j.complete?'<button id="retryGuide">Poursuivre l’évaluation</button>':'')+'</div>'+past+'</div>';return h
+ h+=outcome+'<p class="guide-state '+(message?'error':'muted')+'" aria-live="polite">'+esc(message)+'</p><div class="guide-controls">'+(!j&&message?'<button id="retryGuide">Réessayer</button>':j?.phase==='declarer'&&!j.complete?'<button id="retryGuide">Poursuivre l’évaluation</button>':'')+'</div>'+past+'</div>';return h
 }
 function bindGuideControls(box,g,busy=false){
  box.querySelector('#closeGuide').onclick=()=>closeGuide(g);const back=box.querySelector('#undoGuide');if(back)back.onclick=()=>{g.observed.pop();guideMove()};const retry=box.querySelector('#retryGuide');if(retry)retry.onclick=()=>guideMove();
@@ -1043,10 +1054,32 @@ function bindGuideControls(box,g,busy=false){
  for(const btn of box.querySelectorAll('.observed-card'))btn.onclick=()=>next(Number(btn.dataset.seat),btn.dataset.card);
  const input=box.querySelector('#defcard');if(input){bindCardInput(input);box.querySelector('#submitCard').onclick=()=>next(g.last?.seat,input.value.trim());input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!composingInputs.has(input))next(g.last?.seat,input.value.trim())}}
 }
+function guidePreview(g){
+ if(!g.last||JSON.stringify(g.observed)===JSON.stringify(g.confirmed))return g.last;
+ const history=g.observed.map(x=>[...x]),own=(g.n+g.s).match(/10|[ARDV2-9]/g)||[],missing=RANKS_UI.filter(r=>!own.includes(r)),played=new Set(history.filter(x=>x[1]!=='chicane').map(x=>x[1]));
+ const voids=[...new Set(history.filter(x=>x[1]==='chicane').map(x=>x[0]))],possible={};
+ for(const seat of [1,3])possible[seat]=voids.includes(seat)?[]:missing.filter(r=>!played.has(r));
+ let won=0;for(let i=0;i+3<history.length;i+=4){const w=history.slice(i,i+4).filter(x=>x[1]!=='chicane').reduce((a,b)=>!a||RANKS_UI.indexOf(b[1])<RANKS_UI.indexOf(a[1])?b:a,null);if(w&&w[0]%2===0)won++;}
+ const part=history.length%4,seat=part?(history[history.length-part][0]+part)%4:null;
+ return {history,possible,voids,won,seat,phase:seat==null||seat%2===0?'declarer':'defender',finished:false,choices:[],complete:false,objective_status:'unknown'};
+}
+function unfoldGuide(box,from,g,scroll=false){
+ const to=box.getBoundingClientRect().height,reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ if(box._unfold){box._unfold.cancel();box._unfold=null;box.style.overflow='';}
+ const reveal=()=>{if(scroll&&g===guideState&&box.isConnected)box.querySelector('.guide-table')?.scrollIntoView({block:'nearest',behavior:reduce?'auto':'smooth'});};
+ if(reduce||!box.animate||Math.abs(to-from)<1){reveal();return;}
+ box.style.overflow='hidden';const anim=box.animate([{height:from+'px'},{height:to+'px'}],{duration:280,easing:'cubic-bezier(.2,.8,.2,1)'});box._unfold=anim;
+ anim.finished.then(()=>{if(box._unfold===anim){box._unfold=null;box.style.overflow='';reveal();}}).catch(()=>{if(box._unfold===anim){box._unfold=null;box.style.overflow='';}});
+}
 async function guideMove(){
- const box=out.querySelector('#guidebox'),g=guideState;if(!box||!g)return;const request=++g.request;box.hidden=false;box.innerHTML=guideHTML(g,g.last);box.querySelector('.guide-state').textContent='Calcul de la suite exacte…';box.querySelector('.guide-state').insertAdjacentHTML('afterend',progressHTML('Calcul en cours'));bindGuideControls(box,g,true);if(!g.last)box.scrollIntoView({block:'nearest'});
- try{const {ok,j}=await getGuideResponse(g);if(g!==guideState||request!==g.request||!box.isConnected)return;if(!ok){g.observed=[...g.confirmed];box.innerHTML=guideHTML(g,g.last,j.error);bindGuideControls(box,g);return;}
- const initial=!g.last;g.last=j;g.confirmed=[...g.observed];box.innerHTML=guideHTML(g,j);bindGuideControls(box,g);if(initial)box.querySelector('.guide-table')?.scrollIntoView({block:'nearest'});(box.querySelector('.observed-card:not(:disabled)')||box.querySelector('#undoGuide')||box.querySelector('#closeGuide'))?.focus({preventScroll:true});
+ const box=out.querySelector('#guidebox'),g=guideState;if(!box||!g)return;const request=++g.request,opening=box.hidden,from=opening?0:box.getBoundingClientRect().height;
+ box.hidden=false;box.innerHTML=guideHTML(g,guidePreview(g));box.querySelector('.guide-state').textContent='Calcul de la suite exacte…';box.querySelector('.guide-state').insertAdjacentHTML('afterend',progressHTML('Calcul en cours'));bindGuideControls(box,g,true);if(opening)unfoldGuide(box,from,g);
+ try{
+  const {ok,j}=await getGuideResponse(g);if(g!==guideState||request!==g.request||!box.isConnected)return;if(!ok){g.observed=[...g.confirmed];box.innerHTML=guideHTML(g,g.last,j.error);bindGuideControls(box,g);return;}
+  const initial=!g.last,prior=box.getBoundingClientRect().height;g.last=j;g.confirmed=[...g.observed];
+  if(box._unfold){box._unfold.cancel();box._unfold=null;box.style.overflow='';}
+  box.innerHTML=guideHTML(g,j);bindGuideControls(box,g);if(initial)unfoldGuide(box,prior,g,true);
+  (box.querySelector('.observed-card:not(:disabled)')||box.querySelector('#undoGuide:not(:disabled)')||box.querySelector('#closeGuide'))?.focus({preventScroll:true});
  }catch(e){if(g===guideState&&request===g.request&&box.isConnected){g.observed=[...g.confirmed];box.innerHTML=guideHTML(g,g.last,'Calcul interrompu.');bindGuideControls(box,g)}}
 }
 function scanHTML(j){
