@@ -331,3 +331,7 @@ td,th{padding:9px 11px;border-color:var(--line)}
  .interactive-table .guide-card-choice{min-width:24px;min-height:30px;font-size:.88rem;padding:3px}
  .interactive-table .guide-holding-rank{min-width:1.2ch}
 }
+
+/* Plages de garantie : laisser respirer le nombre sans agrandir la grille. */
+.goal-choice .num.is-range{font-size:clamp(1.05rem,2vw,1.35rem);white-space:normal;overflow-wrap:normal;line-height:1.16}
+@media(max-width:600px){.goal-choice .num.is-range{font-size:1.04rem}}

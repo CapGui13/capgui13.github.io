@@ -623,13 +623,15 @@ function safetyHTML(s,t,j,preferred=false){
  return '<div class="safety-card'+(preferred?' preferred-safety':'')+'"><h4>Maniement'+(preferred?' recommandé':' complémentaire')+'</h4><p>Garantit <b>'+lev(s.guaranteed)+'</b> tout en conservant '+goalPct(t.percent)+' pour '+lev(t.target)+(j.pattern?.generic?' dans l’exemple de calcul.':'.')+'</p>'+(conditions?'<div class="safety-conditions">'+conditions+'</div>':'')+'<p>'+esc(departure)+'</p><button class="guide safety-guide" data-target="'+t.target+'" data-safety="true" data-guaranteed="'+s.guaranteed+'">Jouer le maniement recommandé</button></div>';
 }
 function simplifyAlternativeDeparture(title,j){const pair=[j.north,j.south];return pair.includes('V8')&&pair.includes('A976')&&/^Présenter le 9 et jouer le Valet de l’autre main ; fournir le 8 si le premier adversaire fournit R \/ D\.?$/.test(title)?'Jouer vers la fourchette V-8.':title;}
-function goalDetail(t,j){
+function goalDetail(t,j,guarantee={certified:t.percent===100}){
  const r=j.rows?.find(x=>x.target===t.target);
  const d=r||{...t,title:t.advice,guide_target:t.target};
  const guide=d.guide_target??t.target;
  // A proven threshold may have an exact witness even if rendering its prose timed out.
  let h=d.title?objectiveAdvice({...d,guide_target:guide},j,t.target):(t.percent===100?'':conditionHTML(d.success_conditions)||'<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>')+'<p class="muted">Premier coup non détaillé ; consulter le parcours guidé de cet objectif.</p><button class="guide" data-target="'+guide+'">Jouer pli par pli</button>';
- if(t.percent===100)h='<div class="safety-card"><h4>Maniement de sécurité</h4><p>Garantit '+esc(lev(t.target))+(j.pattern?.generic?' dans l’exemple de calcul.':'.')+' Le maniement est nécessaire pour dépasser les levées garanties par le jeu en tête.</p></div>'+h;
+ if(guarantee.conditional)h='<div class="safety-card"><h4>Garantie conditionnelle</h4><p>'+esc(guarantee.explanation)+'</p><p class="muted">Le maniement ci-dessous correspond à l’exemple de calcul.</p></div>'+h;
+ else if(t.percent===100&&guarantee.certified)h='<div class="safety-card"><h4>Maniement de sécurité</h4><p>Garantit '+esc(lev(t.target))+(j.pattern?.generic&&!j.pattern?.invariant?' pour chaque réalisation avec son maniement optimal. Le conseil ci-dessous correspond à l’exemple.':'.')+' Le maniement est nécessaire pour dépasser les levées garanties par le jeu en tête.</p></div>'+h;
+ else if(t.percent===100)h='<div class="safety-card"><h4>Garantie à confirmer</h4><p>100 % dans l’exemple de calcul. Précisez les petites cartes pour vérifier la garantie.</p></div>'+h;
  const preference=safetyPreference(d,t,j),safety=safetyHTML(d.safety,t,j,!!preference);
  if(preference&&safety){
   // The success conditions belong to the ORIGINAL witness. Never present
@@ -644,7 +646,23 @@ function goalDetail(t,j){
 function objectiveHTML(j,progress=false,preferred=null){
  const g=goalState(j.curve,j),a=handInfo(n.value),b=handInfo(s.value),alerts=spotAlertRows(a,b);
  const genericUnknown=!!j.pattern?.generic&&!j.pattern?.invariant;
- const boundary=!progress&&j.pattern?.generic&&typeof boundaryRows==='function'?boundaryRows(a,b,j.curve,j.pattern.total):{};
+ const analysis=!progress&&j.pattern?.generic&&typeof boundaryAnalysis==='function'?boundaryAnalysis(a,b,j.curve,j.pattern.total):{rows:{},guaranteed:0};
+ const boundary=analysis.rows;
+ const guaranteed=t=>t.percent===100&&!conditional(t)&&(!j.pattern?.generic||j.pattern?.invariant||analysis.guaranteed>=t.target||(boundary[t.target]?.complete&&boundary[t.target].min===100));
+ const conditional=t=>boundary[t.target]?.max===100&&boundary[t.target].min<100;
+ const formatRange=(lo,hi)=>goalPct(lo).replace(/ %$/,'')+' à '+goalPct(hi);
+ function guaranteeDetail(t){
+  const row=boundary[t.target];
+  if(!conditional(t))return {certified:guaranteed(t)};
+  const rule=boundaryGuaranteeCondition(row,a,b),others=row.variants.filter(v=>v.value!==BOUNDARY_DEN).map(v=>100*v.value/BOUNDARY_DEN);
+  let explanation=rule?'100 % avec '+rule:'100 % pour certaines réalisations des petites cartes';
+  if(row.complete&&others.length){
+   const lo=Math.min(...others),hi=Math.max(...others);
+   explanation+=' ; sinon '+(lo===hi?goalPct(lo):formatRange(lo,hi));
+   if(a.cards.length+a.xs+b.cards.length+b.xs===8&&others.every(v=>Math.abs(v-100*451/460)<1e-8))explanation+=' (risque sur un partage 5/0 du mauvais côté)';
+  }else explanation+=' ; précisez les petites cartes pour vérifier la garantie';
+  return {conditional:true,certified:false,explanation:explanation+'.'};
+ }
  let h='<h2 class="objectives-title">Probabilités par objectif</h2>';
  if(g.maxUnresolved||progress){h+='<p class="muted">Maximum réalisable : '+(g.possible?'au moins '+lev(g.possible.target)+' ; maximum à confirmer.':'à confirmer.')+'</p>';}
  else if(!g.possible)h+='<p>Aucune levée réalisable'+(genericUnknown?' dans l’exemple de calcul':'')+' contre une défense optimale.</p>';
@@ -653,21 +671,21 @@ function objectiveHTML(j,progress=false,preferred=null){
  const selectable=progress?[]:g.relevant.filter(t=>t.percent!==null);
  const selected=selectable.find(t=>t.target===preferred)?.target??selectable[0]?.target??null;
  const boundaryText=row=>{if(!row)return '';const pp=v=>v===0?'0 %':v===100?'100 %':goalPct(v);return (row.complete?pp(row.min).replace(/ %$/,'')+' à '+pp(row.max):pp(row.min)+' et '+pp(row.max)+' constatés')+' selon les petites cartes.';};
- const boundaryBadge=t=>boundary[t.target]?'<span class="goal-meta boundary-notice">'+esc(boundaryText(boundary[t.target]))+'</span>':'';
- const value=t=>t.percent===null?(progress?'Calcul en cours…':'Calcul à poursuivre'):goalPct(t.percent);
- if(g.relevant.length)h+='<div class="goal-picker" role="group" aria-label="Choisir le nombre de levées">'+g.relevant.map(t=>'<button type="button" class="goal-choice" data-select-goal="'+t.target+'" aria-controls="goalpanel'+t.target+'" aria-pressed="'+(t.target===selected)+'"'+(progress||t.percent===null?' disabled':'')+'><span>'+lev(t.target)+(t.percent===100?' <small class="ms-tag" title="Maniement de sécurité">MS</small>':'')+'</span><span class="num" id="pickgoal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span>'+boundaryBadge(t)+'</button>').join('')+'</div>';
+ const boundaryBadge=t=>conditional(t)?(boundary[t.target].complete?'':'<span class="goal-meta boundary-notice">Valeurs constatées selon les petites cartes</span>'):boundary[t.target]?.min<boundary[t.target]?.max?'<span class="goal-meta boundary-notice">'+esc(boundaryText(boundary[t.target]))+'</span>':t.percent===100&&!guaranteed(t)&&!progress?'<span class="goal-meta">Exemple de calcul</span>':'';
+ const value=t=>t.percent===null?(progress?'Calcul en cours…':'Calcul à poursuivre'):conditional(t)?(boundary[t.target].complete?formatRange(boundary[t.target].min,100):goalPct(boundary[t.target].min)+' et 100 %'):goalPct(t.percent);
+ if(g.relevant.length)h+='<div class="goal-picker" role="group" aria-label="Choisir le nombre de levées">'+g.relevant.map(t=>'<button type="button" class="goal-choice" data-select-goal="'+t.target+'" aria-controls="goalpanel'+t.target+'" aria-pressed="'+(t.target===selected)+'"'+(progress||t.percent===null?' disabled':'')+'><span>'+lev(t.target)+(guaranteed(t)?' <small class="ms-tag" title="Maniement de sécurité">MS</small>':'')+'</span><span class="num'+(conditional(t)?' is-range':'')+'" id="pickgoal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span>'+boundaryBadge(t)+'</button>').join('')+'</div>';
  // A non-trivial objective must not disappear silently solely because
  // the representative realization happens to be impossible/guaranteed.
  if(!progress){
   for(const [target,row] of Object.entries(boundary).sort((a,b)=>Number(b[0])-Number(a[0]))){
-   if(g.relevant.some(t=>t.target===Number(target)))continue;
+   if(g.relevant.some(t=>t.target===Number(target))||row.min===row.max)continue;
    const boundPct=v=>v===0?'0 %':v===100?'100 %':goalPct(v);
    const values=row.complete?boundPct(row.min).replace(/ %$/,'')+' à '+boundPct(row.max):boundPct(row.min)+' et '+boundPct(row.max)+' constatés';
    h+='<p class="boundary-notice"><b>Au moins '+esc(lev(Number(target)))+' :</b> '+esc(values)+' selon les petites cartes.</p>';
   }
  }
  if(!progress)for(const [target,gap] of Object.entries(alerts).sort((a,b)=>Number(b[0])-Number(a[0])))if(!g.relevant.some(t=>t.target===Number(target)))h+='<p class="spot-warning hidden-goal-warning"><b>Au moins '+lev(Number(target))+' :</b> '+esc(spotAlertText(gap))+'</p>';
- for(const t of g.relevant){h+='<div class="goal objective-goal'+(t.target===selected?' selected':'')+'" id="goalpanel'+t.target+'" data-goal="'+t.target+'"><div class="head"><b>Pour faire '+lev(t.target)+'</b><span class="num" id="goal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span>'+boundaryBadge(t)+'</div><div id="detailgoal'+t.target+'">'+(t.percent===null||progress?'':goalDetail(t,j))+'</div></div>';}
+ for(const t of g.relevant){h+='<div class="goal objective-goal'+(t.target===selected?' selected':'')+'" id="goalpanel'+t.target+'" data-goal="'+t.target+'"><div class="head"><b>Pour faire '+lev(t.target)+'</b><span class="num" id="goal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span>'+boundaryBadge(t)+'</div><div id="detailgoal'+t.target+'">'+(t.percent===null||progress?'':goalDetail(t,j,guaranteeDetail(t)))+'</div></div>';}
  return h;
 }
 function bindObjectives(container,j){
