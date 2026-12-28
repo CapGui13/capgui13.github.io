@@ -39,5 +39,5 @@
  // initialization does not unnecessarily restart it. User input cancels
  // any genuinely active old request by terminating the Worker.
  start().catch(()=>{});
- if('serviceWorker'in navigator&&location.protocol!=='file:')window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./'}).catch(()=>{}));
+ if('serviceWorker'in navigator&&location.protocol!=='file:')window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).catch(()=>{}));
 })();
