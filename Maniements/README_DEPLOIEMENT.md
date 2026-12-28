@@ -303,3 +303,11 @@ Audit PC de 30 saisies / 54 objectifs. Réutilisation de 81 130 courbes exactes 
 ## Révision V71 — 35 familles supplémentaires accélérées
 
 L'archive de preuves de comparaison contient 81 224 courbes exactes (+94) : 29 calculs directs et 65 déductions à bornes égales. 27 276/27 339 familles (99,77 %) sont maintenant résolues sans Worker ; 63 restent sur le chemin exact de repli. Aucun changement de résultat dans les 27 241 familles déjà couvertes. L'archive chargée à la demande n'augmente que de 436 octets. Rapport, méthode et preuves reproductibles : [AUDIT_V71.md](AUDIT_V71.md). Moteur, pédagogie et cache numérique inchangés.
+
+## Révision V72 — conditions utiles des objectifs masqués
+
+Lorsqu'un objectif n'a pas de fiche parce qu'il est naturellement acquis ou impossible dans l'exemple générique, sa notice compacte indique directement la condition de petites cartes si la preuve exhaustive permet de la formuler. Sinon, conserver la plage prouvée ou les valeurs constatées. Une alerte de changement de maniement associée ne répète plus l'objectif et distingue son écart entre deux réalisations du domaine complet des probabilités. Aucun calcul, cache ou badge MS modifié.
+
+Recette PC Chromium, 10 combinaisons comparées V71/V72 (dont X98xx / -, mains inversées, X987x / -, X984x / -, X9876 / -, R9 / AXxxxx et inverse) : objectifs, probabilités, mains, badges et détail de sécurité identiques. X98xx / - : 100 % avec le 6 et le 7 ; sinon 39,76 à 55,03 %. L'écart stratégique de 15,27 points correspond à deux réalisations certifiées, pas à l'étendue globale. X987x / - : 100 % avec le 6 ; sinon 41,19 à 55,03 %. Contrôle des conditions sur 448 156 cas, dont 318 168 conditions exactes, 180 couvertures partielles sans fausse garantie.
+
+Recette complémentaire : 28 656 rendus de seuils masqués simulés (15 358 conditions formulées, 52 couvertures partielles, 1 216 alertes stratégiques sans répétition). Migration Service Worker V71 → V72 en Chromium réel : ancien résultat rappelé en 0,543 s sans appel au moteur ; archive vérifiée, cache préservé.
