@@ -194,7 +194,7 @@ html{scrollbar-gutter:stable}
 #scanresult .scan-summary button{margin-left:7px;min-height:34px}
 @media(max-width:600px){#scanresult .scan-summary{font-size:.77rem}#scanresult .scan-summary button{min-height:44px}}
 .rank-effects select{border:1px solid var(--line);border-radius:5px;background:#10212a;color:var(--text);padding:6px 12px;font:inherit}.rank-effects label{display:inline-block;margin:8px 8px 8px 0}.rank-effects .dist span{white-space:normal}.rank-effects .dist{gap:4px 12px}
-</style><link rel="stylesheet" href="design.css"></head><body><main><header class="design-header"><div class="design-brand"><h1 class="wordmark"><span class="wordmark-initial">M</span>aniements</h1></div></header><aside class="design-entry"><h2 class="entry-head">Saisissez les cartes des deux mains.</h2><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend"><span>X = 10 / x = petite carte du 2 au 7</span><span>- = chicane</span></p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div><div id="recentBox" hidden><label class="sr-only" for="recentCombos">Combinaisons récentes</label><select id="recentCombos" aria-label="Combinaisons récentes"><option value="">Combinaisons récentes</option></select></div></aside><div id="results-column" class="results-column"><section id="central-work" class="box" hidden></section><section id="out"></section><section class="empty-guide"><h2>En attente de la saisie d'une combinaison</h2></section></div><script src="transport.js"></script><script src="spot-alerts.js"></script><script src="ui-work.js"></script><script>
+</style><link rel="stylesheet" href="design.css"></head><body><main><header class="design-header"><div class="design-brand"><h1 class="wordmark"><span class="wordmark-initial">M</span>aniements</h1></div></header><aside class="design-entry"><h2 class="entry-head">Saisissez les cartes des deux mains.</h2><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend"><span>X = 10 / x = petite carte du 2 au 7</span><span>- = chicane</span></p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div></aside><div id="results-column" class="results-column"><section id="central-work" class="box" hidden></section><section id="out"></section><section class="empty-guide"><h2>En attente de la saisie d'une combinaison</h2></section></div><script src="transport.js"></script><script src="spot-alerts.js"></script><script src="ui-work.js"></script><script>
 const n=document.getElementById('n'),s=document.getElementById('s'),out=document.getElementById('out'),status=document.getElementById('status'),centralWork=document.getElementById('central-work'),resultsColumn=document.getElementById('results-column');let seq=0,timer,controller,comparisonBack=null,restoreComparison=null,scanView=null;
 const entryHint=()=>'';status.textContent=entryHint();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -731,28 +731,12 @@ function updateMissing(){
 }
 // Cache the exact response for the entered pattern (not its representative
 // realization). Equivalent notation is normalized, but hand order and x/X
-// remain distinct. Only completed objective curves enter the recent list.
+// remain distinct. Only completed objective curves enter the invisible recent cache.
 function recentKey(a,b){return JSON.stringify([a,b].map(x=>{const h=handInfo(x);return [RANKS_UI.filter(r=>h.cards.includes(r)),h.xs]}));}
-const recentSelect=document.getElementById('recentCombos');
-async function refreshRecent(){
- try{
-  const entries=await recentCombinations.list();
-  recentSelect.replaceChildren(new Option('Combinaisons récentes',''));
-  for(const e of entries){if(validateHands(...e.hands).error)continue;const option=new Option(e.hands.join(' / '),e.key);option.dataset.hands=JSON.stringify(e.hands);recentSelect.add(option);}
-  document.getElementById('recentBox').hidden=recentSelect.options.length<=1;
- }catch(_){}
-}
 function rememberRecent(a,b,j){
  if(!window.recentCombinations||!j.pattern||!Array.isArray(j.curve)||goalState(j.curve).unresolved)return;
- recentCombinations.put(recentKey(a,b),[a,b],j).then(refreshRecent).catch(()=>{});
+ recentCombinations.put(recentKey(a,b),[a,b],j).catch(()=>{});
 }
-recentSelect.addEventListener('change',()=>{
- const option=recentSelect.selectedOptions[0];if(!option?.dataset.hands)return;
- const [a,b]=JSON.parse(option.dataset.hands);recentSelect.value='';
- clearTimeout(timer);timer=null;comparisonBack=null;restoreComparison=null;scanView=null;
- n.value=a;s.value=b;updateMissing();clearWork();go();
-});
-refreshRecent();
 function clearEntryError(){for(const el of [n,s]){el.removeAttribute('aria-invalid');el.removeAttribute('aria-describedby')}if(status.querySelector('.error'))status.textContent=entryHint();}
 function showEntryError(v){status.innerHTML='<span class="error">'+esc(v.error)+'</span>';for(const el of v.fields){el.setAttribute('aria-invalid','true');el.setAttribute('aria-describedby','status')}}
 const client=String(Math.random()).slice(2);
