@@ -85,38 +85,64 @@ class FrontierSolver:
   if len(uniq)<=1:return tuple(uniq)
   keep=[];ordered=sorted(uniq,key=int.bit_count,reverse=True)
   if len(uniq)<512:
+   # Distinct equal-cardinality vectors cannot include one another. Keep
+   # exactly the previous stable order, but compare only larger vectors.
+   cutoff=0;last=None
    for i,x in enumerate(ordered):
     if i&255==0:self.check_budget()
-    if not any((x|y)==y for y in keep):keep.append(x)
+    count=x.bit_count()
+    if count!=last:cutoff=len(keep);last=count
+    for j in range(cutoff):
+     y=keep[j]
+     if x|y==y:break
+    else:keep.append(x)
     if len(keep)>self.limit_front:raise ComplexityLimit('frontière trop grande')
    return tuple(keep)
   # For large antichains, use an inverted bit index over previously kept
   # vectors. Equal cardinality distinct vectors cannot strictly dominate one another.
-  index={}; start=0
+  index=[0]*max(x.bit_length() for x in ordered); start=0
   while start<len(ordered):
    count=ordered[start].bit_count();end=start+1
    while end<len(ordered) and ordered[end].bit_count()==count:end+=1
    added=[];allkept=(1<<len(keep))-1
    for i in range(start,end):
     if i&127==0:self.check_budget()
-    x=ordered[i];poss=allkept;z=x
+    x=ordered[i];poss=allkept
+    # For nested threshold masks a stronger world requirement implies all
+    # lower thresholds. Query those strongest bits first. Verify possible
+    # dominators against the original full integer, so correctness does
+    # not depend on nesting even if a future caller uses other vectors.
+    z=x&~(x>>self.N)
     while poss and z:
-     bit=z.bit_length()-1;poss&=index.get(bit,0);z^=1<<bit
+     bit=z.bit_length()-1;poss&=index[bit];z^=1<<bit
+    if poss and x>>self.N:
+     while poss:
+      low=poss&-poss;y=keep[low.bit_length()-1]
+      if x|y==y:break
+      poss^=low
     if not poss:added.append(x)
    if len(keep)+len(added)>self.limit_front:raise ComplexityLimit('frontière trop grande')
+   if end==len(ordered):
+    keep.extend(added);break
    for v in added:
     bit=1<<len(keep);keep.append(v)
-    for r in rankbits(v):index[r]=index.get(r,0)|bit
+    z=v
+    while z:
+     low=z&-z;r=low.bit_length()-1;index[r]|=bit;z^=low
    start=end
   return tuple(keep)
 
  def groups(self,hand,active):
-  # Adjacent ranks of a single known hand are exchangeable at this public state.
-  group=[]
-  for r in rankbits(active):
-   if (hand>>r)&1:group.append(r)
-   elif group:yield tuple(group);group=[]
-  if group:yield tuple(group)
+  # The same rank runs, using only actual cards in the current hand.
+  # A break occurs iff there is an active opposing rank between two cards.
+  if not hand:return
+  other=active&~hand
+  group=[];previous=-1
+  while hand:
+   low=hand&-hand;r=low.bit_length()-1;hand^=low
+   if group and other&(low-(1<<(previous+1))):yield tuple(group);group=[]
+   group.append(r);previous=r
+  yield tuple(group)
 
  def decl_moves(self,st):
   n,s,ws,es,wv,ev,leader,pos,high,win=st
@@ -199,8 +225,11 @@ class FrontierSolver:
   return {'mean':Fraction(self.score(best),self.denom),'dist':dist,'curve':[Fraction(self.metric(f,t),self.denom) for t in range(1,self.M+1)],'root_rows':root_rows,'best_vector':best,'frontier_size':len(f),'peakfront':self.peakfront,'states':len(self.cache),'pairs':self.pairs,'seconds':perf_counter()-start}
 
  def preference(self,v,target=None):
-  tails=self.fractions(v);score=sum(tails)
-  return ((tails[target-1],) if target else ())+(score,tuple(reversed(tails)),v)
+  # Every Fraction in this ordering has the same positive denominator,
+  # including the sum. Integer numerators preserve every tie-break exactly
+  # and avoid constructing/reducing Fractions at each witness node.
+  tails=tuple(self.weight((v>>(t*self.N))&self.all) for t in range(self.M));score=sum(tails)
+  return ((tails[target-1],) if target else ())+(score,tails[::-1],v)
 
  def witness(self,target=None,first_action=None,max_depth=None,observed=None):
   """Produce one public-history strategy, with proof vector maintained through every branch.
