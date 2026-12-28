@@ -4,22 +4,21 @@ function workTimeText(ms){
  return s<60?s+' s':Math.floor(s/60)+' min '+String(s%60).padStart(2,'0')+' s';
 }
 function startWorkClock(el,{budget=0,now=()=>performance.now()}={}){
- const start=now();let activeStart=null,first=null,last=null,stopped=false,interval;
+ let activeStart=null,first=null,last=null,stopped=false,interval;
  function paint(){
   if(stopped)return;if(!el?.isConnected){stop();return;}
-  const t=now();let rest='estimation en attente';
-  if(last&&last.done===last.total)rest='finalisation…';
+  const t=now();let text='Estimation du temps restant…';
+  if(last&&last.done===last.total)text='Finalisation…';
   else if(first&&last&&last.done>first.done&&last.at-first.at>=500){
    // Only completed work observed over time informs the estimate. A slow
    // objective can lengthen it; it never ticks down to zero while blocked.
    const dt=Math.max(1000,t-first.at),rate=dt/(last.done-first.done);
    const estimate=Math.max(1000,rate*(last.total-last.done));
-   rest='≈ '+workTimeText(estimate);
+   text='Temps restant estimé : '+workTimeText(estimate);
   }else if(budget&&activeStart!==null){
    const remaining=budget-(t-activeStart);
-   rest=remaining>0?'fenêtre de recherche ≈ '+workTimeText(remaining):'finalisation…';
+   text=remaining>0?'Fenêtre de recherche restante : '+workTimeText(remaining):'Finalisation…';
   }
-  const text='Temps écoulé : '+workTimeText(t-start)+' · Temps restant : '+rest;
   if(el.textContent!==text)el.textContent=text;
  }
  function observe(done,total){

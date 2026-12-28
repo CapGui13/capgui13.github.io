@@ -195,3 +195,9 @@ La projection pédagogique complète les conseils sans deuxième tour à partir 
 ### Révision V53 : parcours dépliable et interactif
 
 Le parcours se déplie à l'intérieur du résultat de l'objectif choisi (ou du maniement de sécurité/de la moyenne), sans créer de seconde section. Les cartes encore dehors servent directement de choix de réponse : seules celles autorisées par le moteur sont activées, avec la chicane proposée au même endroit. Le défenseur attendu et le nombre de cartes dehors restent visibles. Le gagnant de chaque pli terminé est mis en évidence. Les cartes jouées, le clavier et le retour arrière restent disponibles ; aucun défilement automatique entre les choix. Les calculs, le moteur et le cache numérique sont inchangés.
+
+### Révision V54 : temps restant et ouverture anticipée du guide
+
+L'horloge ne montre plus le temps écoulé ; elle affiche une estimation du temps restant dès qu'une cadence réelle peut être mesurée. La recherche par objectifs émet un échantillon initial à zéro, et le mode de comparaison distingue sa fenêtre de recherche d'une prédiction de fin. Sans cadence mesurable, aucune durée fictive n'est affichée.
+
+Lorsque l'objectif visible est calculé et le moteur libre, l'ouverture exacte du guide est préparée après 400 ms, avec un budget spéculatif de 1,5 s et sans action sur les cartes. Seul un résultat validé pour la même combinaison, le même objectif et la même génération est réutilisé. En cas d'échec, la demande explicite conserve le budget normal ; un changement de saisie invalide la préparation. Les algorithmes d'optimisation, les probabilités et le cache numérique restent inchangés.
