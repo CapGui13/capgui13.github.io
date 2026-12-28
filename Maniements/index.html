@@ -496,12 +496,12 @@ function objectiveHTML(j,progress=false,preferred=null){
  for(const t of g.relevant){h+='<div class="goal objective-goal'+(t.target===selected?' selected':'')+'" id="goalpanel'+t.target+'" data-goal="'+t.target+'"><div class="head"><b>Pour faire '+lev(t.target)+'</b><span class="num" id="goal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span></div><div id="detailgoal'+t.target+'">'+(t.percent===null||progress?'':goalDetail(t,j))+'</div></div>';}
  return h;
 }
-function bindObjectives(container){
+function bindObjectives(container,j){
  for(const btn of container.querySelectorAll('.goal-choice:not(:disabled)'))btn.onclick=()=>{
   const selected=btn.dataset.selectGoal;
   if(guideState&&guideState.origin?.closest('.objective-goal')?.dataset.goal!==selected)closeGuide(guideState,false);
   for(const b of container.querySelectorAll('.goal-choice'))b.setAttribute('aria-pressed',String(b===btn));
-  for(const panel of container.querySelectorAll('.objective-goal'))panel.classList.toggle('selected',panel.dataset.goal===selected);markAdvanced();
+  for(const panel of container.querySelectorAll('.objective-goal'))panel.classList.toggle('selected',panel.dataset.goal===selected);markAdvanced();scheduleGuideWarm(j,seq);
  };
 }
 function setGoalStatus(target,text){for(const prefix of ['goal','pickgoal']){const el=out.querySelector('#'+prefix+target);if(el)el.textContent=text;}}
@@ -558,11 +558,12 @@ function render(j){
  if(j.pattern.generic&&!j.pattern.invariant)h+='<section class="box" id="patternbox"><p><b>Petites cartes non précisées</b> : '+esc(j.pattern.total)+' réalisations possibles.</p><button id="scan">Comparer les petites cartes</button><p class="muted" id="reference-hand">Exemple de calcul : <b>'+esc(j.north)+' / '+esc(j.south)+'</b>.</p><div id="scanresult" class="muted" aria-live="polite"></div></section>';
  h+='<details><summary>Détails avancés — moyenne et départs</summary>'+(j.partial?'<div id="pendingmax"><button id="calcmax">Calculer la meilleure ligne statistique</button></div><p class="muted">Rentrées extérieures illimitées ; aucune information préalable.</p>':fullAdvanced(j))+'</details>';
 
- out.innerHTML=h;thawResults();bindObjectives(out);bindGuides(out,j);markAdvanced();const back=out.querySelector('#comparisonBack');if(back)back.onclick=()=>{const saved=comparisonBack;comparisonBack=null;restoreComparison=saved;n.value=saved.a;s.value=saved.b;updateMissing();go()};
+ out.innerHTML=h;thawResults();bindObjectives(out,j);bindGuides(out,j);markAdvanced();const back=out.querySelector('#comparisonBack');if(back)back.onclick=()=>{const saved=comparisonBack;comparisonBack=null;restoreComparison=saved;n.value=saved.a;s.value=saved.b;updateMissing();go()};
  const scan=out.querySelector('#scan');if(scan){scan.onclick=()=>scanX(n.value,s.value);if(restoreComparison){const saved=restoreComparison;restoreComparison=null;if(saved.a===n.value&&saved.b===s.value)displayScan(saved.a,saved.b,saved.result,true);}
  else if(j.pattern.total<=6&&!goalState(j.curve).unresolved){setTimeout(()=>{if(my===seq&&!guideState&&scan.isConnected&&!scan.disabled&&!scanView)scanX(n.value,s.value,true)},200);}}
 
  if(j.partial){const max=out.querySelector('#calcmax');max.onclick=()=>calculateMax(j,my);if(goalState(j.curve).unresolved)recoverTargets(j,my);}
+ scheduleGuideWarm(j,my);
 }
 function childWork(){
  const child=new AbortController(),parent=controller?.signal,relay=()=>child.abort();
@@ -603,9 +604,9 @@ async function recoverTargets(j,my){
   const r=await apiFetch('/api/recover?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();
   if(my!==seq)return;if(!r.ok||!Array.isArray(x.curve))throw Error('recovery');
   j.curve=j.curve.map(t=>t.percent===null?(x.curve.find(row=>row.target===t.target&&row.percent!==null)||t):t);
-  const box=out.querySelector('#objectives');if(!box)return;const preferred=Number(box.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal);const focused=box.contains(document.activeElement)?document.activeElement?.dataset.selectGoal:null;const guidebox=out.querySelector('#guidebox');if(guidebox&&box.contains(guidebox))out.append(guidebox);box.innerHTML=objectiveHTML(j,false,preferred);bindObjectives(box);bindGuides(box,j);reconcileGuideOrigin();markAdvanced();if(scanView)showScanRanges(scanView.result);if(focused)box.querySelector('[data-select-goal="'+focused+'"]')?.focus();
+  const box=out.querySelector('#objectives');if(!box)return;const preferred=Number(box.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal);const focused=box.contains(document.activeElement)?document.activeElement?.dataset.selectGoal:null;const guidebox=out.querySelector('#guidebox');if(guidebox&&box.contains(guidebox))out.append(guidebox);box.innerHTML=objectiveHTML(j,false,preferred);bindObjectives(box,j);bindGuides(box,j);reconcileGuideOrigin();markAdvanced();if(scanView)showScanRanges(scanView.result);if(focused)box.querySelector('[data-select-goal="'+focused+'"]')?.focus();
   for(const t of goalState(j.curve).relevant.filter(t=>t.percent===null))setGoalStatus(t.target,'Non abouti dans le délai');
-  if(goalState(j.curve).unresolved)retryStatus('Certains objectifs restent non conclus.',()=>recoverTargets(j,my));else clearWork();
+  if(goalState(j.curve).unresolved)retryStatus('Certains objectifs restent non conclus.',()=>recoverTargets(j,my));else{clearWork();scheduleGuideWarm(j,my);}
  }catch(e){if(my===seq){for(const t of pending)setGoalStatus(t.target,'Calcul interrompu');retryStatus('Recherche interrompue ; les probabilités prouvées restent disponibles.',()=>recoverTargets(j,my));}}finally{task.cleanup()}
 }
 
@@ -652,6 +653,7 @@ function clearEntryError(){for(const el of [n,s]){el.removeAttribute('aria-inval
 function showEntryError(v){status.innerHTML='<span class="error">'+esc(v.error)+'</span>';for(const el of v.fields){el.setAttribute('aria-invalid','true');el.setAttribute('aria-describedby','status')}}
 const client=String(Math.random()).slice(2);
 async function go(deep=false,fromHistory=false){
+ clearTimeout(guideWarmTimer);guideWarm=null;
  if(guideState)closeGuide(guideState,false);
  const a=n.value.trim(),b=s.value.trim(),my=++seq;if(controller)controller.abort();scanView=null;clearEntryError();updateMissing();
  if(!a||!b){status.textContent=entryHint();clearResults();return}
@@ -670,9 +672,9 @@ async function go(deep=false,fromHistory=false){
    const info=await (await apiFetch('/api/status')).json();const j=await (await apiFetch('/api/progress?client='+client+'&generation='+my)).json();
    if(my!==seq||complete)return;
    if(info.ready)centralClock?.ready();
-   if(j.curve){hasProgress=true;const proven=j.curve.filter(t=>t.percent!==null).length;
+   if(j.curve){hasProgress=hasProgress||j.curve.some(t=>t.percent!==null);const proven=j.curve.filter(t=>t.percent!==null).length;
     workLabel('Objectifs prouvés : '+proven+' / '+total,proven,total);centralClock?.observe(j.curve.length,total);
-    out.innerHTML='<section class="box stats"><b>Calcul exact en cours…</b><p class="muted">'+esc(j.north)+' / '+esc(j.south)+'</p>'+objectiveHTML(j,true)+'</section>';
+    if(j.curve.length)out.innerHTML='<section class="box stats"><b>Calcul exact en cours…</b><p class="muted">'+esc(j.north)+' / '+esc(j.south)+'</p>'+objectiveHTML(j,true)+'</section>';
    }else workLabel(info.ready?'Calcul exact en cours…':'Chargement du moteur…');
   }catch(e){}finally{progressBusy=false}
  },350);
@@ -685,6 +687,44 @@ async function go(deep=false,fromHistory=false){
  finally{complete=true;clearInterval(tick)}
 }
 const compass=['Main haute','Est','Main basse','Ouest'],compassShort=['Haut','Est','Bas','Ouest'];let guideState=null;
+let guideWarm=null,guideWarmTimer=null;
+function guideKey(g){return JSON.stringify([seq,g.n,g.s,g.target,!!g.safety]);}
+function guideURL(g,warm=false){return '/api/guide?n='+encodeURIComponent(g.n)+'&s='+encodeURIComponent(g.s)+'&target='+g.target+(g.safety?'&safety=1':'')+(warm?'&warm=1':'')+'&observed='+encodeURIComponent(JSON.stringify(g.observed));}
+async function requestGuide(g,warm=false){
+ const r=await apiFetch(guideURL(g,warm),{signal:controller?.signal});return {ok:r.ok,j:await r.json()};
+}
+function scheduleGuideWarm(j,my){
+ clearTimeout(guideWarmTimer);
+ if(!j||guideState||goalState(j.curve).unresolved)return;
+ const btn=out.querySelector('.objective-goal.selected .guide:not(.safety-guide)');
+ if(!btn)return;
+ const g={n:j.north,s:j.south,target:Number(btn.dataset.target),safety:false,observed:[]},key=guideKey(g);
+ if(guideWarm?.key===key)return;
+ guideWarmTimer=setTimeout(async()=>{
+  if(my!==seq||guideState||document.hidden||out.inert||!btn.isConnected||!btn.getClientRects().length)return;
+  // Do not queue speculative work behind a calculation or a comparison.
+  const info=await (await apiFetch('/api/status')).json();
+  if(my!==seq||guideState||!info.ready||info.busy)return;
+  const entry={key,promise:null};
+  entry.promise=requestGuide(g,true).then(r=>r.ok?r:null).catch(()=>null);
+  guideWarm=entry;
+  const result=await entry.promise;
+  if(!result&&guideWarm===entry)guideWarm=null;
+ },400);
+}
+async function getGuideResponse(g){
+ // A speculative request is used only for the identical public initial state
+ // and generation. On timeout, retry with the ordinary exact budget.
+ if(!g.observed.length&&guideWarm?.key===guideKey(g)){
+  const entry=guideWarm,r=await entry.promise;
+  if(guideState!==g)throw new DOMException('Calcul annulé','AbortError');
+  if(r)return r;
+ }
+ const r=await requestGuide(g);
+ if(r.ok&&!g.observed.length&&guideState===g)guideWarm={key:guideKey(g),promise:Promise.resolve(r)};
+ return r;
+}
+
 function syncGuideButtons(){
  for(const btn of out.querySelectorAll('.guide')){
   const active=guideState?.origin===btn;
@@ -716,7 +756,8 @@ async function beginGuide(j,target,origin){
  const safety=origin.dataset.safety==='true',guaranteed=Number(origin.dataset.guaranteed)||0;
  if(guideState&&guideState.n===j.north&&guideState.s===j.south&&guideState.target===target&&!!guideState.safety===safety&&guideState.origin===origin){closeGuide(guideState,false);return;}
  if(guideState)closeGuide(guideState,false);
- guideState={n:j.north,s:j.south,target,safety,guaranteed,observed:[],confirmed:[],origin,goalPanel:origin.closest('.objective-goal')?.dataset.goal,request:0,last:null};placeGuideBox(origin);syncGuideButtons();await guideMove();
+ clearTimeout(guideWarmTimer);
+ guideState={n:j.north,s:j.south,target,safety,guaranteed,observed:[],confirmed:[],origin,goalPanel:origin.closest('.objective-goal')?.dataset.goal,request:0,last:null};if(guideWarm?.key!==guideKey(guideState))guideWarm=null;placeGuideBox(origin);syncGuideButtons();await guideMove();
 }
 function guideDiagram(cards,number,active=null,primary=false){
  const positions=['north','east','south','west'],label=['Haut','Est','Bas','Ouest'];
@@ -772,7 +813,7 @@ function bindGuideControls(box,g,busy=false){
 }
 async function guideMove(){
  const box=out.querySelector('#guidebox'),g=guideState;if(!box||!g)return;const request=++g.request;box.hidden=false;box.innerHTML=guideHTML(g,g.last);box.querySelector('.guide-state').textContent='Calcul de la suite exacte…';box.querySelector('.guide-state').insertAdjacentHTML('afterend','<span class="work-time"></span>');const timing=startWorkClock(box.querySelector('.work-time'));bindGuideControls(box,g,true);if(!g.last)box.scrollIntoView({block:'nearest'});
- try{const q='/api/guide?n='+encodeURIComponent(g.n)+'&s='+encodeURIComponent(g.s)+'&target='+g.target+(g.safety?'&safety=1':'')+'&observed='+encodeURIComponent(JSON.stringify(g.observed));const res=await apiFetch(q,{signal:controller?.signal}),j=await res.json();if(g!==guideState||request!==g.request||!box.isConnected)return;if(!res.ok){g.observed=[...g.confirmed];box.innerHTML=guideHTML(g,g.last,j.error);bindGuideControls(box,g);return;}
+ try{const {ok,j}=await getGuideResponse(g);if(g!==guideState||request!==g.request||!box.isConnected)return;if(!ok){g.observed=[...g.confirmed];box.innerHTML=guideHTML(g,g.last,j.error);bindGuideControls(box,g);return;}
  const initial=!g.last;g.last=j;g.confirmed=[...g.observed];box.innerHTML=guideHTML(g,j);bindGuideControls(box,g);if(initial)box.querySelector('.guide-table')?.scrollIntoView({block:'nearest'});(box.querySelector('.observed-card:not(:disabled)')||box.querySelector('#undoGuide')||box.querySelector('#closeGuide'))?.focus({preventScroll:true});
  }catch(e){if(g===guideState&&request===g.request&&box.isConnected){g.observed=[...g.confirmed];box.innerHTML=guideHTML(g,g.last,'Calcul interrompu.');bindGuideControls(box,g)}}finally{timing.stop()}
 }
@@ -846,7 +887,7 @@ async function scanX(a,b,quick=false,withMean=false){
  }displayScan(a,b,j,!quick)}catch(e){if(my===seq&&el.isConnected){if(scanView){const saved=scanView;displayScan(saved.a,saved.b,saved.result,saved.expanded);el.insertAdjacentHTML('afterbegin','<p>Comparaison interrompue ; résultats précédents conservés.</p>')}else el.textContent='Comparaison interrompue.'}}finally{clearInterval(tick);timing.stop();task.cleanup();if(my===seq&&btn.isConnected){btn.disabled=false;el.removeAttribute('aria-busy')}}
 }
 
-function invalidateInput(){if(guideState)closeGuide(guideState,false);++seq;if(controller)controller.abort();apiFetch('/api/cancel?client='+client+'&generation='+seq).catch(()=>{});freezeResults();}
+function invalidateInput(){clearTimeout(guideWarmTimer);guideWarm=null;if(guideState)closeGuide(guideState,false);++seq;if(controller)controller.abort();apiFetch('/api/cancel?client='+client+'&generation='+seq).catch(()=>{});freezeResults();}
 function changed(event){comparisonBack=null;restoreComparison=null;scanView=null;clearEntryError();status.textContent='';clearWork();invalidateInput();if(event.target.value.includes('/')){let a=event.target.value.split('/',2);n.value=a[0].trim();s.value=a[1].trim()}updateMissing();clearTimeout(timer);timer=setTimeout(()=>{timer=null;go()},450)}// The French honor letters are uppercase; x (small card) and X (ten) differ.
 const composingInputs=new WeakSet();
 function orderHandText(value){

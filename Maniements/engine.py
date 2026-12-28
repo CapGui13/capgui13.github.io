@@ -2395,7 +2395,10 @@ class Dictionary:
     c.execute('insert or replace into results values (?,?)',(key,json.dumps(out,ensure_ascii=False)))
     c.execute('delete from results where rowid in (select rowid from results order by rowid desc limit -1 offset 500)')
    return out
- def guide(self,n,s,target,observed,safety=False):
+ def guide(self,n,s,target,observed,safety=False,warm=False):
+  seconds=1.5 if warm else 60
+  warm_deadline=time.perf_counter()+seconds
+  def deadline():return warm_deadline if warm else time.perf_counter()+seconds
   ex,_=materialize(n,s);a,b,flip=canonical(*ex[0]);key=(a,b,target,True) if safety else (a,b,target)
   if not 0<=target<=max(len(a),len(b)):raise ValueError('Objectif inconnu.')
   if trivial_value(a,b) is not None:
@@ -2419,21 +2422,21 @@ class Dictionary:
         candidate=next((x.get('safety') for x in rr if x.get('target')==target and x.get('safety')),None)
         if candidate:security=candidate;break
       if not security or security.get('version')!=SAFETY_VERSION:raise ValueError('Recalculer la combinaison pour ouvrir le maniement de sécurité.')
-      e=JointSolver(a,b,max_seconds=60,max_states=1000000)
+      e=JointSolver(a,b,max_seconds=seconds,max_states=1000000)
       need=int(security['need']);g=security['guaranteed'];seat,r=security['lead']
       if not intrinsic_master_tricks(e.n,e.s,e.m)<g<target<=e.M or security.get('target')!=target or need<=0 or need&e.width!=need or ((need>>((g-1)*e.N))&e.all)!=e.all or (seat,r) not in [(ss,rr) for ss,rr,_ in e.decl_moves(e.root)]:raise ValueError('Preuve du maniement de sécurité invalide.')
       item=('safety',e,security)
      elif maxproof or str(target) in masks:
-      e=JointSolver(a,b,max_seconds=60,max_states=1000000);need=int(maxproof[0]) if maxproof else int(masks[str(target)])<<((target-1)*e.N)
+      e=JointSolver(a,b,max_seconds=seconds,max_states=1000000);need=int(maxproof[0]) if maxproof else int(masks[str(target)])<<((target-1)*e.N)
       item=('joint',e,need)
      else:
-      e=self.last[2] if self.last and self.last[:2]==(a,b) else FrontierSolver(a,b,max_seconds=60,max_states=500000,max_frontier=40000,max_pairs=3000000)
-      e.deadline=time.perf_counter()+60;e.cancelled=None;e.solve()
+      e=self.last[2] if self.last and self.last[:2]==(a,b) else FrontierSolver(a,b,max_seconds=seconds,max_states=500000,max_frontier=40000,max_pairs=3000000)
+      e.deadline=deadline();e.cancelled=None;e.solve()
       item=('frontier',e,None)
     if len(self.guides)>=3:self.guides.pop(next(iter(self.guides)))
     self.guides[key]=item
   mode,e,proof=item;st=e.root;hist=();pending=list(observed);won=0
-  e.deadline=time.perf_counter()+60;e.cancelled=None
+  e.deadline=deadline();e.cancelled=None
   need=proof if mode=='joint' else int(proof['need']) if mode=='safety' else None
   if mode=='frontier':proof=e.witness(target or None,observed=observed)['policy']
   while True:
@@ -2669,6 +2672,7 @@ class Dictionary:
   if cores_row:e.target_cores={int(t):[int(m) for m in cs] for t,cs in json.loads(cores_row[0]).items()}
   masks=json.loads(masks_row[0]) if masks_row else {}
   proven={x['target']:x for x in json.loads(previous[0]) if x['percent'] is not None} if previous else {}
+  progress({'north':french(a),'south':french(b),'curve':[]})
   for t in range(e.M,0,-1):
    if stale():raise Cancelled()
    if t in proven:
@@ -2903,7 +2907,7 @@ def web_call(raw,emit=None):
   elif action=='guide':
    observed=q.get('observed',[]);target=q.get('target',0)
    if not isinstance(target,int) or not 0<=target<=13 or not isinstance(observed,list) or len(observed)>26 or not all(isinstance(x,str) and len(x)<=10 for x in observed):raise ValueError('Observation invalide.')
-   out=_dict.guide(n,s,target,observed,q.get('safety') is True)
+   out=_dict.guide(n,s,target,observed,q.get('safety') is True,q.get('warm') is True and not observed)
   elif action=='scan':
    if q.get('objectives_only') is True:out=_dict.scan_objectives(n,s,stale,quick=q.get('quick') is True,progress=progress)
    else:out=_dict.scan(n,s,stale,quick=q.get('quick') is True)
