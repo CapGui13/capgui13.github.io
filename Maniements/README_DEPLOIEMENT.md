@@ -215,3 +215,7 @@ Les conseils de départ vers une fourchette sont raccourcis lorsque chaque répo
 ### Révision V57 : conditions de réussite plus naturelles
 
 Les conditions exactes sont projetées sans modifier leurs masques. Deux positions symétriques prouvées deviennent « du même côté » ou « séparés » ; deux doubletons secs symétriques ne sont plus énumérés deux fois. Une longueur exacte et une carte dans cette main (ou dans la main de longueur complémentaire) se lisent par exemple « D seconde » ; les répartitions alternatives sont regroupées. Aucun autre cas n'est supprimé. La projection s'applique aussi aux réponses en cache. Moteur, probabilités, conseils de jeu, parcours et données numériques restent inchangés.
+
+### Révision V58 : cache des combinaisons invisible
+
+Le menu « Combinaisons récentes » est retiré. Le stockage des dix dernières combinaisons complètes, le plafond de taille, les clés de normalisation et la lecture instantanée à la ressaisie ou dans l'historique du navigateur sont inchangés. Les résultats conservés avant la mise à jour restent accessibles. Aucune modification du moteur ou de la logique du cache numérique.
