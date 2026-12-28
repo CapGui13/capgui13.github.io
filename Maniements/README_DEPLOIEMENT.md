@@ -113,3 +113,9 @@ Titre de saisie explicite, suppression des deux textes redondants et centrage de
 ## V39 — typographie et état vide
 
 Titre de saisie plus petit et non gras, cartes manquantes centrées et deux-points après « parmi », état vide centré en italique gris identique aux placeholders. Aucun changement de calcul ; seule retouche textuelle dans updateMissing. Tests ciblés sur le rendu logique des cartes manquantes (singulier, pluriel, exact, aucune, invalide) et les styles responsive. Navigateur de test indisponible.
+
+## V40 — actualisation fiable
+
+Les pages et ressources applicatives sont demandées au réseau sans cache HTTP, avec repli sur la dernière copie locale en cas de panne. Le runtime Pyodide reste cache-first pour préserver la rapidité. Installation avec rechargement des ressources, activation automatique et prise en charge des onglets existants ; seuls les caches Maniements de ce même périmètre sont supprimés. Pas de rechargement forcé de l'interface ni de modification du moteur ou de la sauvegarde locale.
+
+Recette : simulation des événements du service worker (installation/activation, deux versions successives et URL avec query, repli hors ligne et HTTP 503, runtime cache-first, autres applications et requêtes Range ignorées). Chrome : actualisation d'une copie V39 vers V40 puis trois F5 successifs, nouvelle interface conservée ; calcul ARXxx/xxx = 13,57 %, 81,96 %, 98,04 %. Pas de modification des fichiers de calcul.
