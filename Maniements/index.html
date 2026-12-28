@@ -449,6 +449,40 @@ function simplifyDoubleFork(first,d,j){
  if(seen.size!==expected.size)return first;
  return 'Jouer petit vers la double fourchette '+replies.slice().reverse().map(r=>educationalRanks[r]).join('-')+' et couvrir à l’économie.';
 }
+// The teaching compiler emits nested first-trick decision lists after a
+// shared lead. Split only that exact grammar; retain every action, cover,
+// condition and decision order. A round-trip check fails closed on any
+// unfamiliar wording or incomplete decision list.
+function nestedTeachingLine(line){
+ const m=line.match(/^(.*?partir d’un petit de [ARDV0-9]+) : (.+)$/i);if(!m)return null;
+ const source=m[2],starts=[...source.matchAll(/(?:^| ; )(si [^;]+? au premier tour|sinon), /gi)];
+ if(starts.length<2||starts[0].index!==0||starts.at(-1)[1].toLowerCase()!=='sinon'||starts.slice(0,-1).some(x=>!/^si /i.test(x[1])))return null;
+ const clauses=starts.map((x,i)=>({condition:x[1],action:source.slice(x.index+x[0].length,i+1<starts.length?starts[i+1].index:source.length)}));
+ if(clauses.some(x=>!x.action.trim())||clauses.map(x=>x.condition+', '+x.action).join(' ; ')!==source)return null;
+ return {lead:m[1],clauses};
+}
+function teachingCaseLabel(condition){
+ const names={A:'l’As',R:'le Roi',D:'la Dame',V:'le Valet'};
+ const m=condition.match(/^si ([ARDV]|10|[2-9]) tombe au premier tour$/i);
+ if(m){const r=m[1].toUpperCase();return 'Si '+(names[r]||'le '+r)+' est tombé'+(r==='D'?'e':'')+' au premier tour';}
+ const pair=condition.match(/^si ([ARDV]|10|[2-9])(?: tombe)? ou ([ARDV]|10|[2-9]) tombe au premier tour$/i);
+ if(pair)return 'Si au moins l’une des cartes '+pair[1]+' ou '+pair[2]+' est tombée au premier tour';
+ const winner=condition.match(/^si (l’As|le Roi|la Dame|le Valet|le 10|le [2-9]) gagne le premier pli au premier tour$/i);
+ if(winner)return 'Si '+winner[1]+' a gagné le premier pli';
+ if(/^si le premier adversaire fournit petit ou le dernier adversaire fournit petit au premier tour$/i.test(condition))return 'Si l’un des adversaires a fourni petit au premier tour';
+ const simple=condition.match(/^si (le (?:premier|dernier) adversaire) (fournit petit|défausse) au premier tour$/i);
+ if(simple)return 'Si '+simple[1]+(simple[2]==='défausse'?' a défaussé':' a fourni petit')+' au premier tour';
+ return condition.charAt(0).toUpperCase()+condition.slice(1);
+}
+function teachingLineHTML(line,certified){
+ const d=certified?nestedTeachingLine(line):null;if(!d)return esc(line);
+ const lead=d.lead.replace(/partir d’un petit de /i,m=>m[0]==='P'?'Jouer petit depuis ':'jouer petit depuis ');
+ // Only factor an identical literal covering instruction from every branch.
+ // Do not infer sameness from related words (honor vs superior card).
+ const covers=d.clauses.map(x=>x.action.match(/^(.*?) ; (couvrir (?:un honneur|une carte supérieure) au plus juste)\.?$/));
+ const shared=covers.every(x=>x&&x[2]===covers[0][2])?covers[0][2]:null;
+ return '<span>'+esc(lead)+' :</span><ul class="suites-list nested-suites">'+d.clauses.map((x,i)=>'<li>'+esc(teachingCaseLabel(x.condition)+', '+(shared?covers[i][1]+'.':x.action))+'</li>').join('')+'</ul>'+(shared?'<span>Dans tous ces cas, '+esc(shared)+'.</span>':'');
+}
 function objectiveAdvice(d,j,target){
  const t=d.teaching,hasTeaching=t&&Array.isArray(t.lines)&&t.lines.length;
  let first=hasTeaching?t.title:d.title,lines=(hasTeaching?t.lines.filter(Boolean):[d.continuation].filter(Boolean)).map(clarifyFirstTrick);
@@ -516,13 +550,13 @@ function objectiveAdvice(d,j,target){
   h+='<p class="advice-round">Au deuxième tour, '+esc(lowerFirst(common.second))+'</p>';
   if(common.third.length)h+='<details class="advice-round"><summary>Au troisième tour, selon le premier pli (premier cas applicable)</summary><ul class="suites-list">'+common.third.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul></details>';
  }else if(lines.length>1){
-  h+='<div class="advice-round"><p>Au deuxième tour, selon le premier pli'+(exactExample||lines.length===2&&/^Sinon\b/.test(lines[1])?'':' (premier cas applicable)')+' :</p><ul class="suites-list">'+lines.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul></div>';
+  h+='<div class="advice-round"><p>Au deuxième tour, selon le premier pli'+(exactExample||lines.length===2&&/^Sinon\b/.test(lines[1])?'':' (premier cas applicable)')+' :</p><ul class="suites-list">'+lines.map(line=>'<li>'+teachingLineHTML(line,t?.target_policy===true)+'</li>').join('')+'</ul></div>';
  }else if(lines.length){
   // Teaching lines can contain an explicit third-tour continuation. Do not
   // recast such text or drop any of its certified conditional instructions.
   const line=lines[0];
   const next=/^Au deuxième tour\b/i.test(line)?line:'Au deuxième tour, '+(/^Si\b/i.test(line)&&!/premier (?:tour|pli)/i.test(line)?'selon le premier pli : ':'')+lowerFirst(line.replace(/^Puis\s+/,''));
-  h+='<p class="advice-round">'+esc(next)+'</p>';
+  h+=t?.target_policy===true&&nestedTeachingLine(next)?'<div class="advice-round">'+teachingLineHTML(next,true)+'</div>':'<p class="advice-round">'+esc(next)+'</p>';
  }
  if(doubleExample)h+='<p class="advice-round">Au troisième tour, suivre le parcours guidé selon les cartes déjà tombées.</p>';
  h+='</div>';
@@ -547,13 +581,24 @@ function goalState(curve){
  return {relevant,possible,guaranteed,unresolved,maxUnresolved};
 }
 function goalPct(p){return p>0&&p<.005?'Moins de 0,01 %':p<100&&p>=99.995?'Plus de 99,99 %':pct(p);}
-function safetyHTML(s,t,j){
+// Every valid safety certificate preserves the proven optimum for this
+// objective. Prefer its guaranteed lower threshold over an uncertified
+// line. Call another departure less safe ONLY if exact root data proves it.
+function safetyPreference(d,t,j){
+ const s=d.safety;
+ if(!s||s.version!==1||s.target!==t.target||s.guaranteed<=s.intrinsic||s.guaranteed>=t.target)return null;
+ const sameStart=!!d.first_action&&s.first_action===d.first_action;
+ const v=j.root_actions?.[d.first_action]?.[s.guaranteed];
+ const strict=!sameStart&&typeof v==='string'&&/^\d+(?:\/\d+)?$/.test(v)&&Number.isFinite(frac(v))&&frac(v)>=0&&frac(v)<1;
+ return {strict,sameStart};
+}
+function safetyHTML(s,t,j,preferred=false){
  if(!s||s.version!==1||s.target!==t.target||s.guaranteed<=s.intrinsic||s.guaranteed>=t.target)return '';
  const action=s.first_action||'',holding=action.startsWith('N:')?j.north:j.south,rank=action.slice(2).replace('K','R').replace('Q','D').replace('J','V').replace('T','10');
  const special=s.forced_replies&&Object.keys(s.forced_replies).length>0;
  const card=({A:'l’As',R:'le Roi',D:'la Dame',V:'le Valet'})[rank]||'le '+rank;
- const departure=special?'Jouer petit vers le 9 (prendre avec le Roi si D ou V est intercalé ou si le premier adversaire défausse).':'Jouer '+card+' depuis '+holding+'.';
- return '<div class="safety-card"><h4>Maniement de sécurité</h4><p>Garantit <b>'+lev(s.guaranteed)+'</b> tout en conservant '+goalPct(t.percent)+' pour '+lev(t.target)+'.</p><p>'+esc(departure)+'</p><button class="guide safety-guide" data-target="'+t.target+'" data-safety="true" data-guaranteed="'+s.guaranteed+'">Jouer le maniement de sécurité</button></div>';
+ const departure=special?'Jouer petit vers la fourchette R-9 ; mettre le Roi si le premier adversaire défausse.':'Jouer '+card+' depuis '+holding+'.';
+ return '<div class="safety-card'+(preferred?' preferred-safety':'')+'"><h4>Maniement de sécurité'+(preferred?' recommandé':'')+'</h4><p>Garantit <b>'+lev(s.guaranteed)+'</b> tout en conservant '+goalPct(t.percent)+' pour '+lev(t.target)+(j.pattern?.generic?' dans l’exemple de calcul.':'.')+'</p><p>'+esc(departure)+'</p><button class="guide safety-guide" data-target="'+t.target+'" data-safety="true" data-guaranteed="'+s.guaranteed+'">Jouer le maniement de sécurité</button></div>';
 }
 function simplifyAlternativeDeparture(title,j){const pair=[j.north,j.south];return pair.includes('V8')&&pair.includes('A976')&&/^Présenter le 9 et jouer le Valet de l’autre main ; fournir le 8 si le premier adversaire fournit R \/ D\.?$/.test(title)?'Jouer vers la fourchette V-8.':title;}
 function goalDetail(t,j){
@@ -562,7 +607,14 @@ function goalDetail(t,j){
  const guide=d.guide_target??t.target;
  // A proven threshold may have an exact witness even if rendering its prose timed out.
  let h=d.title?objectiveAdvice({...d,guide_target:guide},j,t.target):(conditionHTML(d.success_conditions)||'<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>')+'<p class="muted">Premier coup non détaillé ; consulter le parcours guidé de cet objectif.</p><button class="guide" data-target="'+guide+'">Jouer pli par pli</button>';
- h+=safetyHTML(d.safety,t,j);
+ const preference=safetyPreference(d,t,j),safety=safetyHTML(d.safety,t,j,!!preference);
+ if(preference&&safety){
+  // The success conditions belong to the ORIGINAL witness. Never present
+  // its success mask as the conditions of the recommended safety policy.
+  const reason=preference.strict?'<p class="muted">Ce départ ne permet pas de garantir '+esc(lev(d.safety.guaranteed))+'.</p>':'<p class="muted">La garantie de '+esc(lev(d.safety.guaranteed))+' concerne le parcours de sécurité ci-dessus.</p>';
+  const label=preference.strict?'Autre maniement : même probabilité, moins sûr':preference.sameStart?'Suite optimale pour cet objectif':'Autre maniement : même probabilité';
+  h=safety+'<details class="conditions-details alternate-optimal"'+(preference.strict?'':' open')+'><summary>'+esc(label)+'</summary>'+reason+h+'</details>';
+ }else h+=safety;
  if(r?.alternative)h+='<div class="alt">Autre départ pour '+lev(t.target)+' (suite optimale) : '+esc(simplifyAlternativeDeparture(r.alternative.title,j))+' — '+goalPct(r.alternative.percent)+(r.alternative.continuation?'<p>'+esc(clarifyFirstTrick(r.alternative.continuation))+'</p>':'')+'</div>';
  return h;
 }

@@ -219,3 +219,9 @@ Les conditions exactes sont projetées sans modifier leurs masques. Deux positio
 ### Révision V58 : cache des combinaisons invisible
 
 Le menu « Combinaisons récentes » est retiré. Le stockage des dix dernières combinaisons complètes, le plafond de taille, les clés de normalisation et la lecture instantanée à la ressaisie ou dans l'historique du navigateur sont inchangés. Les résultats conservés avant la mise à jour restent accessibles. Aucune modification du moteur ou de la logique du cache numérique.
+
+### Révision V59 : suites pédagogiques et priorité à la sécurité
+
+Les suites imbriquées certifiées sont présentées en vrais sous-cas indentés. Le départ commun n'est écrit qu'une fois ; une instruction de couverture littéralement identique dans tous les cas est regroupée. L'ordre des cas, les couvertures différentes et les exceptions restent intacts. Toute structure inconnue conserve le texte moteur, et les résultats antérieurs en cache bénéficient de la projection.
+
+Pour chaque objectif, un maniement de sécurité certifié qui conserve la probabilité optimale est présenté en premier. La garantie se rapporte à son propre parcours exact. L'autre ligne conserve son texte et ses propres conditions de réussite ; elle n'est signalée « moins sûre » et repliée que lorsque la valeur exacte du meilleur départ correspondant montre l'impossibilité de garantir le seuil inférieur. En l'absence de cette preuve, les suites alternatives demeurent visibles, sans présumer une infériorité. La règle est générale, indépendante de la combinaison. Lorsque les petites cartes ne sont pas précisées, la garantie est explicitement rattachée à l'exemple de calcul : elle n'est pas affirmée pour toutes les réalisations. Le moteur, les données de calcul, les caches et la logique des parcours ne changent pas.
