@@ -4,7 +4,7 @@
 (()=>{
  'use strict';
  const RANKS=['A','R','D','V','10','9','8','7','6','5','4','3','2'];
- const DEN=10400600, HASH='d920cbbc7a3145a90c6cbf5b9f92c1f245ff099e88ed5da35da74a437cdf2b2e';
+ const DEN=10400600, HASH='ffaabc89f6be85a6c15d8fa1275bc0cfac528d24562b851e5f68709e63c95603';
  const digest=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(x=>x.toString(16).padStart(2,'0')).join('');
  let proofPromise;
  function proofs(){
@@ -12,10 +12,10 @@
    if(typeof DecompressionStream!=='function'||!globalThis.crypto?.subtle)return null;
    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3500);
    try{
-    const response=await fetch(new URL('rank-scan-v1.bin',document.baseURI),{signal:controller.signal});if(!response.ok)return null;
-    const data=await response.arrayBuffer();if(data.byteLength!==415288||await digest(data)!==HASH)return null;
+    const response=await fetch(new URL('rank-scan-v2.bin',document.baseURI),{signal:controller.signal});if(!response.ok)return null;
+    const data=await response.arrayBuffer();if(data.byteLength!==415724||await digest(data)!==HASH)return null;
     const decoded=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
-    if(decoded.version!=='rank-proof-scan-v1'||decoded.denominator!==DEN||!decoded.curves||typeof decoded.curves!=='object')return null;
+    if(decoded.version!=='rank-proof-scan-v2'||decoded.denominator!==DEN||!decoded.curves||typeof decoded.curves!=='object')return null;
     return decoded.curves;
    }catch(_){return null;}finally{clearTimeout(timer);}
   })().then(db=>{if(!db)proofPromise=null;return db;});
