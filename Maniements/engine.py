@@ -1956,6 +1956,146 @@ def attach_success_description(row,eng,context):
   pass
 
 
+# Safety is a separate certificate: maintain the exact optimum of the
+# selected threshold while guaranteeing strictly more tricks than the
+# immediately cashable master cards. It never changes the numerical curve.
+SAFETY_VERSION=1
+
+@lru_cache(maxsize=256)
+def intrinsic_master_tricks(n,s,m):
+ top=FULL^((1<<m.bit_length())-1)
+ from functools import lru_cache
+ @lru_cache(None)
+ def cash(a,b):
+  actions=[]
+  for r in rankbits(a&top):actions.append(1+cash(a^(1<<r),b^(b&-b)))
+  for r in rankbits(b&top):actions.append(1+cash(a^(a&-a),b^(1<<r)))
+  return max(actions,default=0)
+ return cash(n,s)
+
+def safety_action(seat,rank):return ('N' if seat==0 else 'S')+':'+RANKS[rank]
+def safety_special(eng,t,g):
+ # R9 opposite A10 and four smalls: independently verified safety example.
+ if t!=5 or g<4:return None
+ for short,long,seat in ((eng.n,eng.s,2),(eng.s,eng.n,0)):
+  if short==parse('K9') and long.bit_count()==6 and (long&parse('AT'))==parse('AT') and (long&~parse('AT'))&~63==0:return seat
+ return None
+
+def safety_order(eng,row,g):
+ preferred=row.get('first_action');special=safety_special(eng,row['target'],g)
+ def priority(move):
+  seat,r,_=move
+  if special is not None:return (0 if seat==special and r<=5 else 1,r,seat)
+  return (0 if safety_action(seat,r)==preferred else 1,seat,r)
+ return sorted(eng.decl_moves(eng.root),key=priority)
+
+def make_safety(eng,t,g,mask,seat,r,forced=None):
+ # Lower threshold and requested objective coexist in a SINGLE public
+ # policy. The proof is saved with the canonical holding for the guide.
+ need=(eng.all<<((g-1)*eng.N))|(mask<<((t-1)*eng.N))
+ return {'version':SAFETY_VERSION,'target':t,'guaranteed':g,
+         'intrinsic':intrinsic_master_tricks(eng.n,eng.s,eng.m),
+         'first_action':safety_action(seat,r),'lead':[seat,r],'need':str(need),
+         'forced_replies':forced or {}}
+
+def special_safety_replies(eng,need,seat,r):
+ # Test the exact bridge formulation of the first round: low toward 9,
+ # use R if D/V or a void appears. Each continuation must be feasible
+ # for the same joint proof, not merely a separate objective.
+ st,g=eng.advance(eng.root,seat,r)
+ assert not g
+ out={}
+ for opp,card,legal in eng.defender_moves(st,eng.all):
+  st2,g2=eng.advance(st,opp,card);assert not g2
+  response=11 if card in (-1,9,10) else 7
+  st3,g3=eng.advance(st2,2-seat,response);assert not g3
+  sub=need&(legal*eng.rep)
+  if not eng.joint(st3,sub):return None
+  out[str(card)]=response
+ return out
+
+def full_safety(eng,solved,rows):
+ # The frontier already proved each vector. Looking for a vector containing
+ # both the optimal target mask and every world at the lower threshold is
+ # exact and needs no additional optimization. Root branches are in cache.
+ intrinsic=intrinsic_master_tricks(eng.n,eng.s,eng.m)
+ guaranteed=max((i+1 for i,p in enumerate(solved['curve']) if p==1),default=0)
+ relevant=[row for row in rows if 0<row.get('percent',0)<100 and row.get('safety_checked')!=SAFETY_VERSION]
+ if not relevant:return
+ if guaranteed<=intrinsic:
+  for row in relevant:row['safety_checked']=SAFETY_VERSION
+  return
+ for row in relevant:
+  t=row['target'];row['safety_checked']=SAFETY_VERSION
+  if Fraction(row['fraction'])!=solved['curve'][t-1]:continue
+  target_num=int(Fraction(row['fraction'])*eng.denom)
+  done=False;fallback=None;special_attempts=0
+  for g in range(min(guaranteed,t-1),intrinsic,-1):
+   for seat,r,grp in safety_order(eng,row,g):
+    if solved['root_rows'][safety_action(seat,r)][t]!=solved['curve'][t-1]:continue
+    for v in eng.branch(eng.root,seat,r):
+     if ((v>>((g-1)*eng.N))&eng.all)!=eng.all:continue
+     mask=(v>>((t-1)*eng.N))&eng.all
+     if eng.weight(mask)!=target_num:continue
+     candidate=make_safety(eng,t,g,mask,seat,r)
+     if fallback is None:fallback=candidate
+     special=safety_special(eng,t,g)
+     if special==seat and r<=5 and special_attempts<4:
+      special_attempts+=1
+      try:
+       # Only test the explicit first-round refinement for this example.
+       e=JointSolver(''.join(RANKS[x] for x in rankbits(eng.n)),''.join(RANKS[x] for x in rankbits(eng.s)),max_seconds=.16,max_states=25000)
+       replies=special_safety_replies(e,int(candidate['need']),seat,r)
+       if replies is not None:candidate['forced_replies']=replies
+       else:continue
+      except ComplexityLimit:continue
+     row['safety']=candidate;done=True;break
+    if done:break
+   if done:break
+   if fallback is not None:
+    row['safety']=fallback;break
+
+def partial_safety(n,s,rows,masks,stale=lambda:False):
+ guaranteed=max((row['target'] for row in rows if row.get('percent')==100),default=0)
+ relevant=[row for row in rows if row.get('percent') is not None and 0<row['percent']<100 and (row.get('safety_checked')!=SAFETY_VERSION or row.get('safety_bound',-1)<guaranteed)]
+ if not relevant:return False
+ N=parse(n);S=parse(s);intrinsic=intrinsic_master_tricks(N,S,FULL^N^S)
+ if guaranteed<=intrinsic:
+  if any(row.get('percent') is None for row in rows):return False
+  for row in relevant:row['safety_checked']=SAFETY_VERSION;row['safety_bound']=guaranteed
+  return True
+ # Bounded optional proof pass. Keep every numeric result even on timeout;
+ # a missing label states nothing about the possible existence of another
+ # optimal security strategy. Test one already certified optimal mask.
+ e=JointSolver(n,s,max_seconds=.50,max_states=35000,cancelled=stale)
+ changed=False
+ for row in relevant:
+  t=row['target'];m=masks.get(str(t))
+  if m is None:continue
+  if stale():raise Cancelled()
+  if perf_counter()>e.deadline:break
+  row['safety_checked']=SAFETY_VERSION;row['safety_bound']=guaranteed;changed=True
+  try:
+   mask=int(m)
+   if not 0<=mask<=e.all or str(Fraction(e.weight(mask),e.denom))!=row.get('fraction'):continue
+   found=False
+   for g in range(min(guaranteed,t-1),intrinsic,-1):
+    need=(e.all<<((g-1)*e.N))|(mask<<((t-1)*e.N))
+    for seat,r,grp in safety_order(e,row,g):
+     e.check_budget()
+     st,gain=e.advance(e.root,seat,r);assert not gain
+     if not e.joint(st,need):continue
+     candidate=make_safety(e,t,g,mask,seat,r)
+     if safety_special(e,t,g)==seat and r<=5:
+      replies=special_safety_replies(e,need,seat,r)
+      if replies is not None:candidate['forced_replies']=replies
+     row['safety']=candidate;found=True;break
+    if found:break
+  except ComplexityLimit:
+   break
+ return changed
+
+
 # Standalone HTTP dictionary application. Concatenated after the exact engine and reader.
 import itertools, json, re, threading, time
 from pathlib import Path
@@ -2040,8 +2180,13 @@ def rotated(r,flip):
  if 'root_actions' in q:q['root_actions']={flip_action(a):v for a,v in q['root_actions'].items()}
  if 'max_advice' in q:q['max_advice']=dict(q['max_advice']);q['max_advice']['first_action']=flip_action(q['max_advice']['first_action'])
  def rotate_condition(row):
-  if 'success_conditions' not in row:return row
-  d=dict(row);cond=dict(d['success_conditions']);cond['front_seat']=(cond['front_seat']+2)%4;d['success_conditions']=cond;return d
+  if 'success_conditions' not in row and 'safety' not in row:return row
+  d=dict(row)
+  if 'success_conditions' in d:
+   cond=dict(d['success_conditions']);cond['front_seat']=(cond['front_seat']+2)%4;d['success_conditions']=cond
+  if 'safety' in d:
+   security=dict(d['safety']);security['first_action']=flip_action(security['first_action']);d['safety']=security
+  return d
  if 'rows' in q:q['rows']=[rotate_condition(dict(x,first_action=flip_action(x['first_action']))) for x in q['rows']]
  if 'curve' in q:q['curve']=[rotate_condition(x) for x in q['curve']]
  if 'history' in q:q['history']=[[(seat+2)%4,c] for seat,c in q['history']]
@@ -2147,16 +2292,17 @@ class Dictionary:
    with self.latest_lock:return self.latest.get(client)!=generation
   return stale
  def enrich_full_conditions(self,n,s,r,stale):
-  pending=[row for row in r.get('rows',[]) if 0<row.get('percent',0)<100 and row.get('success_conditions',{}).get('version')!=CONDITIONS_VERSION]
+  pending=[row for row in r.get('rows',[]) if 0<row.get('percent',0)<100 and (row.get('success_conditions',{}).get('version')!=CONDITIONS_VERSION or row.get('safety_checked')!=SAFETY_VERSION)]
   if not pending:return r
   try:
    e=self.last[2] if self.last and self.last[:2]==(n,s) else EarlyFrontierSolver(n,s,max_seconds=3.8,max_states=350000,max_frontier=2500,max_pairs=1500000,cancelled=stale)
    e.deadline=time.perf_counter()+3.8;e.cancelled=stale
    result=e.solve();e.deadline=time.perf_counter()+3.5
-   wm=e.witness(None,max_depth=12)
-   contexts=[]
+   contexts=[];wm=None
    for row in pending:
     if stale():raise Cancelled()
+    if row.get('success_conditions',{}).get('version')==CONDITIONS_VERSION:continue
+    if wm is None:wm=e.witness(None,max_depth=12)
     t=row['target'];p=result['curve'][t-1]
     if str(p)!=row.get('fraction'):continue
     w=wm if wm['tails'][t-1]==p else e.witness(t,max_depth=12)
@@ -2165,7 +2311,8 @@ class Dictionary:
     if not root or row.get('first_action')!=('N' if root[0]==0 else 'S')+':'+RANKS[root[1]]:continue
     contexts.append((row,condition_context(w,e,t)))
    for row,context in contexts:attach_success_description(row,e,context)
-   if contexts:
+   full_safety(e,result,r.get('rows',[]))
+   if contexts or pending:
     with self.connect() as c:c.execute('insert or replace into results values (?,?)',(VERSION+'|'+n+'|'+s,json.dumps(r,ensure_ascii=False)))
   except (ComplexityLimit,AssertionError,ValueError,KeyError,StopIteration):
    pass
@@ -2199,15 +2346,19 @@ class Dictionary:
     rows.append(d)
     if 0<p<1:contexts.append((d,condition_context(w,e,target)))
    for row,context in contexts:attach_success_description(row,e,context)
+   try:full_safety(e,r,rows)
+   except (ComplexityLimit,AssertionError,ValueError,KeyError,StopIteration):pass
    out={'north':french(n),'south':french(s),'mean':float(mean),'mean_fraction':str(mean),'distribution':dist,'curve':[{'target':i+1,'percent':float(v)*100,'fraction':str(v)} for i,v in enumerate(r['curve'])],'rows':rows,'max_advice':maxadvice,'root_actions':{a:[str(x) for x in v] for a,v in r['root_rows'].items()},'runtime':round(time.perf_counter()-t,3),'exact':True}
    with self.connect() as c:
     c.execute('insert or replace into results values (?,?)',(key,json.dumps(out,ensure_ascii=False)))
     c.execute('delete from results where rowid in (select rowid from results order by rowid desc limit -1 offset 500)')
    return out
- def guide(self,n,s,target,observed):
-  ex,_=materialize(n,s);a,b,flip=canonical(*ex[0]);key=(a,b,target)
+ def guide(self,n,s,target,observed,safety=False):
+  ex,_=materialize(n,s);a,b,flip=canonical(*ex[0]);key=(a,b,target,True) if safety else (a,b,target)
   if not 0<=target<=max(len(a),len(b)):raise ValueError('Objectif inconnu.')
-  if trivial_value(a,b) is not None:return rotated(trivial_guide(a,b,target,observed),flip)
+  if trivial_value(a,b) is not None:
+   if safety:raise ValueError('Aucun maniement de sécurité distinct pour cette combinaison.')
+   return rotated(trivial_guide(a,b,target,observed),flip)
   with self.guide_lock:
    item=self.guides.get(key)
    if not item:
@@ -2216,7 +2367,21 @@ class Dictionary:
       maxproof=c.execute('select payload from results where key=?',(VERSION+'|joint|'+a+'|'+b+'|proof',)).fetchone() if target==0 else None
       targetproof=c.execute('select payload from results where key=?',(VERSION+'|targets|'+a+'|'+b+'|proofs',)).fetchone() if target else None
      masks=json.loads(targetproof[0]) if targetproof else {}
-     if maxproof or str(target) in masks:
+     if safety:
+      security=None
+      with self.connect() as c:
+       for cache_key in (VERSION+'|targets|'+a+'|'+b,VERSION+'|targets|'+a+'|'+b+'|partial',VERSION+'|'+a+'|'+b):
+        saved=c.execute('select payload from results where key=?',(cache_key,)).fetchone()
+        if not saved:continue
+        cached=json.loads(saved[0]);rr=cached if isinstance(cached,list) else cached.get('rows',cached.get('curve',[]))
+        candidate=next((x.get('safety') for x in rr if x.get('target')==target and x.get('safety')),None)
+        if candidate:security=candidate;break
+      if not security or security.get('version')!=SAFETY_VERSION:raise ValueError('Recalculer la combinaison pour ouvrir le maniement de sécurité.')
+      e=JointSolver(a,b,max_seconds=60,max_states=1000000)
+      need=int(security['need']);g=security['guaranteed'];seat,r=security['lead']
+      if not intrinsic_master_tricks(e.n,e.s,e.m)<g<target<=e.M or security.get('target')!=target or need<=0 or need&e.width!=need or ((need>>((g-1)*e.N))&e.all)!=e.all or (seat,r) not in [(ss,rr) for ss,rr,_ in e.decl_moves(e.root)]:raise ValueError('Preuve du maniement de sécurité invalide.')
+      item=('safety',e,security)
+     elif maxproof or str(target) in masks:
       e=JointSolver(a,b,max_seconds=60,max_states=1000000);need=int(maxproof[0]) if maxproof else int(masks[str(target)])<<((target-1)*e.N)
       item=('joint',e,need)
      else:
@@ -2227,16 +2392,24 @@ class Dictionary:
     self.guides[key]=item
   mode,e,proof=item;st=e.root;hist=();pending=list(observed);won=0
   e.deadline=time.perf_counter()+60;e.cancelled=None
-  need=proof if mode=='joint' else None
+  need=proof if mode=='joint' else int(proof['need']) if mode=='safety' else None
   while True:
    if st[7]==0 and not(st[0]|st[1]):
     if pending:raise ValueError('La couleur est terminée.')
     return rotated({'history':[[seat,frcard(r)] for seat,r in hist],'finished':True,'won':won},flip)
    if st[7]==0 or (st[6]+st[7])%2==0:
-    if mode=='joint':
-     # Use the same deterministic order and exact subproof test as
-     # witness_joint, but only on the actually observed public path.
-     for seat,r,_ in e.witness_order(st):
+    if mode in ('joint','safety'):
+     # Security is an independently stored joint proof, including its
+     # certified opening and optional first-round response. It therefore
+     # never reuses a different guide merely because the target is equal.
+     moves=e.witness_order(st)
+     if mode=='safety' and not hist:moves=[x for x in moves if [x[0],x[1]]==proof['lead']]
+     if mode=='safety' and len(hist)==2 and str(hist[1][1]) in proof.get('forced_replies',{}):
+      reply=proof['forced_replies'][str(hist[1][1])]
+      # A specific card in a rank-equivalent group is legal and satisfies
+      # the same branch proof; use its actual rank, not the representative.
+      moves=[(seat,reply,grp) for seat,r,grp in moves if reply in grp]
+     for seat,r,_ in moves:
       ns,g=e.advance(st,seat,r);sub=need>>e.N if g else need
       if e.joint(ns,sub):break
      else:raise AssertionError('no witness')
@@ -2249,9 +2422,9 @@ class Dictionary:
     r=observed_rank(pending.pop(0))
     legal=next((m for p,rr,m in e.defender_moves(st,e.belief(*st[2:6])) if rr==r),0)
     if not legal:raise ValueError('Cette carte ne peut pas être jouée après les cartes déjà fournies.')
-    if mode=='joint':need&=legal*e.rep
+    if mode in ('joint','safety'):need&=legal*e.rep
    st,gain=e.advance(st,seat,r);won+=gain;hist+=((seat,r),)
-   if mode=='joint' and gain:need>>=e.N
+   if mode in ('joint','safety') and gain:need>>=e.N
 
  def scan_objectives(self,n,s,stale=lambda:False,quick=False,progress=lambda x:None):
   # Only the requested target probabilities, never a potentially expensive
@@ -2495,6 +2668,8 @@ class Dictionary:
     if 0<=mask<=e.all and str(Fraction(e.weight(mask),e.denom))==row.get('fraction'):
      attach_success_description(row,e,contexts.get(t) or (mask,3,False,-1))
    except (ValueError,TypeError):pass
+  try:partial_safety(a,b,out,masks,stale)
+  except (ComplexityLimit,AssertionError,ValueError,KeyError,StopIteration):pass
   if proven:
    with self.connect() as c:c.execute('insert or replace into results values (?,?)',(key+'|partial',json.dumps(list(proven.values()))))
   ans={'partial':True,'curve':out,'north':french(a),'south':french(b),'exact':True}
@@ -2570,7 +2745,9 @@ class Dictionary:
   key=VERSION+'|targets|'+a+'|'+b
   pending=[row for row in r.get('curve',[]) if row.get('percent') is not None and 0<row['percent']<100 and ('teaching' not in row or (isinstance(row.get('teaching'),dict) and row['teaching'].get('target_policy') and not row['teaching'].get('reason_checked')))]
   missing=[row for row in r.get('curve',[]) if row.get('percent') is not None and 0<row['percent']<100 and row.get('success_conditions',{}).get('version')!=CONDITIONS_VERSION]
-  if not pending and not missing:return r
+  gmax=max((row['target'] for row in r.get('curve',[]) if row.get('percent')==100),default=0)
+  safety_missing=[row for row in r.get('curve',[]) if row.get('percent') is not None and 0<row['percent']<100 and (row.get('safety_checked')!=SAFETY_VERSION or row.get('safety_bound',-1)<gmax)]
+  if not pending and not missing and not safety_missing:return r
   with self.connect() as c:item=c.execute('select payload from results where key=?',(key+'|proofs',)).fetchone()
   if not item:return r
   try:masks=json.loads(item[0]);e=JointSolver(a,b,max_seconds=2,max_states=350000,cancelled=stale)
@@ -2601,6 +2778,9 @@ class Dictionary:
     if 0<=mask<=e.all and str(Fraction(e.weight(mask),e.denom))==row.get('fraction'):
      attach_success_description(row,e,contexts.get(t) or (mask,3,False,-1));changed=changed or 'success_conditions' in row
    except (ValueError,TypeError):pass
+  if safety_missing:
+   try:changed=partial_safety(a,b,r.get('curve',[]),masks,stale) or changed
+   except (ComplexityLimit,AssertionError,ValueError,KeyError,StopIteration):pass
   if changed:
    with self.connect() as c:c.execute('insert or replace into results values (?,?)',(key,json.dumps(r)))
   return r
@@ -2680,7 +2860,7 @@ def web_call(raw,emit=None):
   elif action=='guide':
    observed=q.get('observed',[]);target=q.get('target',0)
    if not isinstance(target,int) or not 0<=target<=13 or not isinstance(observed,list) or len(observed)>26 or not all(isinstance(x,str) and len(x)<=10 for x in observed):raise ValueError('Observation invalide.')
-   out=_dict.guide(n,s,target,observed)
+   out=_dict.guide(n,s,target,observed,q.get('safety') is True)
   elif action=='scan':
    if q.get('objectives_only') is True:out=_dict.scan_objectives(n,s,stale,quick=q.get('quick') is True,progress=progress)
    else:out=_dict.scan(n,s,stale,quick=q.get('quick') is True)

@@ -82,6 +82,10 @@ input[aria-invalid=true]{border-color:var(--error);outline-color:var(--error)}
 .objective-advice .suites-list{margin:5px 0 0;padding-left:1.55em}
 .suites-list{padding-left:22px;margin:7px 0 12px;line-height:1.6}
 .suites-list li+li{margin-top:5px}
+.safety-card{border:1px solid var(--line);border-left:3px solid var(--focus);border-radius:8px;background:var(--raised);padding:11px 13px;margin:12px 0;color:var(--text);font-size:.87rem}
+.safety-card h4{font-size:.93rem;margin:0 0 4px;color:var(--green)}
+.safety-card p{margin:4px 0 9px}
+.safety-card .safety-guide{margin:0;min-height:44px}
 .alt{color:var(--accent);font-size:.85rem;border-top:1px solid var(--line);padding-top:10px;margin-top:12px}
 .goal-tools{display:flex;gap:12px;align-items:start;margin:15px 0 6px}
 .goal-tools .guide{background:var(--primary);color:var(--on-primary);border-color:var(--primary);min-height:44px;padding:10px 16px;font-weight:700}

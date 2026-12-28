@@ -309,9 +309,17 @@ function objectiveAdvice(d,j,target){
   first='Jouer petit vers la double fourchette R-V-9 et couvrir à l’économie.';
   lines=['Renouveler l’impasse.'];
  }
+ // All 30 V9x / AR8x realizations were checked. This exact condition
+ // and optimum occur on ten of them (the 7 in either holding), not all.
+ const forcedExample=target===4&&pair.some(x=>/^V9[2-7]$/.test(x))&&pair.some(x=>/^AR8[2-7]$/.test(x))&&pair.some(x=>x.endsWith('7'))&&Math.abs(Number(d.percent)-100*2622114/10400600)<1e-8;
+ if(forcedExample){
+  reason=['D placée + (10 placé ou 10 sec derrière).'];
+  first='Présenter le Valet en impasse forçante.';
+  lines=['Si D ou 10 est encore dehors, présenter le 9 en impasse forçante.','Sinon, tirer en tête.'];
+ }
  const lowerFirst=x=>x.charAt(0).toLowerCase()+x.slice(1);
  const firstLine=cashExample||/^(?:Au premier tour\b|Faire la double impasse\b)/i.test(first)?first:'Au premier tour, '+lowerFirst(first);
- const special=exactExample||cashExample||probeExample||doubleExample;
+ const special=exactExample||cashExample||probeExample||doubleExample||forcedExample;
  let h=special||!d.success_conditions?reason.length?'<p class="condition-reason"><b>Conditions :</b> '+esc(reason.join(' + '))+'</p>':'':conditionHTML(d.success_conditions);
  if(!h)h='<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>';
  h+='<div class="advice objective-advice"><p>'+esc(firstLine)+'</p>';
@@ -326,7 +334,7 @@ function objectiveAdvice(d,j,target){
  }
  if(doubleExample)h+='<p class="advice-round">Au troisième tour, suivre le parcours guidé selon les cartes déjà tombées.</p>';
  h+='</div>';
- if(cashExample||probeExample||doubleExample||hasTeaching&&t.equivalent_follow)h+='<p class="muted">Le parcours guidé peut proposer une suite équivalente.</p>';
+ if(cashExample||probeExample||doubleExample||forcedExample||hasTeaching&&t.equivalent_follow)h+='<p class="muted">Le parcours guidé peut proposer une suite équivalente.</p>';
  else if(hasTeaching&&t.target_policy)h+='<p class="muted">Le parcours guidé détaille les variantes.</p>';
  return h+goalTools(d,d.guide_target);
 }
@@ -347,12 +355,21 @@ function goalState(curve){
  return {relevant,possible,guaranteed,unresolved,maxUnresolved};
 }
 function goalPct(p){return p>0&&p<.005?'Moins de 0,01 %':p<100&&p>=99.995?'Plus de 99,99 %':pct(p);}
+function safetyHTML(s,t,j){
+ if(!s||s.version!==1||s.target!==t.target||s.guaranteed<=s.intrinsic||s.guaranteed>=t.target)return '';
+ const action=s.first_action||'',holding=action.startsWith('N:')?j.north:j.south,rank=action.slice(2).replace('K','R').replace('Q','D').replace('J','V').replace('T','10');
+ const special=s.forced_replies&&Object.keys(s.forced_replies).length>0;
+ const card=({A:'l’As',R:'le Roi',D:'la Dame',V:'le Valet'})[rank]||'le '+rank;
+ const departure=special?'Jouer petit vers le 9 (prendre avec le Roi si D ou V est intercalé ou si le premier adversaire défausse).':'Jouer '+card+' depuis '+holding+'.';
+ return '<div class="safety-card"><h4>Maniement de sécurité</h4><p>Garantit <b>'+lev(s.guaranteed)+'</b> tout en conservant '+goalPct(t.percent)+' pour '+lev(t.target)+'.</p><p>'+esc(departure)+'</p><button class="guide safety-guide" data-target="'+t.target+'" data-safety="true" data-guaranteed="'+s.guaranteed+'">Jouer le maniement de sécurité</button></div>';
+}
 function goalDetail(t,j){
  const r=j.rows?.find(x=>x.target===t.target);
  const d=r||{...t,title:t.advice,guide_target:t.target};
  const guide=d.guide_target??t.target;
  // A proven threshold may have an exact witness even if rendering its prose timed out.
  let h=d.title?objectiveAdvice({...d,guide_target:guide},j,t.target):(conditionHTML(d.success_conditions)||'<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>')+'<p class="muted">Premier coup non détaillé ; consulter le parcours guidé de cet objectif.</p><button class="guide" data-target="'+guide+'">Jouer pli par pli</button>';
+ h+=safetyHTML(d.safety,t,j);
  if(r?.alternative)h+='<div class="alt">Autre départ pour '+lev(t.target)+' (suite optimale) : '+esc(r.alternative.title)+' — '+goalPct(r.alternative.percent)+(r.alternative.continuation?'<p>'+esc(r.alternative.continuation)+'</p>':'')+'</div>';
  return h;
 }
@@ -556,14 +573,14 @@ async function go(deep=false){
 const compass=['Main haute','Est','Main basse','Ouest'],compassShort=['Haut','Est','Bas','Ouest'];let guideState=null;
 function syncGuideButtons(){
  for(const btn of out.querySelectorAll('.guide')){
-  const active=!!guideState&&Number(btn.dataset.target)===guideState.target;
+  const active=!!guideState&&Number(btn.dataset.target)===guideState.target&&(btn.dataset.safety==='true')===!!guideState.safety;
   btn.setAttribute('aria-expanded',String(active));
   btn.textContent=active?'Fermer le parcours':(btn.dataset.guideLabel||btn.textContent);
  }
 }
 function reconcileGuideOrigin(){
  const g=guideState;if(!g||g.origin?.isConnected)return;
- const replacements=[...out.querySelectorAll('.guide')].filter(btn=>Number(btn.dataset.target)===g.target);
+ const replacements=[...out.querySelectorAll('.guide')].filter(btn=>Number(btn.dataset.target)===g.target&&(btn.dataset.safety==='true')===!!g.safety);
  const origin=replacements.find(btn=>btn.getClientRects().length)||replacements[0];
  if(origin)g.origin=origin;else closeGuide(g,false);
 }
@@ -576,13 +593,14 @@ function closeGuide(g,restoreFocus=true){
 }
 async function beginGuide(j,target,origin){
  if(!origin.isConnected||out.inert)return;
- if(guideState&&guideState.n===j.north&&guideState.s===j.south&&guideState.target===target){closeGuide(guideState,false);return;}
+ const safety=origin.dataset.safety==='true',guaranteed=Number(origin.dataset.guaranteed)||0;
+ if(guideState&&guideState.n===j.north&&guideState.s===j.south&&guideState.target===target&&!!guideState.safety===safety){closeGuide(guideState,false);return;}
  if(guideState)closeGuide(guideState,false);
- guideState={n:j.north,s:j.south,target,observed:[],confirmed:[],origin,request:0,last:null};syncGuideButtons();await guideMove();
+ guideState={n:j.north,s:j.south,target,safety,guaranteed,observed:[],confirmed:[],origin,request:0,last:null};syncGuideButtons();await guideMove();
 }
 function guideHTML(g,j,message=''){
- let h='<div class="box"><div class="guide-heading"><h3>Parcours guidé'+(g.target?' · '+lev(g.target):'')+'</h3><button id="closeGuide" aria-label="Fermer le parcours guidé">Fermer ×</button></div><p class="muted">Rentrées extérieures supposées disponibles ; le départ peut changer de main à chaque pli.</p>';
- if(j){h+='<p class="guide-counter">'+lev(j.won)+' gagnée'+(j.won===1?'':'s')+(g.target?' · objectif : '+lev(g.target):'')+'</p><div class="guide-plays">';
+ let h='<div class="box"><div class="guide-heading"><h3>'+(g.safety?'Parcours de sécurité':'Parcours guidé')+(g.target?' · '+lev(g.target):'')+'</h3><button id="closeGuide" aria-label="Fermer le parcours guidé">Fermer ×</button></div><p class="muted">Rentrées extérieures supposées disponibles ; le départ peut changer de main à chaque pli.</p>';
+ if(j){h+='<p class="guide-counter">'+lev(j.won)+' gagnée'+(j.won===1?'':'s')+(g.target?' · objectif : '+lev(g.target):'')+(g.safety?' · garantit '+lev(g.guaranteed):'')+'</p><div class="guide-plays">';
  for(let i=0;i<j.history.length;i+=4){h+='<div class="guide-trick"><b>Pli '+(1+i/4)+'</b><div class="guide-trick-cards">'+j.history.slice(i,i+4).map(([p,c])=>'<span class="guide-card'+(p%2===0?' ours':'')+'"><small>'+esc(compassShort[p])+'</small><span class="guide-rank">'+esc(c==='chicane'?'–':c)+'</span></span>').join('')+'</div></div>'}
  h+='</div>';
  if(j.finished)h+='<b>Terminé : '+lev(j.won)+'.</b>';
@@ -599,7 +617,7 @@ function bindGuideControls(box,g,busy=false){
 }
 async function guideMove(){
  const box=out.querySelector('#guidebox'),g=guideState;if(!box||!g)return;const request=++g.request;box.hidden=false;box.innerHTML=guideHTML(g,g.last);box.querySelector('.guide-state').textContent='Calcul de la suite exacte…';bindGuideControls(box,g,true);if(!g.last)box.scrollIntoView({block:'nearest'});
- try{const q='/api/guide?n='+encodeURIComponent(g.n)+'&s='+encodeURIComponent(g.s)+'&target='+g.target+'&observed='+encodeURIComponent(JSON.stringify(g.observed));const res=await apiFetch(q,{signal:controller?.signal}),j=await res.json();if(g!==guideState||request!==g.request||!box.isConnected)return;if(!res.ok){g.observed=[...g.confirmed];box.innerHTML=guideHTML(g,g.last,j.error);bindGuideControls(box,g);return;}
+ try{const q='/api/guide?n='+encodeURIComponent(g.n)+'&s='+encodeURIComponent(g.s)+'&target='+g.target+(g.safety?'&safety=1':'')+'&observed='+encodeURIComponent(JSON.stringify(g.observed));const res=await apiFetch(q,{signal:controller?.signal}),j=await res.json();if(g!==guideState||request!==g.request||!box.isConnected)return;if(!res.ok){g.observed=[...g.confirmed];box.innerHTML=guideHTML(g,g.last,j.error);bindGuideControls(box,g);return;}
  g.last=j;g.confirmed=[...g.observed];box.innerHTML=guideHTML(g,j);bindGuideControls(box,g);(box.querySelector('.observed-card')||box.querySelector('#closeGuide'))?.focus({preventScroll:true});box.scrollIntoView({block:'nearest'});
  }catch(e){if(g===guideState&&request===g.request&&box.isConnected){g.observed=[...g.confirmed];box.innerHTML=guideHTML(g,g.last,'Calcul interrompu.');bindGuideControls(box,g)}}
 }
