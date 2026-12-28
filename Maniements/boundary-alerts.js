@@ -55,3 +55,51 @@ function boundaryGuaranteeCondition(row,aa,bb){
  const specify=aa.xs>0&&bb.xs>0;
  return [am?cards(am)+(specify?' en main haute':''):'',bm?cards(bm)+(specify?' en main basse':''):''].filter(Boolean).join(' et ');
 }
+
+// When a single conjunction does not describe the guaranteed realizations,
+// try two short positive conjunctions (at most two named spots each). Every
+// candidate must reject EVERY non-guaranteed realization and their union
+// must cover EVERY guaranteed realization. No extrapolation on partial data.
+function boundaryGuaranteeTerms(row,aa,bb){
+ if(!row?.complete||row.min===100||row.max!==100)return null;
+ const yes=row.variants.filter(v=>v.value===BOUNDARY_DEN),no=row.variants.filter(v=>v.value!==BOUNDARY_DEN);
+ if(!yes.length||!no.length)return null;
+ const a=spotFamily(aa),b=spotFamily(bb),terms=new Set();
+ const encode=v=>v.a|(v.b<<6);
+ const positives=yes.map(encode),negatives=no.map(encode);
+ for(const v of yes){
+  const mask=(v.a&~a.mask)|((v.b&~b.mask)<<6);
+  for(let i=0;i<12;i++)if(mask&(1<<i)){
+   terms.add(1<<i);
+   for(let j=i+1;j<12;j++)if(mask&(1<<j))terms.add((1<<i)|(1<<j));
+  }
+ }
+ const candidates=[],all=(1n<<BigInt(yes.length))-1n;
+ for(const term of terms){
+  if(negatives.some(v=>(v&term)===term))continue;
+  let cover=0n;for(let i=0;i<positives.length;i++)if((positives[i]&term)===term)cover|=1n<<BigInt(i);
+  if(cover)candidates.push({term,cover});
+ }
+ const cost=m=>{let n=0;for(;m;m&=m-1)n++;return n;};
+ let best=null;
+ for(let i=0;i<candidates.length;i++)for(let j=i+1;j<candidates.length;j++){
+  const x=candidates[i],y=candidates[j];if((x.cover|y.cover)!==all)continue;
+  const pair=[x.term,y.term].sort((a,b)=>a-b),weight=cost(x.term)+cost(y.term);
+  if(!best||weight<best.weight||weight===best.weight&&(pair[0]<best.pair[0]||pair[0]===best.pair[0]&&pair[1]<best.pair[1]))best={pair,weight};
+ }
+ if(!best)return null;
+ const [x,y]=best.pair,pred=v=>(v&x)===x||(v&y)===y;
+ return positives.every(pred)&&negatives.every(v=>!pred(v))?best.pair:null;
+}
+function boundaryGuaranteeExpression(row,aa,bb){
+ const simple=boundaryGuaranteeCondition(row,aa,bb);if(simple)return simple;
+ const pair=boundaryGuaranteeTerms(row,aa,bb);if(!pair)return null;
+ const [x,y]=pair,specify=aa.xs>0&&bb.xs>0;
+ const cards=m=>{const out=[];for(let i=0;i<6;i++)if(m&(1<<i))out.push('le '+(i+2));return out.join(' et ');};
+ const render=m=>[m&63?cards(m&63)+(specify?' en main haute':''):'',m>>6?cards(m>>6)+(specify?' en main basse':''):''].filter(Boolean).join(' et ');
+ const compound=m=>(m&(m-1))!==0;
+ // Same spot in either hand is an ordinary possession statement.
+ if(!compound(x)&&!compound(y)&&(x<<6===y||y<<6===x))return cards((x|y)&63)+' dans l’une des deux mains';
+ const common=x&y;if(common)return render(common)+' et ('+render(x&~common)+' ou '+render(y&~common)+')';
+ return [x,y].map(m=>compound(m)?'('+render(m)+')':render(m)).join(' ou ');
+}
