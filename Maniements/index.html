@@ -94,6 +94,7 @@ input[aria-invalid="true"]{border-color:#f3b2b2;outline-color:#f3b2b2}
 .goal-picker .goal-meta:empty,.objective-goal .goal-meta:empty{display:none}
 .goal-picker .goal-meta.spot-warning,.objective-goal .goal-meta.spot-warning,.hidden-goal-warning{color:#f4cd83}
 .hidden-goal-warning{font-size:.85rem;line-height:1.4;margin:.65rem 0 0;}
+.boundary-notice{font-size:.82rem;line-height:1.45;margin:.65rem 0 0;color:var(--muted)}
 .goal-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:9px 0}
 .goal-tools .suite{margin:0!important}
 .goal-tools .guide{width:auto;margin:0}
@@ -194,7 +195,7 @@ html{scrollbar-gutter:stable}
 #scanresult .scan-summary button{margin-left:7px;min-height:34px}
 @media(max-width:600px){#scanresult .scan-summary{font-size:.77rem}#scanresult .scan-summary button{min-height:44px}}
 .rank-effects select{border:1px solid var(--line);border-radius:5px;background:#10212a;color:var(--text);padding:6px 12px;font:inherit}.rank-effects label{display:inline-block;margin:8px 8px 8px 0}.rank-effects .dist span{white-space:normal}.rank-effects .dist{gap:4px 12px}
-</style><link rel="stylesheet" href="design.css"></head><body><main><header class="design-header"><div class="design-brand"><h1 class="wordmark"><span class="wordmark-initial">M</span>aniements</h1></div></header><aside class="design-entry"><h2 class="entry-head">Saisissez les cartes des deux mains.</h2><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend"><span>X = 10 / x = petite carte du 2 au 7</span><span>- = chicane</span></p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div></aside><div id="results-column" class="results-column"><section id="central-work" class="box" hidden></section><section id="out"></section><section class="empty-guide"><h2>En attente de la saisie d'une combinaison</h2></section></div><script src="transport.js"></script><script src="spot-alerts.js"></script><script src="ui-work.js"></script><script>
+</style><link rel="stylesheet" href="design.css"></head><body><main><header class="design-header"><div class="design-brand"><h1 class="wordmark"><span class="wordmark-initial">M</span>aniements</h1></div></header><aside class="design-entry"><h2 class="entry-head">Saisissez les cartes des deux mains.</h2><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend"><span>X = 10 / x = petite carte du 2 au 7</span><span>- = chicane</span></p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div></aside><div id="results-column" class="results-column"><section id="central-work" class="box" hidden></section><section id="out"></section><section class="empty-guide"><h2>En attente de la saisie d'une combinaison</h2></section></div><script src="transport.js"></script><script src="spot-alerts.js"></script><script src="boundary-alerts.js"></script><script src="ui-work.js"></script><script>
 const n=document.getElementById('n'),s=document.getElementById('s'),out=document.getElementById('out'),status=document.getElementById('status'),centralWork=document.getElementById('central-work'),resultsColumn=document.getElementById('results-column');let seq=0,timer,controller,comparisonBack=null,restoreComparison=null,scanView=null;
 const entryHint=()=>'';status.textContent=entryHint();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -619,15 +620,28 @@ function goalDetail(t,j){
  return h;
 }
 function objectiveHTML(j,progress=false,preferred=null){
- const g=goalState(j.curve),alerts=spotAlertRows(handInfo(n.value),handInfo(s.value));let h='<h2 class="objectives-title">Probabilités par objectif</h2>';
+ const g=goalState(j.curve),a=handInfo(n.value),b=handInfo(s.value),alerts=spotAlertRows(a,b);
+ const genericUnknown=!!j.pattern?.generic&&!j.pattern?.invariant;
+ const boundary=!progress&&j.pattern?.generic&&typeof boundaryRows==='function'?boundaryRows(a,b,j.curve,j.pattern.total):{};
+ let h='<h2 class="objectives-title">Probabilités par objectif</h2>';
  if(g.maxUnresolved||progress){h+='<p class="muted">Maximum réalisable : '+(g.possible?'au moins '+lev(g.possible.target)+' ; maximum à confirmer.':'à confirmer.')+'</p>';}
- else if(!g.possible)h+='<p>Aucune levée réalisable contre une défense optimale.</p>';
- else if(!g.relevant.length)h+='<p>Maximum réalisable : '+lev(g.possible.target)+(Object.keys(alerts).length?' dans l’exemple de calcul.':(g.possible.target===1?' garantie.':' garanties.')+' Aucun maniement à rechercher.')+'</p>';
+ else if(!g.possible)h+='<p>Aucune levée réalisable'+(genericUnknown?' dans l’exemple de calcul':'')+' contre une défense optimale.</p>';
+ else if(!g.relevant.length)h+='<p>Maximum réalisable : '+lev(g.possible.target)+(genericUnknown||Object.keys(alerts).length?' dans l’exemple de calcul.':(g.possible.target===1?' garantie.':' garanties.')+' Aucun maniement à rechercher.')+'</p>';
 
  const selectable=progress?[]:g.relevant.filter(t=>t.percent!==null);
  const selected=selectable.find(t=>t.target===preferred)?.target??selectable[0]?.target??null;
  const value=t=>t.percent===null?(progress?'Calcul en cours…':'Calcul à poursuivre'):goalPct(t.percent);
  if(g.relevant.length)h+='<div class="goal-picker" role="group" aria-label="Choisir le nombre de levées">'+g.relevant.map(t=>'<button type="button" class="goal-choice" data-select-goal="'+t.target+'" aria-controls="goalpanel'+t.target+'" aria-pressed="'+(t.target===selected)+'"'+(progress||t.percent===null?' disabled':'')+'><span>Au moins '+lev(t.target)+'</span><span class="num" id="pickgoal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span></button>').join('')+'</div>';
+ // A non-trivial objective must not disappear silently solely because
+ // the representative realization happens to be impossible/guaranteed.
+ if(!progress){
+  for(const [target,row] of Object.entries(boundary).sort((a,b)=>Number(b[0])-Number(a[0]))){
+   if(g.relevant.some(t=>t.target===Number(target)))continue;
+   const boundPct=v=>v===0?'0 %':v===100?'100 %':goalPct(v);
+   const values=row.complete?boundPct(row.min).replace(/ %$/,'')+' à '+boundPct(row.max):boundPct(row.min)+' et '+boundPct(row.max)+' constatés';
+   h+='<p class="boundary-notice"><b>Au moins '+esc(lev(Number(target)))+' :</b> '+esc(values)+' selon les petites cartes.</p>';
+  }
+ }
  if(!progress)for(const [target,gap] of Object.entries(alerts).sort((a,b)=>Number(b[0])-Number(a[0])))if(!g.relevant.some(t=>t.target===Number(target)))h+='<p class="spot-warning hidden-goal-warning"><b>Au moins '+lev(Number(target))+' :</b> '+esc(spotAlertText(gap))+'</p>';
  for(const t of g.relevant){h+='<div class="goal objective-goal'+(t.target===selected?' selected':'')+'" id="goalpanel'+t.target+'" data-goal="'+t.target+'"><div class="head"><b>Pour faire '+lev(t.target)+'</b><span class="num" id="goal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span></div><div id="detailgoal'+t.target+'">'+(t.percent===null||progress?'':goalDetail(t,j))+'</div></div>';}
  return h;
@@ -837,9 +851,9 @@ async function requestGuide(g,warm=false){
 function scheduleGuideWarm(j,my){
  clearTimeout(guideWarmTimer);
  if(!j||guideState||goalState(j.curve).unresolved)return;
- const btn=out.querySelector('.objective-goal.selected .guide:not(.safety-guide)');
+ const btn=out.querySelector('.objective-goal.selected .preferred-safety .safety-guide')||out.querySelector('.objective-goal.selected .guide:not(.safety-guide)');
  if(!btn)return;
- const g={n:j.north,s:j.south,target:Number(btn.dataset.target),safety:false,observed:[]},key=guideKey(g);
+ const g={n:j.north,s:j.south,target:Number(btn.dataset.target),safety:btn.dataset.safety==='true',observed:[]},key=guideKey(g);
  if(guideWarm?.key===key)return;
  const until=performance.now()+15000;
  const prepare=async()=>{
