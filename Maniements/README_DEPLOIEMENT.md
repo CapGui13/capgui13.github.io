@@ -250,3 +250,10 @@ Le parcours pli par pli n'impose plus les coups du déclarant. Chaque carte joua
 Recette : R9/A107654, 6 = 6,78 %, 5 = 81,96 %, 4 = 100 % (MS), 3 naturellement acquises. Départs équivalents, choix non optimal, Dame d'Est, chicane, changement d'objectif et réouverture contrôlés sur Chromium avec le Worker WASM à 1280 et 320 px. Reprise d'un cache V61 après fermeture du navigateur sans nouvel appel au moteur (0,515 s pour le cas testé) ; les seuils génériques x et la plage 98,04–100 % restent cohérents. Les calculs nouveaux peuvent rester non conclus dans les positions coûteuses ; Safari physique non testé.
 
 Le cahier des charges permanent et le fichier AGENTS.md centralisent désormais les règles produit et les contrôles à préserver pour toutes les modifications futures.
+
+
+## Révision V63 — garanties conditionnelles
+
+Une probabilité de 100 % dans un exemple générique n'est plus confondue avec une vraie garantie. Les plages certifiées qui franchissent 100 % deviennent la valeur principale, le badge MS n'apparaît qu'avec une preuve de garantie sur toutes les réalisations compatibles. Les conditions simples de possession sont dérivées des masques exacts ; aucune condition n'est extrapolée à des réalisations non résolues. Les 10 091 familles dont le seuil à 100 % est certifié sur chaque réalisation complétée sont indexées. Lorsque la couverture n'est pas exhaustive, les chiffres restent des valeurs constatées et la garantie est à confirmer.
+
+Cas R9/AXxxxx : 6,78 %, 81,96 %, 98,04 à 100 % ; 7 et 6 requis. Possession partiellement précisée, inversion des mains, clavier, sélection, guide et rappel de l'ancien cache V62 vérifiés en navigateur réel à 1280 et 320 px. Les 2 588 seuils existants restent cohérents. Le moteur, les probabilités, les stratégies et le stockage numérique n'ont pas changé.
