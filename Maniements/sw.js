@@ -1,8 +1,8 @@
 /* Own-scope cache only; no unrelated GitHub Pages app is touched. */
-const VERSION='maniements-static-20261228-46-security';
+const VERSION='maniements-static-20261228-47-spots';
 const PREFIX='maniements:'+self.registration.scope+':';
 const CACHE=PREFIX+VERSION;
-const ASSETS=['./','./index.html','./design.css','./transport.js','./worker.mjs','./engine.py','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png','./apple-touch-icon.png','./runtime/pyodide.mjs','./runtime/pyodide.js','./runtime/pyodide.asm.js','./runtime/pyodide.asm.wasm','./runtime/python_stdlib.zip','./runtime/pyodide-lock.json'];
+const ASSETS=['./','./index.html','./design.css','./transport.js','./spot-alerts.js','./worker.mjs','./engine.py','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png','./apple-touch-icon.png','./runtime/pyodide.mjs','./runtime/pyodide.js','./runtime/pyodide.asm.js','./runtime/pyodide.asm.wasm','./runtime/python_stdlib.zip','./runtime/pyodide-lock.json'];
 const assetURLs=ASSETS.map(p=>new URL(p,self.registration.scope).href);
 const allowed=new Set(assetURLs);
 const runtimePrefix=new URL('./runtime/',self.registration.scope).href;
