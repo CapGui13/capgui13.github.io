@@ -299,3 +299,7 @@ Audit PC de 30 saisies / 54 objectifs. Réutilisation de 81 130 courbes exactes 
 ## Révision V70 — calcul principal plus léger et conseils plus courts
 
 Élagage exact des frontières, regroupement des rangs actifs et départage des témoins par numérateurs entiers (même dénominateur), sans modifier les règles du moteur, les probabilités, les stratégies ni les formats de cache. 21 comparaisons Chromium/WASM à charge utile identique hors durée ; médiane hors cache 1,745 → 1,466 s. Les 11 textes les plus longs sont raccourcis grâce aux équivalences des conditions et des actions vérifiées sur les observations du premier pli. En l'absence de preuve, conserver la formulation intégrale et le parcours. 54 objectifs contrôlés, aucun changement de probabilité ou de badge. Voir [AUDIT_V70.md](AUDIT_V70.md) pour les mesures, preuves et limites.
+
+## Révision V71 — 35 familles supplémentaires accélérées
+
+L'archive de preuves de comparaison contient 81 224 courbes exactes (+94) : 29 calculs directs et 65 déductions à bornes égales. 27 276/27 339 familles (99,77 %) sont maintenant résolues sans Worker ; 63 restent sur le chemin exact de repli. Aucun changement de résultat dans les 27 241 familles déjà couvertes. L'archive chargée à la demande n'augmente que de 436 octets. Rapport, méthode et preuves reproductibles : [AUDIT_V71.md](AUDIT_V71.md). Moteur, pédagogie et cache numérique inchangés.
