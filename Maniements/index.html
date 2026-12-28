@@ -215,8 +215,8 @@ function condPosition(c,ranks,side){
 // Use the complementary length when the count belongs to the other hand.
 function normalizedConditionAtoms(c,atoms){
  const lengths=atoms.filter(a=>a.kind==='count'),positions=atoms.filter(a=>a.kind==='position');
- if(lengths.length!==1||positions.length!==1||!Array.isArray(c.missing))return atoms;
- const len=lengths[0],pos=positions[0],count=len.side===pos.side?len.count:c.missing.length-len.count;
+ if(lengths.length!==1||!positions.length||!Array.isArray(c.missing))return atoms;
+ const len=lengths[0],pos=positions.find(p=>p.side===len.side)||positions[0],count=len.side===pos.side?len.count:c.missing.length-len.count;
  if(!Number.isInteger(count)||count<1||count>c.missing.length||!c.missing.includes(pos.rank))return atoms;
  return [...atoms.filter(a=>a!==len&&a!==pos),count===1?{kind:'short',ranks:[pos.rank],side:pos.side}:{kind:'rankLength',rank:pos.rank,count,side:pos.side}];
 }
@@ -429,6 +429,20 @@ function simplifyForkLead(first,d,j){
 // For a double fork the economical cover is the lowest member beating
 // the defender's card. Require the complete witness, including voids,
 // and a named starting hand with a small card below the lowest member.
+// A genuine forcing finesse can replace the literal lead-and-cover phrase
+// only when the exact first-round witness has every legal observation and
+// follows the conventional lowest-cover/lowest-follow rule.
+function simplifyForcingLead(first,d,j){
+ const m=first.match(/^Présenter (l’As|le Roi|la Dame|le Valet|le 10|le [2-9]) et laisser courir ; prendre avec (l’As|le Roi|la Dame|le Valet) s’il est couvert par (l’As|le Roi|la Dame|le Valet)\.$/);
+ if(!m||!Array.isArray(d.suites?.first)||!d.suites.first.length)return first;
+ const lead=educationalNames.indexOf(m[1]),cover=educationalNames.indexOf(m[2]),honor=educationalNames.indexOf(m[3]);if(lead<8||honor<=lead||cover<=honor)return first;
+ const holdings=[j.north,j.south].map(x=>(String(x).match(/10|[ARDV2-9]/g)||[]).map(r=>educationalRanks.indexOf(r)).sort((a,b)=>a-b));
+ const owner=holdings.findIndex(h=>h.includes(lead)),other=holdings[1-owner];if(owner<0||!other?.includes(cover)||other.find(r=>r>honor)!==cover||!other.some(r=>r<lead))return first;
+ const missing=educationalRanks.map((_,r)=>r).filter(r=>!holdings.flat().includes(r));if(missing.filter(r=>r>lead).length!==1||!missing.includes(honor))return first;
+ const expected=new Set([-1,...missing]),seen=new Set();for(const row of d.suites.first){if(!Array.isArray(row.cards)||!row.cards.length)return first;for(const card of row.cards){if(!expected.has(card)||seen.has(card)||row.reply!==(card===honor?other.find(r=>r>honor):other[0]))return first;seen.add(card);}}
+ if(seen.size!==expected.size)return first;
+ return 'Partir en forçante '+(m[1]==='la Dame'?'de la Dame':m[1]==='l’As'?'de l’As':m[1].replace(/^le /,'du '))+'.';
+}
 function simplifyDoubleFork(first,d,j){
  const match=first.match(/^Partir d’un petit de ([ARDV0-9]+) ; mettre (l’As|le Roi|la Dame|le Valet|le 10|le [2-9]) si le premier adversaire fournit petit\.$/);
  if(!match||!Array.isArray(d.suites?.first)||!d.suites.first.length)return first;
@@ -475,14 +489,91 @@ function teachingCaseLabel(condition){
  if(simple)return 'Si '+simple[1]+(simple[2]==='défausse'?' a défaussé':' a fourni petit')+' au premier tour';
  return condition.charAt(0).toUpperCase()+condition.slice(1);
 }
+// Compact the exact teaching decision list without changing a gesture.
+// A predicate grammar is admitted only if it can be evaluated on the public
+// observations of the first trick. Candidate deletions and unions are tested
+// against the full abstract observation space (including impossible states),
+// independent of the selected combination or the hidden distribution.
+function teachingPredicate(label){
+ let source=label.trim().replace(/^Si\s+/i,'').replace(/ au premier tour$/i,'');
+ const rank=x=>educationalRanks.indexOf(x),cards=x=>x.split(/\s+(?:ou|\/)\s+/).map(rank);
+ function split(s,op){let depth=0,start=0,parts=[];for(let i=0;i<s.length;i++){if(s[i]==='(')depth++;if(s[i]===')')depth--;if(depth===0&&s.slice(i,i+op.length)===op){parts.push(s.slice(start,i));start=i+op.length;i=start-1;}}if(!parts.length)return null;return [...parts,s.slice(start)];}
+ function p(s){s=s.trim();if(s.startsWith('(')&&s.endsWith(')')){let depth=0,i;for(i=0;i<s.length;i++){if(s[i]==='(')depth++;if(s[i]===')'&&!--depth)break;}if(i===s.length-1)return p(s.slice(1,-1));}
+  let m=s.match(/^((?:[ARDV2-9]|10)(?: ou (?:[ARDV2-9]|10))*) tombe$/);if(m){const rs=cards(m[1]);return x=>rs.some(r=>x.cards.includes(r));}
+  m=s.match(/^une carte parmi ((?:[ARDV2-9]|10)(?: \/ (?:[ARDV2-9]|10))*) tombe$/);if(m){const rs=cards(m[1]);return x=>rs.some(r=>x.cards.includes(r));}
+  m=s.match(/^deux honneurs parmi ((?:[ARDV2-9]|10)(?: \/ (?:[ARDV2-9]|10))*) tombent(?: au premier tour)?$/);if(m){const rs=cards(m[1]);return x=>x.cards.every(r=>rs.includes(r));}
+  m=s.match(/^le (premier|dernier) adversaire (défausse|fournit petit|fournit (?:une carte parmi )?(?:[ARDV2-9]|10)(?: (?:ou|\/) (?:[ARDV2-9]|10))*)$/);if(m){const i=m[1]==='premier'?0:1,rs=m[2]==='défausse'?[-1]:m[2]==='fournit petit'?[0,1,2,3,4,5]:cards(m[2].replace(/^fournit (?:une carte parmi )?/,''));return x=>rs.includes(x.cards[i]);}
+  if(s==='le premier pli est gagné')return x=>x.won;if(s==='le premier pli est perdu')return x=>!x.won;if(s==='les deux adversaires fournissent')return x=>x.cards.every(r=>r>=0);
+  m=s.match(/^(l’As|le Roi|la Dame|le Valet|le 10|le [2-9]) gagne le premier pli$/);if(m){const r=educationalNames.indexOf(m[1]);return x=>x.won&&x.winner===r;}
+  for(const [op,and] of [[' ou ',false],[' et ',true]]){const parts=split(s,op);if(parts){const sub=parts.map(p);if(sub.every(Boolean))return x=>and?sub.every(f=>f(x)):sub.some(f=>f(x));}}
+  return null;
+ }
+ return p(source);
+}
+function compactTeachingRules(rules){
+ if(rules.length<2||rules.at(-1).condition.toLowerCase()!=='sinon')return rules;
+ const parsed=rules.map(r=>({...r,predicate:r.condition.toLowerCase()==='sinon'?()=>true:teachingPredicate(r.condition)}));if(parsed.some(r=>!r.predicate))return rules;
+ let observations=[];for(let a=-1;a<=12;a++)for(let b=-1;b<=12;b++)if(a!==b||a===-1){observations.push({cards:[a,b],won:false,winner:-1});for(let r=0;r<=12;r++)observations.push({cards:[a,b],won:true,winner:r});}
+ const decide=(rs,x)=>rs.find(r=>r.predicate(x))?.action,truth=observations.map(x=>decide(parsed,x));
+ const agrees=rs=>observations.every((x,i)=>decide(rs,x)===truth[i]);
+ let result=parsed;
+ // A default can absorb an identical earlier action only if every possible
+ // intervening condition still leads to the exact same instruction.
+ for(let i=result.length-2;i>=0;i--)if(result[i].action===result.at(-1).action){const candidate=result.filter((_,k)=>k!==i);if(agrees(candidate))result=candidate;}
+ // Union equal actions only when the original ordering is respected on the
+ // same exhaustive truth table. Parentheses are explicit in the new label.
+ for(let i=0;i<result.length-1;i++)for(let k=i+1;k<result.length-1;k++)if(result[i].action===result[k].action){
+  const a=result[i],b=result[k],strip=s=>s.replace(/^Si\s+/i,'').replace(/ au premier tour$/i,'');
+  const merged={condition:'Si ('+strip(a.condition)+') ou ('+strip(b.condition)+')',action:a.action,predicate:x=>a.predicate(x)||b.predicate(x)};
+  const candidate=result.map((r,j)=>j===i?merged:r).filter((_,j)=>j!==k);if(agrees(candidate)){result=candidate;k--;}
+ }
+ return result.map(({condition,action})=>({condition,action}));
+}
+function compactTeachingCondition(condition){
+ // The surrounding heading identifies the first trick explicitly, so
+ // repeated time qualifiers are redundant; never change the action's timing.
+ let s=condition.charAt(0).toUpperCase()+condition.slice(1);
+ s=s.replace(/ au premier tour\b/g,'');
+ s=s.replace(/Si au moins l’une des cartes ((?:[ARDV2-9]|10) ou (?:[ARDV2-9]|10)) est tombée/, 'Si $1 est tombé');
+ s=s.replace(/le premier pli est gagné/g,'le pli est gagné').replace(/le premier pli est perdu/g,'le pli est perdu');
+ s=s.replace(/le (premier|dernier) adversaire (?:a défaussé|défausse)/g,(_,who)=>'défausse du '+(who==='premier'?'1er adversaire':'dernier adversaire'));
+ s=s.replace(/le (premier|dernier) adversaire (?:a fourni|fournit) petit/g,(_,who)=>'petit chez le '+(who==='premier'?'1er adversaire':'dernier adversaire'));
+ s=s.replace(/l’un des adversaires a fourni petit/g,'petit chez l’un des adversaires');
+ s=s.replace(/le (premier|dernier) adversaire fournit ((?:[ARDV2-9]|10)(?: ou (?:[ARDV2-9]|10))*)/g,(_,who,r)=>r+' fourni par le '+(who==='premier'?'1er adversaire':'dernier adversaire'));
+ s=s.replace(/(\b(?:[ARDV]|10|[2-9]))(?: ou ((?:[ARDV]|10|[2-9]))){2,}(?= tombe\b)/g,m=>m.replace(/ ou /g,', ').replace(/, ([^,]+)$/,' ou $1'));
+ // Factor (a ∧ b) ∨ (c ∧ b) only for the explicit shared card-set predicate.
+ const shared=s.match(/^Si \(((?:[ARDV2-9]|10)) tombe et (une carte parmi ([ARDV0-9 /]+) tombe)\) ou \(((?:[ARDV2-9]|10)) tombe et \2\)$/);
+ if(shared)s='Si '+shared[1]+' ou '+shared[4]+' est tombé avec '+shared[3].replace(/ \/ /g,' ou ');
+ s=s.replace(/^Si ((?:[ARDV2-9]|10)) tombe et \(((?:[ARDV2-9]|10)(?: ou (?:[ARDV2-9]|10))+) tombe\)$/,'Si $1 est tombé avec $2');
+ return s;
+}
+function conciseTeachingAction(action,branch=false){
+ // Literal bridge-language equivalents, without collapsing different covers
+ // (e.g. "un honneur" and "une carte supérieure").
+ let text=action.replace(/faire un coup de sonde en tirant (l’As|le Roi|la Dame|le Valet|le 10|le [2-9])/gi,(_,r)=>'tirer '+r+' en coup de sonde')
+  .replace(/\bcouvrir un honneur au plus juste\b/g,'couvrir l’honneur à l’économie')
+  .replace(/\bcouvrir une carte supérieure au plus juste\b/g,'couvrir la carte supérieure à l’économie')
+  .replace(/\bcouvrir au plus juste si possible\b/g,'couvrir à l’économie si possible')
+  .replace(/\bsi le premier adversaire ne fournit pas\b/g,'sur défausse du premier adversaire')
+  .replace(/\bet laisser courir ; prendre avec (l’As|le Roi|la Dame|le Valet) s’il est couvert par (l’As|le Roi|la Dame|le Valet)\b/g,' et laisser courir ; si $2 couvre, prendre avec $1');
+ if(branch)text=text.replace(/\bviser la fourchette ([ARDV0-9]+-[ARDV0-9]+)/g,'viser $1').replace(/^jouer petit depuis /,'petit depuis ').replace(/^jouer petit vers /,'petit vers ').replace(/\bsi le premier adversaire intercale /g,'si le 1er adversaire intercale ').replace(/\bdu premier adversaire\b/g,'du 1er adversaire');
+ return text;
+}
+function compactTeachingLines(lines){
+ // Unrecognized/cached older grammar keeps its original ordered lines.
+ const rules=lines.map(line=>{const m=line.match(/^((?:Si\b.*?|Sinon)), (.+)$/);return m?{condition:m[1],action:m[2]}:null;});
+ if(rules.some(r=>!r))return lines;
+ const compact=compactTeachingRules(rules);return compact.length===1&&/^Sinon$/i.test(compact[0].condition)?[compact[0].action]:compact.map(r=>r.condition+', '+r.action);
+}
 function teachingLineHTML(line,certified){
- const d=certified?nestedTeachingLine(line):null;if(!d)return esc(line);
- const lead=d.lead.replace(/partir d’un petit de /i,m=>m[0]==='P'?'Jouer petit depuis ':'jouer petit depuis ');
+ const d=certified?nestedTeachingLine(line):null;if(!d){const m=certified?line.match(/^((?:Si\b.*?|Sinon)), (.+)$/):null;return esc(m?compactTeachingCondition(m[1])+' : '+conciseTeachingAction(m[2],true):line);}
+ const lead=d.lead.replace(/partir d’un petit de /i,m=>m[0]==='P'?'Jouer petit depuis ':'jouer petit depuis ').replace(/^((?:Si\b.*?|Sinon)), /,(_,c)=>compactTeachingCondition(c)+' : ');
  // Only factor an identical literal covering instruction from every branch.
  // Do not infer sameness from related words (honor vs superior card).
  const covers=d.clauses.map(x=>x.action.match(/^(.*?) ; (couvrir (?:un honneur|une carte supérieure) au plus juste)\.?$/));
  const shared=covers.every(x=>x&&x[2]===covers[0][2])?covers[0][2]:null;
- return '<span>'+esc(lead)+' :</span><ul class="suites-list nested-suites">'+d.clauses.map((x,i)=>'<li>'+esc(teachingCaseLabel(x.condition)+', '+(shared?covers[i][1]+'.':x.action))+'</li>').join('')+'</ul>'+(shared?'<span>Dans tous ces cas, '+esc(shared)+'.</span>':'');
+ const rules=compactTeachingRules(d.clauses);
+ return '<span>'+esc(lead.charAt(0).toUpperCase()+lead.slice(1))+' :</span><ul class="suites-list nested-suites">'+rules.map(x=>'<li>'+esc((rules.length===1&&/^Sinon$/i.test(x.condition)?'':compactTeachingCondition(teachingCaseLabel(x.condition))+' : ')+conciseTeachingAction(shared?x.action.replace(/ ; couvrir (?:un honneur|une carte supérieure) au plus juste\.?$/,'.'):x.action,true))+'</li>').join('')+'</ul>'+(shared?'<span>Dans tous ces cas, '+esc(conciseTeachingAction(shared))+'.</span>':'');
 }
 // A routine return to the sole remaining honor of an original doubleton
 // does not deserve a separate pedagogical instruction. Only suppress the
@@ -506,7 +597,9 @@ function omitRoutineSingletonContinuation(first,lines,d,j){
 }
 function objectiveAdvice(d,j,target){
  const t=d.teaching,hasTeaching=t&&Array.isArray(t.lines)&&t.lines.length;
- let first=hasTeaching?t.title:d.title,lines=(hasTeaching?t.lines.filter(Boolean):[d.continuation].filter(Boolean)).map(clarifyFirstTrick);
+ let first=hasTeaching?t.title:d.title,lines=(hasTeaching?t.lines.filter(Boolean):[d.continuation].filter(Boolean));
+ if(t?.target_policy===true)lines=compactTeachingLines(lines);
+ lines=lines.map(clarifyFirstTrick);
  let reason=hasTeaching&&t.reason?t.reason.replace(/^Conditions de réussite\s*:\s*/,'').replace(/\.$/,'').split(' ; '):[];
  const repartition=reason.findIndex(x=>/^partage \d+\/\d+$/.test(x));
  if(repartition!==-1)reason.push(reason.splice(repartition,1)[0].replace(/^partage /,'répartition '));
@@ -560,30 +653,30 @@ function objectiveAdvice(d,j,target){
   lines=['Si D ou 10 est encore dehors, présenter le 9 en impasse forçante.','Sinon, tirer en tête.'];
  }
  const special=exactExample||cashExample||probeExample||doubleExample||forcedExample;
- if(!special){first=simplifyDoubleFork(simplifyForkLead(omitRoutineFollower(first,d,j),d,j),d,j);if(!lines.length){const fallback=secondRoundFallback(d,j);if(fallback)lines=[fallback];}}
+ if(!special){first=simplifyForcingLead(simplifyDoubleFork(simplifyForkLead(omitRoutineFollower(first,d,j),d,j),d,j),d,j);if(!lines.length){const fallback=secondRoundFallback(d,j);if(fallback)lines=[fallback];}}
  if(!special)lines=omitRoutineSingletonContinuation(first,lines,d,j);
  const common=!special?commonCashRound(d,lines):null;
  const lowerFirst=x=>x.charAt(0).toLowerCase()+x.slice(1);
  const firstLine=cashExample||/^(?:Au premier tour\b|Faire la double impasse\b)/i.test(first)?first:'Au premier tour, '+lowerFirst(first);
  let h=special||!d.success_conditions?reason.length?'<p class="condition-reason"><b>Conditions :</b> '+esc(reason.join(' + '))+'</p>':'':conditionHTML(d.success_conditions);
  if(!h&&d.percent!==100)h='<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>';
- h+='<div class="advice objective-advice"><p>'+esc(firstLine)+'</p>';
+ h+='<div class="advice objective-advice"><p>'+esc(t?.target_policy===true?conciseTeachingAction(firstLine):firstLine)+'</p>';
  if(common){
   h+='<p class="advice-round">Au deuxième tour, '+esc(lowerFirst(common.second))+'</p>';
   if(common.third.length)h+='<details class="advice-round"><summary>Au troisième tour, selon le premier pli (premier cas applicable)</summary><ul class="suites-list">'+common.third.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul></details>';
  }else if(lines.length>1){
-  h+='<div class="advice-round"><p>Au deuxième tour, selon le premier pli'+(exactExample||lines.length===2&&/^Sinon\b/.test(lines[1])?'':' (premier cas applicable)')+' :</p><ul class="suites-list">'+lines.map(line=>'<li>'+teachingLineHTML(line,t?.target_policy===true)+'</li>').join('')+'</ul></div>';
+  h+='<div class="advice-round"><p>Au deuxième tour, selon le premier pli'+(exactExample||lines.length===2&&/^Sinon\b/.test(lines[1])?'':' (dans cet ordre)')+' :</p><ul class="suites-list">'+lines.map(line=>'<li>'+teachingLineHTML(line,t?.target_policy===true)+'</li>').join('')+'</ul></div>';
  }else if(lines.length){
   // Teaching lines can contain an explicit third-tour continuation. Do not
   // recast such text or drop any of its certified conditional instructions.
   const line=lines[0];
   const next=/^Au deuxième tour\b/i.test(line)?line:'Au deuxième tour, '+(/^Si\b/i.test(line)&&!/premier (?:tour|pli)/i.test(line)?'selon le premier pli : ':'')+lowerFirst(line.replace(/^Puis\s+/,''));
-  h+=t?.target_policy===true&&nestedTeachingLine(next)?'<div class="advice-round">'+teachingLineHTML(next,true)+'</div>':'<p class="advice-round">'+esc(next)+'</p>';
+  h+=t?.target_policy===true&&nestedTeachingLine(next)?'<div class="advice-round"><p>Au deuxième tour, selon le premier pli :</p>'+teachingLineHTML(next.replace(/^Au deuxième tour, /,''),true)+'</div>':'<p class="advice-round">'+esc(next)+'</p>';
  }
  if(doubleExample)h+='<p class="advice-round">Au troisième tour, suivre le parcours guidé selon les cartes déjà tombées.</p>';
  h+='</div>';
- if(cashExample||probeExample||doubleExample||forcedExample||hasTeaching&&t.equivalent_follow)h+='<p class="muted">Le parcours guidé peut proposer une suite équivalente.</p>';
- else if(hasTeaching&&t.target_policy)h+='<p class="muted">Le parcours guidé détaille les variantes.</p>';
+ if(cashExample||probeExample||doubleExample||forcedExample||hasTeaching&&t.equivalent_follow)h+='<p class="muted">Suite équivalente possible dans le pli par pli.</p>';
+ else if(hasTeaching&&t.target_policy)h+='<p class="muted">Variantes dans le pli par pli.</p>';
  return h+goalTools(d,d.guide_target);
 }
 function advice(d,direct=false){const t=d.teaching;if(t&&Array.isArray(t.lines)&&t.lines.length)return (direct?'<p class="advice-step">1. Premier coup</p>':'')+'<div class="advice">'+esc(t.title)+'</div>'+(t.reason?'<p class="muted condition-reason">'+esc(t.reason)+'</p>':'')+(t.lines.length>1?'<p class="muted">'+(direct?'2. ':'')+'Après le premier tour, appliquer le premier cas qui convient :</p>':direct?'<p class="advice-step">2. Suite</p>':'')+'<ul class="suites-list">'+t.lines.map(line=>'<li>'+esc(clarifyFirstTrick(line))+'</li>').join('')+'</ul>'+(t.equivalent_follow?'<p class="muted">Le parcours guidé peut proposer une suite équivalente.</p>':t.target_policy?'<p class="muted">Le parcours guidé détaille les variantes.</p>':'')+(direct?goalTools(d,d.guide_target):suite(d,d.guide_target));return (direct?'<p class="advice-step">1. Premier coup</p>':'')+'<div class="advice">'+esc(d.title)+'</div>'+(d.continuation?'<p>'+esc(clarifyFirstTrick(d.continuation))+'</p>':'')+(direct?goalTools(d,d.guide_target):suite(d,d.guide_target))}
