@@ -267,3 +267,10 @@ Le badge MS reste visible sur un objectif qui atteint 100 % sous condition de pe
 ## Révision V65 — rédaction de la garantie conditionnelle
 
 Suppression de la ligne redondante « Le maniement ci-dessous correspond à l’exemple de calcul » dans le bloc de garantie conditionnelle. L’exemple demeure identifié dans le comparateur ; la condition, le risque et le badge MS sont inchangés. La projection pédagogique omet également le retour trivial vers l’honneur devenu sec après une impasse vers un doubleton, uniquement lorsque les observations et les suites exactes confirment ce cas. Le détail reste accessible.
+
+
+## Révision V66 — fluidité et présentation du parcours
+
+Le bouton conserve « Jouer pli par pli » avec chevron et état actif vert. Ouverture progressive et défilement doux, titre Objectif, suppression de la phrase sur les rentrées (hypothèse de calcul inchangée). Les cartes actives et passives utilisent des cases de dimensions identiques ; les emplacements des cartes impossibles sont invisibles mais réservés. La première carte choisie apparaît immédiatement en attendant le calcul exact. Sur ordinateur, le retour arrière est aligné sous Est à côté de la main basse ; la saisie clavier reste sur mobile. Suppression du qualificatif redondant « suite optimale » de l'autre départ.
+
+Recette Chromium 1280 et 320 px : mêmes coordonnées et dimensions des mains et des cases avant/après premier clic, réponse adverse et retour arrière ; sur ordinateur, les cinq cartes adverses et la chicane tiennent sur une seule ligne dans le cas R9/AXxxxx. Tests d’ouverture/fermeture/réouverture, couleurs, clavier responsive et absence de débordement. Le moteur, les probabilités, les conditions et le cache restent identiques.
