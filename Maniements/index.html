@@ -619,15 +619,30 @@ async function beginGuide(j,target,origin){
  if(guideState)closeGuide(guideState,false);
  guideState={n:j.north,s:j.south,target,safety,guaranteed,observed:[],confirmed:[],origin,request:0,last:null};syncGuideButtons();await guideMove();
 }
+function guideDiagram(cards,number,active=null,primary=false){
+ const positions=['north','east','south','west'],label=['Haut','Est','Bas','Ouest'];
+ const slots=positions.map((position,p)=>{
+  const at=cards.findIndex(([seat])=>seat===p),played=at>=0,card=played?cards[at][1]:null,turn=p===active;
+  const rank=played?(card==='chicane'?'–':card):turn?'…':'';
+  const desc=label[p]+(played?' : '+(card==='chicane'?'chicane':card)+', carte '+(at+1):turn?' : à fournir':' : en attente');
+  return '<span class="guide-card guide-seat-'+position+(p%2===0?' ours':'')+(played?' played':' empty')+(turn?' active':'')+'" aria-label="'+esc(desc)+'" data-seat="'+p+'"><small>'+label[p]+'</small><span class="guide-rank">'+esc(rank)+(played?'<sup class="guide-play-order">'+(at+1)+'</sup>':'')+'</span></span>';
+ }).join('');
+ const leader=cards.length?label[cards[0][0]]:'';
+ return '<div class="guide-trick'+(primary?' guide-current':'')+'" aria-label="Pli '+number+'"><b>Pli '+number+'</b><div class="guide-trick-cards" role="group" aria-label="Diagramme du pli '+number+'">'+slots+'<span class="guide-diagram-center">'+(leader?'Départ :<br>'+leader:'')+'</span></div></div>';
+}
 function guideHTML(g,j,message=''){
  let h='<div class="box"><div class="guide-heading"><h3>'+(g.safety?'Parcours de sécurité':'Parcours guidé')+(g.target?' · '+lev(g.target):'')+'</h3><button id="closeGuide" aria-label="Fermer le parcours guidé">Fermer ×</button></div><p class="muted">Rentrées extérieures supposées disponibles ; le départ peut changer de main à chaque pli.</p>';
- if(j){h+='<p class="guide-counter">'+lev(j.won)+' gagnée'+(j.won===1?'':'s')+(g.target?' · objectif : '+lev(g.target):'')+(g.safety?' · garantit '+lev(g.guaranteed):'')+'</p><div class="guide-plays">';
- for(let i=0;i<j.history.length;i+=4){h+='<div class="guide-trick"><b>Pli '+(1+i/4)+'</b><div class="guide-trick-cards">'+j.history.slice(i,i+4).map(([p,c])=>'<span class="guide-card'+(p%2===0?' ours':'')+'"><small>'+esc(compassShort[p])+'</small><span class="guide-rank">'+esc(c==='chicane'?'–':c)+'</span></span>').join('')+'</div></div>'}
- h+='</div>';
+ let past='';
+ if(j){const tricks=[];for(let i=0;i<j.history.length;i+=4)tricks.push(j.history.slice(i,i+4));
+ const latest=tricks.pop(),number=tricks.length+1;
+ h+='<p class="guide-counter">'+lev(j.won)+' gagnée'+(j.won===1?'':'s')+(g.target?' · objectif : '+lev(g.target):'')+(g.safety?' · garantit '+lev(g.guaranteed):'')+'</p>';
+ h+='<div class="guide-live">'+guideDiagram(latest||[],number,j.finished?null:j.seat,true)+'<div class="guide-live-actions">';
  if(j.finished)h+='<b>Terminé : '+lev(j.won)+'.</b>';
  else h+='<span class="guide-choice-label">Carte fournie par '+esc(compass[j.seat])+'</span><div class="guide-choices">'+(j.legal||[]).map(c=>'<button type="button" class="observed-card" data-card="'+esc(c)+'" aria-label="'+esc(c==='chicane'?'Chicane':c)+'">'+esc(c==='chicane'?'Chicane':c)+'</button>').join('')+'</div><details class="suite"><summary>Saisie clavier</summary><label for="defcard">Carte fournie (– si chicane)</label><input id="defcard" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="width:7em"><button id="submitCard">Continuer</button></details>';
+ h+='</div></div>';
+ if(tricks.length){past='<div class="guide-past"><h4>Plis précédents</h4><div class="guide-plays">'+tricks.map((cards,i)=>guideDiagram(cards,i+1)).join('')+'</div></div>';}
  }
- h+='<p class="guide-state '+(message?'error':'muted')+'" aria-live="polite">'+esc(message)+'</p><div class="guide-controls">'+(g.observed.length?'<button id="undoGuide">Revenir d’une carte</button>':'')+(!j&&message?'<button id="retryGuide">Réessayer</button>':'')+'</div></div>';return h
+ h+='<p class="guide-state '+(message?'error':'muted')+'" aria-live="polite">'+esc(message)+'</p><div class="guide-controls">'+(g.observed.length?'<button id="undoGuide">Revenir d’une carte</button>':'')+(!j&&message?'<button id="retryGuide">Réessayer</button>':'')+'</div>'+past+'</div>';return h
 }
 function bindGuideControls(box,g,busy=false){
  box.querySelector('#closeGuide').onclick=()=>closeGuide(g);const back=box.querySelector('#undoGuide');if(back)back.onclick=()=>{g.observed.pop();guideMove()};const retry=box.querySelector('#retryGuide');if(retry)retry.onclick=()=>guideMove();
