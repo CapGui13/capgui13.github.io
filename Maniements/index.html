@@ -795,10 +795,18 @@ function objectiveHTML(j,progress=false,preferred=null){
    if(g.relevant.some(t=>t.target===Number(target))||row.min===row.max)continue;
    const boundPct=v=>v===0?'0 %':v===100?'100 %':goalPct(v);
    const values=row.complete?boundPct(row.min).replace(/ %$/,'')+' à '+boundPct(row.max):boundPct(row.min)+' et '+boundPct(row.max)+' constatés';
-   h+='<p class="boundary-notice"><b>Au moins '+esc(lev(Number(target)))+' :</b> '+esc(values)+' selon les petites cartes.</p>';
+   // A hidden threshold has no selectable detail panel: show the exact
+   // possession condition inline only when the complete proof identifies it.
+   const rule=boundaryGuaranteeCondition(row,a,b);
+   const other=row.variants.filter(v=>v.value!==BOUNDARY_DEN).map(v=>100*v.value/BOUNDARY_DEN);
+   const text=rule&&other.length?'100 % avec '+rule+' ; sinon '+(Math.min(...other)===Math.max(...other)?boundPct(other[0]):formatRange(Math.min(...other),Math.max(...other)))+'.':values+' selon les petites cartes.';
+   h+='<p class="boundary-notice"><b>Au moins '+esc(lev(Number(target)))+' :</b> '+esc(text)+'</p>';
   }
  }
- if(!progress)for(const [target,gap] of Object.entries(alerts).sort((a,b)=>Number(b[0])-Number(a[0])))if(!g.relevant.some(t=>t.target===Number(target)))h+='<p class="spot-warning hidden-goal-warning"><b>Au moins '+lev(Number(target))+' :</b> '+esc(spotAlertText(gap))+'</p>';
+ if(!progress)for(const [target,gap] of Object.entries(alerts).sort((a,b)=>Number(b[0])-Number(a[0])))if(!g.relevant.some(t=>t.target===Number(target))){
+  const hasNotice=boundary[target]&&boundary[target].min!==boundary[target].max;
+  h+='<p class="spot-warning hidden-goal-warning">'+(hasNotice?'':'<b>Au moins '+lev(Number(target))+' :</b> ')+esc(hasNotice?'Le maniement optimal peut changer (écart constaté entre deux réalisations : '+Number(gap).toFixed(2).replace('.',',')+' points).':spotAlertText(gap))+'</p>';
+ }
  for(const t of g.relevant){h+='<div class="goal objective-goal'+(t.target===selected?' selected':'')+'" id="goalpanel'+t.target+'" data-goal="'+t.target+'"><div class="head"><b>Pour faire '+lev(t.target)+'</b><span class="num" id="goal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span>'+boundaryBadge(t)+'</div><div id="detailgoal'+t.target+'">'+(t.percent===null||progress?'':goalDetail(t,j,guaranteeDetail(t)))+'</div></div>';}
  return h;
 }
