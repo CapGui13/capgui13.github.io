@@ -176,7 +176,6 @@ input[aria-invalid="true"]{border-color:#f3b2b2;outline-color:#f3b2b2}
 #advancedTable .best-match::after{content:" · optimal";font-size:.7rem;font-weight:600}
 .calc-status{display:flex;align-items:center;gap:8px;justify-content:center;flex-wrap:wrap;font-size:.84rem;margin:5px 0}
 .calc-status button,.work-cancel{min-height:34px;padding:5px 10px}
-.work-time{display:block;color:var(--muted);font-size:.77rem;line-height:1.45;font-variant-numeric:tabular-nums;text-align:center;max-width:100%;overflow-wrap:anywhere}
 @media(max-width:600px){.calc-status button,.work-cancel{min-height:44px}}
 /* Keep the single gradient anchored at the top even when the form is empty. */
 html{min-height:100%;background:var(--bg)}
@@ -365,6 +364,54 @@ function omitRoutineFollower(first,d,j){
  // actual higher-card unblock/exception in the original text and guide.
  return p[1]+'.';
 }
+// A fork is concise only when the exact first-round witness covers at
+// economy for every possible defender card, and takes the upper card on
+// a discard. Do not remove a nonstandard cover, duck, unblock or exception.
+function simplifyForkLead(first,d,j){
+ const match=first.match(/^Jouer petit vers (l’As|le Roi|la Dame|le Valet|le 10|le [2-9]) ; jouer (l’As|le Roi|la Dame|le Valet|le 10|le [2-9]) de l’autre main si le deuxième joueur fournit .+ ou ne fournit pas\.$/);
+ if(!match||!Array.isArray(d.suites?.first)||!d.suites.first.length)return first;
+ const low=educationalNames.indexOf(match[1]),high=educationalNames.indexOf(match[2]);
+ if(low<0||high<=low)return first;
+ const holdings=[j.north,j.south].map(x=>(String(x).match(/10|[ARDV2-9]/g)||[]).map(r=>educationalRanks.indexOf(r)));
+ const owner=holdings.findIndex(h=>h.includes(low)&&h.includes(high));
+ if(owner<0||!holdings[1-owner].some(r=>r<low))return first;
+ const missing=educationalRanks.map((_,r)=>r).filter(r=>!holdings.flat().includes(r));
+ if(!missing.some(r=>r>low&&r<high)||missing.some(r=>r>high))return first;
+ const expected=new Set([-1,...missing]),seen=new Set();
+ for(const row of d.suites.first){
+  if(!Array.isArray(row.cards)||!row.cards.length)return first;
+  for(const card of row.cards){
+   if(!expected.has(card)||seen.has(card)||row.reply!==(card===-1||card>low?high:low))return first;
+   seen.add(card);
+  }
+ }
+ if(seen.size!==expected.size)return first;
+ return 'Jouer vers la fourchette '+educationalRanks[high]+'-'+educationalRanks[low]+'.';
+}
+// For a double fork the economical cover is the lowest member beating
+// the defender's card. Require the complete witness, including voids,
+// and a named starting hand with a small card below the lowest member.
+function simplifyDoubleFork(first,d,j){
+ const match=first.match(/^Partir d’un petit de ([ARDV0-9]+) ; mettre (l’As|le Roi|la Dame|le Valet|le 10|le [2-9]) si le premier adversaire fournit petit\.$/);
+ if(!match||!Array.isArray(d.suites?.first)||!d.suites.first.length)return first;
+ const pair=[j.north,j.south],source=pair.indexOf(match[1]);
+ if(source<0)return first;
+ const holdings=pair.map(x=>(String(x).match(/10|[ARDV2-9]/g)||[]).map(r=>educationalRanks.indexOf(r)));
+ const low=educationalNames.indexOf(match[2]),replies=[...new Set(d.suites.first.map(r=>r.reply))].sort((a,b)=>a-b);
+ if(replies.length!==3||replies[0]!==low||!replies.every(r=>holdings[1-source].includes(r))||!holdings[source].some(r=>r<low))return first;
+ const missing=educationalRanks.map((_,r)=>r).filter(r=>!holdings.flat().includes(r));
+ if(missing.some(r=>r>replies[2])||!missing.some(r=>r>replies[0]&&r<replies[1])||!missing.some(r=>r>replies[1]&&r<replies[2]))return first;
+ const expected=new Set([-1,...missing]),seen=new Set();
+ for(const row of d.suites.first){
+  if(!Array.isArray(row.cards)||!row.cards.length)return first;
+  for(const card of row.cards){
+   if(!expected.has(card)||seen.has(card)||row.reply!==replies.find(r=>r>card))return first;
+   seen.add(card);
+  }
+ }
+ if(seen.size!==expected.size)return first;
+ return 'Jouer petit vers la double fourchette '+replies.slice().reverse().map(r=>educationalRanks[r]).join('-')+' et couvrir à l’économie.';
+}
 function objectiveAdvice(d,j,target){
  const t=d.teaching,hasTeaching=t&&Array.isArray(t.lines)&&t.lines.length;
  let first=hasTeaching?t.title:d.title,lines=(hasTeaching?t.lines.filter(Boolean):[d.continuation].filter(Boolean)).map(clarifyFirstTrick);
@@ -421,7 +468,7 @@ function objectiveAdvice(d,j,target){
   lines=['Si D ou 10 est encore dehors, présenter le 9 en impasse forçante.','Sinon, tirer en tête.'];
  }
  const special=exactExample||cashExample||probeExample||doubleExample||forcedExample;
- if(!special){first=omitRoutineFollower(first,d,j);if(!lines.length){const fallback=secondRoundFallback(d,j);if(fallback)lines=[fallback];}}
+ if(!special){first=simplifyDoubleFork(simplifyForkLead(omitRoutineFollower(first,d,j),d,j),d,j);if(!lines.length){const fallback=secondRoundFallback(d,j);if(fallback)lines=[fallback];}}
  const common=!special?commonCashRound(d,lines):null;
  const lowerFirst=x=>x.charAt(0).toLowerCase()+x.slice(1);
  const firstLine=cashExample||/^(?:Au premier tour\b|Faire la double impasse\b)/i.test(first)?first:'Au premier tour, '+lowerFirst(first);
@@ -579,27 +626,23 @@ function progressValue(el,label,done,total){
   el.classList.add('determinate');el.setAttribute('aria-valuemin','0');el.setAttribute('aria-valuemax',String(total));el.setAttribute('aria-valuenow',String(done));el.firstElementChild.style.width=(100*done/total)+'%';
  }else{el.classList.remove('determinate');for(const attr of ['aria-valuemin','aria-valuemax','aria-valuenow'])el.removeAttribute(attr);el.firstElementChild.style.width=''}
 }
-let centralClock=null;
-function stopCentralClock(){centralClock?.stop();centralClock=null;}
-function clearWork(){stopCentralClock();centralWork.hidden=true;centralWork.innerHTML='';out.removeAttribute('aria-busy')}
-function workStatus(label,onCancel){
- stopCentralClock();centralWork.hidden=false;out.setAttribute('aria-busy','true');
- centralWork.innerHTML='<div class="calc-status"><span id="workLabel" role="status" aria-live="polite">'+esc(label)+'</span>'+progressHTML('Calcul en cours')+'<span class="work-time"></span><button id="cancelWork">Annuler</button></div>';
- centralClock=startWorkClock(centralWork.querySelector('.work-time'));
- centralWork.querySelector('#cancelWork').onclick=onCancel
+function clearWork(){centralWork.hidden=true;centralWork.innerHTML='';out.removeAttribute('aria-busy')}
+function workStatus(){
+ centralWork.hidden=false;out.setAttribute('aria-busy','true');
+ centralWork.innerHTML='<div class="calc-status"><span id="workLabel" role="status" aria-live="polite">Calcul en cours</span>'+progressHTML('Calcul en cours')+'</div>';
 }
-function workLabel(text,done,total){const label=centralWork.querySelector('#workLabel');if(label&&label.textContent!==text)label.textContent=text;progressValue(centralWork.querySelector('.work-progress'),Number.isInteger(total)?'Objectifs prouvés':'Calcul en cours',done,total)}
-function retryStatus(text,onRetry){stopCentralClock();centralWork.hidden=false;out.removeAttribute('aria-busy');centralWork.innerHTML='<div class="calc-status"><span role="status">'+esc(text)+'</span><button id="retryWork">Reprendre</button></div>';centralWork.querySelector('#retryWork').onclick=onRetry}
-function showWorkError(j,deep){stopCentralClock();centralWork.hidden=false;out.removeAttribute('aria-busy');centralWork.innerHTML='<div class="calc-status"><span class="error" role="alert">'+esc(j.error)+'</span>'+(j.complexity&&!deep?' <button id="deep">Poursuivre le calcul</button>':'')+'</div>';const button=centralWork.querySelector('#deep');if(button)button.onclick=()=>go(true)}
+function workLabel(done,total){if(done>0)progressValue(centralWork.querySelector('.work-progress'),'Calcul en cours',done,total)}
+function retryStatus(text,onRetry){centralWork.hidden=false;out.removeAttribute('aria-busy');centralWork.innerHTML='<div class="calc-status"><span role="status">'+esc(text)+'</span><button id="retryWork">Reprendre</button></div>';centralWork.querySelector('#retryWork').onclick=onRetry}
+function showWorkError(j,deep){centralWork.hidden=false;out.removeAttribute('aria-busy');centralWork.innerHTML='<div class="calc-status"><span class="error" role="alert">'+esc(j.error)+'</span>'+(j.complexity&&!deep?' <button id="deep">Poursuivre le calcul</button>':'')+'</div>';const button=centralWork.querySelector('#deep');if(button)button.onclick=()=>go(true)}
 async function calculateMax(j,my){
  const box=out.querySelector('#pendingmax');if(!box||my!==seq)return;const task=childWork();
- box.innerHTML='<p class="muted">Calcul exact de la moyenne en cours… <button class="work-cancel">Annuler</button></p><span class="work-time"></span>';box.querySelector('button').onclick=task.abort;const timing=startWorkClock(box.querySelector('.work-time'));
+ box.innerHTML='<p class="muted">Calcul exact de la moyenne en cours… <button class="work-cancel">Annuler</button></p>'+progressHTML('Calcul en cours');box.querySelector('button').onclick=task.abort;
  const retry=label=>{box.innerHTML='<p class="muted">'+esc(label)+'</p><button id="calcmax">Calculer la meilleure ligne statistique</button>';box.querySelector('button').onclick=()=>calculateMax(j,my)};
- try{const r=await apiFetch('/api/joint?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();if(my!==seq||!box.isConnected)return;if(!r.ok){retry('Moyenne non aboutie dans le délai. Les objectifs prouvés restent exacts.');return;}box.innerHTML=maxHTML(x);bindGuides(box,j);}catch(e){if(my===seq&&box.isConnected)retry(e.name==='AbortError'?'Moyenne interrompue ; les objectifs prouvés restent exacts.':'Calcul de la moyenne interrompu.');}finally{timing.stop();task.cleanup()}
+ try{const r=await apiFetch('/api/joint?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();if(my!==seq||!box.isConnected)return;if(!r.ok){retry('Moyenne non aboutie dans le délai. Les objectifs prouvés restent exacts.');return;}box.innerHTML=maxHTML(x);bindGuides(box,j);}catch(e){if(my===seq&&box.isConnected)retry(e.name==='AbortError'?'Moyenne interrompue ; les objectifs prouvés restent exacts.':'Calcul de la moyenne interrompu.');}finally{task.cleanup()}
 }
 async function recoverTargets(j,my){
  const pending=goalState(j.curve).relevant.filter(t=>t.percent===null);if(!pending.length)return;const task=childWork();
- workStatus('Recherche des '+pending.length+' objectif'+(pending.length===1?' restant':'s restants')+'…',task.abort);
+ workStatus();
  try{
   const r=await apiFetch('/api/recover?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();
   if(my!==seq)return;if(!r.ok||!Array.isArray(x.curve))throw Error('recovery');
@@ -693,22 +736,14 @@ async function go(deep=false,fromHistory=false){
    clearWork();rememberRecent(a,b,cached);render(cached);return;
   }
  }
- freezeResults();out.innerHTML='';thawResults(true);let progressBusy=false,complete=false,hasProgress=false;
- const cancel=()=>{
-  if(my!==seq||complete)return;++seq;controller.abort();apiFetch('/api/cancel?client='+client+'&generation='+seq).catch(()=>{});
-  thawResults();retryStatus(hasProgress?'Calcul arrêté ; les chiffres affichés sont les seuls déjà prouvés.':'Calcul arrêté.',()=>go(deep));
- };
- workStatus('Préparation du moteur…',cancel);
+ freezeResults();out.innerHTML='';thawResults(true);let progressBusy=false,complete=false;
+ workStatus();
  const tick=setInterval(async()=>{
   if(my!==seq||progressBusy)return;progressBusy=true;
   try{
-   const info=await (await apiFetch('/api/status')).json();const j=await (await apiFetch('/api/progress?client='+client+'&generation='+my)).json();
+   const j=await (await apiFetch('/api/progress?client='+client+'&generation='+my)).json();
    if(my!==seq||complete)return;
-   if(info.ready)centralClock?.ready();
-   if(j.curve){hasProgress=hasProgress||j.curve.some(t=>t.percent!==null);const proven=j.curve.filter(t=>t.percent!==null).length;
-    workLabel('Objectifs prouvés : '+proven+' / '+total,proven,total);centralClock?.observe(j.curve.length,total);
-    if(j.curve.length)out.innerHTML='<section class="box stats"><b>Calcul exact en cours…</b><p class="muted">'+esc(j.north)+' / '+esc(j.south)+'</p>'+objectiveHTML(j,true)+'</section>';
-   }else workLabel(info.ready?'Calcul exact en cours…':'Chargement du moteur…');
+   if(j.curve){const proven=j.curve.filter(t=>t.percent!==null).length;workLabel(proven,total);}
   }catch(e){}finally{progressBusy=false}
  },350);
  try{
@@ -849,10 +884,10 @@ function bindGuideControls(box,g,busy=false){
  const input=box.querySelector('#defcard');if(input){bindCardInput(input);box.querySelector('#submitCard').onclick=()=>next(input.value.trim());input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!composingInputs.has(input))next(input.value.trim())}}
 }
 async function guideMove(){
- const box=out.querySelector('#guidebox'),g=guideState;if(!box||!g)return;const request=++g.request;box.hidden=false;box.innerHTML=guideHTML(g,g.last);box.querySelector('.guide-state').textContent='Calcul de la suite exacte…';box.querySelector('.guide-state').insertAdjacentHTML('afterend','<span class="work-time"></span>');const timing=startWorkClock(box.querySelector('.work-time'));bindGuideControls(box,g,true);if(!g.last)box.scrollIntoView({block:'nearest'});
+ const box=out.querySelector('#guidebox'),g=guideState;if(!box||!g)return;const request=++g.request;box.hidden=false;box.innerHTML=guideHTML(g,g.last);box.querySelector('.guide-state').textContent='Calcul de la suite exacte…';box.querySelector('.guide-state').insertAdjacentHTML('afterend',progressHTML('Calcul en cours'));bindGuideControls(box,g,true);if(!g.last)box.scrollIntoView({block:'nearest'});
  try{const {ok,j}=await getGuideResponse(g);if(g!==guideState||request!==g.request||!box.isConnected)return;if(!ok){g.observed=[...g.confirmed];box.innerHTML=guideHTML(g,g.last,j.error);bindGuideControls(box,g);return;}
  const initial=!g.last;g.last=j;g.confirmed=[...g.observed];box.innerHTML=guideHTML(g,j);bindGuideControls(box,g);if(initial)box.querySelector('.guide-table')?.scrollIntoView({block:'nearest'});(box.querySelector('.observed-card:not(:disabled)')||box.querySelector('#undoGuide')||box.querySelector('#closeGuide'))?.focus({preventScroll:true});
- }catch(e){if(g===guideState&&request===g.request&&box.isConnected){g.observed=[...g.confirmed];box.innerHTML=guideHTML(g,g.last,'Calcul interrompu.');bindGuideControls(box,g)}}finally{timing.stop()}
+ }catch(e){if(g===guideState&&request===g.request&&box.isConnected){g.observed=[...g.confirmed];box.innerHTML=guideHTML(g,g.last,'Calcul interrompu.');bindGuideControls(box,g)}}
 }
 function scanHTML(j){
  const all=j.total,exact=(i)=>j.curve_counts[i]===all;
@@ -914,14 +949,14 @@ async function scanX(a,b,quick=false,withMean=false){
  else el.innerHTML=(quick?'Comparaison rapide…':'Comparaison en cours… <button class="work-cancel">Annuler</button>');
  const stop=el.querySelector('.work-cancel');if(stop)stop.onclick=task.abort;
  const meter=document.createElement('span');meter.className='muted';el.append(meter);
- el.insertAdjacentHTML('beforeend',progressHTML('Comparaison en cours')+'<span class="work-time"></span>');const timing=startWorkClock(el.querySelector('.work-time'),{budget:quick?1800:75000});const bar=el.querySelector('.work-progress');el.setAttribute('aria-busy','true');
- const tick=setInterval(async()=>{if(my!==seq||!meter.isConnected)return;try{const info=await (await apiFetch('/api/status')).json();if(info.ready)timing.ready();const p=await (await apiFetch('/api/progress?client='+client+'&generation='+my)).json();if(p.kind==='scan'&&my===seq&&meter.isConnected){meter.textContent=' · '+p.groups_done+'/'+p.groups+' classes prouvées ('+p.tested+'/'+p.total+' réalisations examinées)';progressValue(bar,'Classes de calcul prouvées',p.groups_done,p.groups);timing.observe(p.groups_done,p.groups)}}catch(_){}},500);
+ el.insertAdjacentHTML('beforeend',progressHTML('Comparaison en cours'));const bar=el.querySelector('.work-progress');el.setAttribute('aria-busy','true');
+ const tick=setInterval(async()=>{if(my!==seq||!meter.isConnected)return;try{const p=await (await apiFetch('/api/progress?client='+client+'&generation='+my)).json();if(p.kind==='scan'&&my===seq&&meter.isConnected){meter.textContent=' · '+p.groups_done+'/'+p.groups+' classes prouvées ('+p.tested+'/'+p.total+' réalisations examinées)';progressValue(bar,'Classes de calcul prouvées',p.groups_done,p.groups);}}catch(_){}},500);
 
  try{const r=await apiFetch('/api/scan?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(quick?'&quick=1':'')+(withMean?'':'&objectives_only=1'),{signal:task.signal}),j=await r.json();if(my!==seq||!el.isConnected)return;if(!r.ok){if(scanView){const saved=scanView;displayScan(saved.a,saved.b,saved.result,saved.expanded);el.insertAdjacentHTML('afterbegin','<p>'+esc(j.error)+'</p>')}else el.textContent=j.error;return;}if(withMean&&scanView&&scanView.a===a&&scanView.b===b){
   const prev=scanView.result;
   for(let i=0;i<prev.curve_counts.length;i++)if(prev.curve_counts[i]===prev.total&&j.curve_counts[i]<j.total){j.curve[i]=prev.curve[i];j.curve_counts[i]=prev.curve_counts[i];j.curve_examples[i]=prev.curve_examples[i]}
   j.tested=Math.max(j.tested,prev.tested);j.rank_effects=prev.rank_effects;j.equivalence_groups=prev.equivalence_groups;
- }displayScan(a,b,j,!quick)}catch(e){if(my===seq&&el.isConnected){if(scanView){const saved=scanView;displayScan(saved.a,saved.b,saved.result,saved.expanded);el.insertAdjacentHTML('afterbegin','<p>Comparaison interrompue ; résultats précédents conservés.</p>')}else el.textContent='Comparaison interrompue.'}}finally{clearInterval(tick);timing.stop();task.cleanup();if(my===seq&&btn.isConnected){btn.disabled=false;el.removeAttribute('aria-busy')}}
+ }displayScan(a,b,j,!quick)}catch(e){if(my===seq&&el.isConnected){if(scanView){const saved=scanView;displayScan(saved.a,saved.b,saved.result,saved.expanded);el.insertAdjacentHTML('afterbegin','<p>Comparaison interrompue ; résultats précédents conservés.</p>')}else el.textContent='Comparaison interrompue.'}}finally{clearInterval(tick);task.cleanup();if(my===seq&&btn.isConnected){btn.disabled=false;el.removeAttribute('aria-busy')}}
 }
 
 function invalidateInput(){clearTimeout(guideWarmTimer);guideWarm=null;if(guideState)closeGuide(guideState,false);++seq;if(controller)controller.abort();apiFetch('/api/cancel?client='+client+'&generation='+seq).catch(()=>{});freezeResults();}
