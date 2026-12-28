@@ -202,7 +202,7 @@ class FrontierSolver:
   tails=self.fractions(v);score=sum(tails)
   return ((tails[target-1],) if target else ())+(score,tuple(reversed(tails)),v)
 
- def witness(self,target=None,first_action=None,max_depth=None):
+ def witness(self,target=None,first_action=None,max_depth=None,observed=None):
   """Produce one public-history strategy, with proof vector maintained through every branch.
   A target tie prefers the greatest mean, then higher survival tails; a mean tie
   prefers higher targets. Decisions use a public state and proof vector selected
@@ -212,6 +212,7 @@ class FrontierSolver:
    seat=0 if first_action[0]=='N' else 2;r=RANKS.index(first_action.split(':')[1]);vectors=self.branch(self.root,seat,r)
   else:vectors=self.frontier(self.root)
   v=max(vectors,key=lambda x:self.preference(x,target));policy={};chosen={};proof={};bud=[0];reply_defaults={}
+  seen=None if observed is None else tuple(observed_rank(x) for x in observed)
   def child_requirement(branch_vector,st,seat,r):
    nxt,gain=self.advance(st,seat,r)
    return nxt,(branch_vector>>self.N if gain else branch_vector)
@@ -242,7 +243,7 @@ class FrontierSolver:
    if r==master or (r>=11 and not ((self.m&~(ws|es))>> (r+1))):return (0,-r,hand.bit_count())
    if r<=6:return (1 if other>hand else 2,hand.bit_count(),r)
    return (3,-r,hand.bit_count())
-  def visit(st,need,hist):
+  def visit(st,need,hist,reply_only=False):
    if max_depth is not None and len(hist)>=max_depth:return
    bud[0]+=1
    if bud[0]&1023==0:self.check_budget()
@@ -265,15 +266,31 @@ class FrontierSolver:
     seat,r,vv=choice;policy[hist]=(seat,r)
     if pos==2 and hist[-1][1]>=0:
      entry=(hist[-1][1],(seat,r));prev=reply_defaults.get(hist[:-1]);reply_defaults[hist[:-1]]=min(entry,prev) if prev else entry
+    if reply_only:return
     next_st,next_need=child_requirement(vv,st,seat,r);visit(next_st,next_need,hist+((seat,r),))
    else:
-    for seat,r,legal in self.defender_moves(st,b):
+    # The guide needs one public trajectory, not the factorial tree.
+    # Earlier sibling responses within this trick preserve the same tie
+    # preference for low cards and a void without exploring their subtrees.
+    idx=-1;moves=self.defender_moves(st,b)
+    if seen is not None:
+     idx=sum(p%2 for p,_ in hist)
+     if idx>=len(seen):return
+     moves=list(moves)
+     if not any(r==seen[idx] for _,r,_ in moves):raise ValueError('Cette carte ne peut pas être jouée après les cartes déjà fournies.')
+    for seat,r,legal in moves:
+     if seen is not None and r!=seen[idx] and pos!=1:continue
      key=st,need,seat,r;vv=proof.get(key)
      if vv is None:
       req=need&(legal*self.rep);options=[x for x in self.branch(st,seat,r) if dominates(x,req)]
       if not options:raise AssertionError('no defender proof')
       vv=max(options,key=lambda x:self.preference(x,target));proof[key]=vv
-     next_st,next_need=child_requirement(vv,st,seat,r);visit(next_st,next_need,hist+((seat,r),))
+     next_st,next_need=child_requirement(vv,st,seat,r)
+     if seen is not None and r!=seen[idx]:
+      visit(next_st,next_need,hist+((seat,r),),reply_only=True)
+      continue
+     visit(next_st,next_need,hist+((seat,r),))
+     if seen is not None:break
   visit(self.root,v,());return {'policy':policy,'value':v,'tails':self.fractions(v),'mean':Fraction(self.score(v),self.denom),'nodes':bud[0]}
 
 
@@ -2412,12 +2429,13 @@ class Dictionary:
      else:
       e=self.last[2] if self.last and self.last[:2]==(a,b) else FrontierSolver(a,b,max_seconds=60,max_states=500000,max_frontier=40000,max_pairs=3000000)
       e.deadline=time.perf_counter()+60;e.cancelled=None;e.solve()
-      w=e.witness(target or None);item=('frontier',e,w['policy'])
+      item=('frontier',e,None)
     if len(self.guides)>=3:self.guides.pop(next(iter(self.guides)))
     self.guides[key]=item
   mode,e,proof=item;st=e.root;hist=();pending=list(observed);won=0
   e.deadline=time.perf_counter()+60;e.cancelled=None
   need=proof if mode=='joint' else int(proof['need']) if mode=='safety' else None
+  if mode=='frontier':proof=e.witness(target or None,observed=observed)['policy']
   while True:
    if st[7]==0 and not(st[0]|st[1]):
     if pending:raise ValueError('La couleur est terminée.')
