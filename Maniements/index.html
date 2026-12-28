@@ -499,7 +499,7 @@ function objectiveHTML(j,progress=false,preferred=null){
 function bindObjectives(container){
  for(const btn of container.querySelectorAll('.goal-choice:not(:disabled)'))btn.onclick=()=>{
   const selected=btn.dataset.selectGoal;
-  if(guideState&&guideState.target!==Number(selected))closeGuide(guideState,false);
+  if(guideState&&guideState.origin?.closest('.objective-goal')?.dataset.goal!==selected)closeGuide(guideState,false);
   for(const b of container.querySelectorAll('.goal-choice'))b.setAttribute('aria-pressed',String(b===btn));
   for(const panel of container.querySelectorAll('.objective-goal'))panel.classList.toggle('selected',panel.dataset.goal===selected);markAdvanced();
  };
@@ -603,7 +603,7 @@ async function recoverTargets(j,my){
   const r=await apiFetch('/api/recover?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();
   if(my!==seq)return;if(!r.ok||!Array.isArray(x.curve))throw Error('recovery');
   j.curve=j.curve.map(t=>t.percent===null?(x.curve.find(row=>row.target===t.target&&row.percent!==null)||t):t);
-  const box=out.querySelector('#objectives');if(!box)return;const preferred=Number(box.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal);const focused=box.contains(document.activeElement)?document.activeElement?.dataset.selectGoal:null;box.innerHTML=objectiveHTML(j,false,preferred);bindObjectives(box);bindGuides(box,j);reconcileGuideOrigin();markAdvanced();if(scanView)showScanRanges(scanView.result);if(focused)box.querySelector('[data-select-goal="'+focused+'"]')?.focus();
+  const box=out.querySelector('#objectives');if(!box)return;const preferred=Number(box.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal);const focused=box.contains(document.activeElement)?document.activeElement?.dataset.selectGoal:null;const guidebox=out.querySelector('#guidebox');if(guidebox&&box.contains(guidebox))out.append(guidebox);box.innerHTML=objectiveHTML(j,false,preferred);bindObjectives(box);bindGuides(box,j);reconcileGuideOrigin();markAdvanced();if(scanView)showScanRanges(scanView.result);if(focused)box.querySelector('[data-select-goal="'+focused+'"]')?.focus();
   for(const t of goalState(j.curve).relevant.filter(t=>t.percent===null))setGoalStatus(t.target,'Non abouti dans le délai');
   if(goalState(j.curve).unresolved)retryStatus('Certains objectifs restent non conclus.',()=>recoverTargets(j,my));else clearWork();
  }catch(e){if(my===seq){for(const t of pending)setGoalStatus(t.target,'Calcul interrompu');retryStatus('Recherche interrompue ; les probabilités prouvées restent disponibles.',()=>recoverTargets(j,my));}}finally{task.cleanup()}
@@ -687,16 +687,22 @@ async function go(deep=false,fromHistory=false){
 const compass=['Main haute','Est','Main basse','Ouest'],compassShort=['Haut','Est','Bas','Ouest'];let guideState=null;
 function syncGuideButtons(){
  for(const btn of out.querySelectorAll('.guide')){
-  const active=!!guideState&&Number(btn.dataset.target)===guideState.target&&(btn.dataset.safety==='true')===!!guideState.safety;
+  const active=guideState?.origin===btn;
   btn.setAttribute('aria-expanded',String(active));
   btn.textContent=active?'Fermer le parcours':(btn.dataset.guideLabel||btn.textContent);
  }
 }
+function placeGuideBox(origin){
+ const box=out.querySelector('#guidebox');if(!box||!origin?.isConnected)return null;
+ const anchor=origin.closest('.goal-tools')||origin;
+ if(anchor.nextElementSibling!==box)anchor.insertAdjacentElement('afterend',box);
+ return box;
+}
 function reconcileGuideOrigin(){
  const g=guideState;if(!g||g.origin?.isConnected)return;
- const replacements=[...out.querySelectorAll('.guide')].filter(btn=>Number(btn.dataset.target)===g.target&&(btn.dataset.safety==='true')===!!g.safety);
+ const replacements=[...out.querySelectorAll('.guide')].filter(btn=>Number(btn.dataset.target)===g.target&&(btn.dataset.safety==='true')===!!g.safety&&btn.closest('.objective-goal')?.dataset.goal===g.goalPanel);
  const origin=replacements.find(btn=>btn.getClientRects().length)||replacements[0];
- if(origin)g.origin=origin;else closeGuide(g,false);
+ if(origin&&origin.getClientRects().length){g.origin=origin;placeGuideBox(origin);syncGuideButtons();}else closeGuide(g,false);
 }
 function closeGuide(g,restoreFocus=true){
  if(!g||g!==guideState)return;
@@ -708,20 +714,21 @@ function closeGuide(g,restoreFocus=true){
 async function beginGuide(j,target,origin){
  if(!origin.isConnected||out.inert)return;
  const safety=origin.dataset.safety==='true',guaranteed=Number(origin.dataset.guaranteed)||0;
- if(guideState&&guideState.n===j.north&&guideState.s===j.south&&guideState.target===target&&!!guideState.safety===safety){closeGuide(guideState,false);return;}
+ if(guideState&&guideState.n===j.north&&guideState.s===j.south&&guideState.target===target&&!!guideState.safety===safety&&guideState.origin===origin){closeGuide(guideState,false);return;}
  if(guideState)closeGuide(guideState,false);
- guideState={n:j.north,s:j.south,target,safety,guaranteed,observed:[],confirmed:[],origin,request:0,last:null};syncGuideButtons();await guideMove();
+ guideState={n:j.north,s:j.south,target,safety,guaranteed,observed:[],confirmed:[],origin,goalPanel:origin.closest('.objective-goal')?.dataset.goal,request:0,last:null};placeGuideBox(origin);syncGuideButtons();await guideMove();
 }
 function guideDiagram(cards,number,active=null,primary=false){
  const positions=['north','east','south','west'],label=['Haut','Est','Bas','Ouest'];
+ const winner=cards.length===4?cards.filter(([,r])=>r!=='chicane').reduce((best,c)=>!best||RANKS_UI.indexOf(c[1])<RANKS_UI.indexOf(best[1])?c:best,null)?.[0]:null;
  const slots=positions.map((position,p)=>{
   const at=cards.findIndex(([seat])=>seat===p),played=at>=0,card=played?cards[at][1]:null,turn=p===active;
   const rank=played?(card==='chicane'?'–':card):turn?'…':'';
   const desc=label[p]+(played?' : '+(card==='chicane'?'chicane':card)+', carte '+(at+1):turn?' : à fournir':' : en attente');
-  return '<span class="guide-card guide-seat-'+position+(p%2===0?' ours':'')+(played?' played':' empty')+(turn?' active':'')+'" aria-label="'+esc(desc)+'" data-seat="'+p+'"><small>'+label[p]+'</small><span class="guide-rank">'+esc(rank)+(played?'<sup class="guide-play-order">'+(at+1)+'</sup>':'')+'</span></span>';
+  return '<span class="guide-card guide-seat-'+position+(p%2===0?' ours':'')+(played?' played':' empty')+(turn?' active':'')+(winner===p?' winner':'')+'" aria-label="'+esc(desc)+'" data-seat="'+p+'"><small>'+label[p]+'</small><span class="guide-rank">'+esc(rank)+(played?'<sup class="guide-play-order">'+(at+1)+'</sup>':'')+'</span></span>';
  }).join('');
  const leader=cards.length?label[cards[0][0]]:'';
- return '<div class="guide-trick'+(primary?' guide-current':'')+'" aria-label="Pli '+number+'"><b>Pli '+number+'</b><div class="guide-trick-cards" role="group" aria-label="Diagramme du pli '+number+'">'+slots+'<span class="guide-diagram-center">'+(leader?'Départ :<br>'+leader:'')+'</span></div></div>';
+ return '<div class="guide-trick'+(primary?' guide-current':'')+'" aria-label="Pli '+number+'"><b>Pli '+number+'</b><div class="guide-trick-cards" role="group" aria-label="Diagramme du pli '+number+'">'+slots+'<span class="guide-diagram-center">'+(winner!=null?'Pli gagné :<br>'+label[winner]:leader?'Départ :<br>'+leader:'')+'</span></div></div>';
 }
 function guideLiveTable(g,j,cards,number){
  const ranks=['A','R','D','V','10','9','8','7','6','5','4','3','2'];
@@ -737,18 +744,20 @@ function guideLiveTable(g,j,cards,number){
  // The defenders' original holdings are unknown. Only public cards from
  // the confirmed guide history are attributed to them.
  const outside=ranks.filter(r=>!holdings[0].includes(r)&&!holdings[2].includes(r)&&!played[1].has(r)&&!played[3].has(r));
+ const legal=new Set(j.legal||[]),button=rank=>'<button type="button" class="observed-card" data-card="'+esc(rank)+'" data-rank="'+esc(rank)+'" aria-label="'+esc(rank==='chicane'?'Chicane':rank)+'"'+(!legal.has(rank)?' disabled':'')+'>'+esc(rank==='chicane'?'Chicane':rank)+'</button>';
  return '<div class="guide-table">'+panel(0,'north')+panel(3,'west')+guideDiagram(cards,number,j.finished?null:j.seat,true)+panel(1,'east')+panel(2,'south')+
- '<div class="guide-outside"><b>Encore dehors :</b> <span class="guide-outside-ranks">'+(outside.length?chips(outside,new Set()):'<span class="guide-holding-note">Aucune</span>')+'</span></div></div>';
+ '<div class="guide-outside"><div class="guide-outside-heading"><b>Encore dehors : '+outside.length+'</b>'+(!j.finished?'<span class="guide-choice-label">Carte fournie par '+esc(compass[j.seat])+'</span>':'')+'</div><div class="guide-outside-ranks guide-choices">'+(outside.length?(j.finished?chips(outside,new Set()):outside.map(button).join('')):'<span class="guide-holding-note">Aucune</span>')+(!j.finished?button('chicane'):'')+'</div></div></div>';
 }
 function guideHTML(g,j,message=''){
- let h='<div class="box"><div class="guide-heading"><h3>'+(g.safety?'Parcours de sécurité':'Parcours guidé')+(g.target?' · '+lev(g.target):'')+'</h3><button id="closeGuide" aria-label="Fermer le parcours guidé">Fermer ×</button></div><p class="muted">Rentrées extérieures supposées disponibles ; le départ peut changer de main à chaque pli.</p>';
+ const objective=Number(g.goalPanel)||g.target;
+ let h='<div class="guide-inline"><div class="guide-heading"><h3>'+(g.safety?'Parcours de sécurité':'Parcours guidé')+(objective?' · '+lev(objective):'')+'</h3><button id="closeGuide" aria-label="Fermer le parcours guidé">Fermer ×</button></div><p class="guide-assumption muted">Rentrées extérieures supposées disponibles.</p>';
  let past='';
  if(j){const tricks=[];for(let i=0;i<j.history.length;i+=4)tricks.push(j.history.slice(i,i+4));
  const latest=tricks.pop(),number=tricks.length+1;
- h+='<p class="guide-counter">'+lev(j.won)+' gagnée'+(j.won===1?'':'s')+(g.target?' · objectif : '+lev(g.target):'')+(g.safety?' · garantit '+lev(g.guaranteed):'')+'</p>';
+ h+='<p class="guide-counter">'+lev(j.won)+' gagnée'+(j.won===1?'':'s')+(g.safety?' · garantit '+lev(g.guaranteed):'')+'</p>';
  h+='<div class="guide-live">'+guideLiveTable(g,j,latest||[],number)+'<div class="guide-live-actions">';
  if(j.finished)h+='<b>Terminé : '+lev(j.won)+'.</b>';
- else h+='<span class="guide-choice-label">Carte fournie par '+esc(compass[j.seat])+'</span><div class="guide-choices">'+(j.legal||[]).map(c=>'<button type="button" class="observed-card" data-card="'+esc(c)+'" aria-label="'+esc(c==='chicane'?'Chicane':c)+'">'+esc(c==='chicane'?'Chicane':c)+'</button>').join('')+'</div><details class="suite"><summary>Saisie clavier</summary><label for="defcard">Carte fournie (– si chicane)</label><input id="defcard" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="width:7em"><button id="submitCard">Continuer</button></details>';
+ else h+='<details class="suite guide-keyboard"><summary>Saisie clavier</summary><label for="defcard">Carte fournie (– si chicane)</label><input id="defcard" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="width:7em"><button id="submitCard">Continuer</button></details>';
  h+='</div></div>';
  if(tricks.length){past='<div class="guide-past"><h4>Plis précédents</h4><div class="guide-plays">'+tricks.map((cards,i)=>guideDiagram(cards,i+1)).join('')+'</div></div>';}
  }
@@ -764,7 +773,7 @@ function bindGuideControls(box,g,busy=false){
 async function guideMove(){
  const box=out.querySelector('#guidebox'),g=guideState;if(!box||!g)return;const request=++g.request;box.hidden=false;box.innerHTML=guideHTML(g,g.last);box.querySelector('.guide-state').textContent='Calcul de la suite exacte…';box.querySelector('.guide-state').insertAdjacentHTML('afterend','<span class="work-time"></span>');const timing=startWorkClock(box.querySelector('.work-time'));bindGuideControls(box,g,true);if(!g.last)box.scrollIntoView({block:'nearest'});
  try{const q='/api/guide?n='+encodeURIComponent(g.n)+'&s='+encodeURIComponent(g.s)+'&target='+g.target+(g.safety?'&safety=1':'')+'&observed='+encodeURIComponent(JSON.stringify(g.observed));const res=await apiFetch(q,{signal:controller?.signal}),j=await res.json();if(g!==guideState||request!==g.request||!box.isConnected)return;if(!res.ok){g.observed=[...g.confirmed];box.innerHTML=guideHTML(g,g.last,j.error);bindGuideControls(box,g);return;}
- g.last=j;g.confirmed=[...g.observed];box.innerHTML=guideHTML(g,j);bindGuideControls(box,g);(box.querySelector('.observed-card')||box.querySelector('#closeGuide'))?.focus({preventScroll:true});box.scrollIntoView({block:'nearest'});
+ const initial=!g.last;g.last=j;g.confirmed=[...g.observed];box.innerHTML=guideHTML(g,j);bindGuideControls(box,g);if(initial)box.querySelector('.guide-table')?.scrollIntoView({block:'nearest'});(box.querySelector('.observed-card:not(:disabled)')||box.querySelector('#undoGuide')||box.querySelector('#closeGuide'))?.focus({preventScroll:true});
  }catch(e){if(g===guideState&&request===g.request&&box.isConnected){g.observed=[...g.confirmed];box.innerHTML=guideHTML(g,g.last,'Calcul interrompu.');bindGuideControls(box,g)}}finally{timing.stop()}
 }
 function scanHTML(j){
