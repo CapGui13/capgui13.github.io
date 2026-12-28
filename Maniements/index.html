@@ -197,6 +197,69 @@ const n=document.getElementById('n'),s=document.getElementById('s'),out=document
 const entryHint=()=>'';status.textContent=entryHint();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct=x=>Number(x).toFixed(2).replace('.',',')+' %';const dec=x=>Number(x).toFixed(3).replace('.',',');const frac=x=>{let a=String(x).split('/');return Number(a[0])/(a.length>1?Number(a[1]):1)};
+// Conditions are supplied as exact logical masks by the engine. Render
+// only the certified clauses; a larger set has exact grouped holdings.
+const condRank=r=>['2','3','4','5','6','7','8','9','10','V','D','R','A'][r];
+const condSide=(c,side)=>side==='front'?c.front_seat:(c.front_seat+2)%4;
+const condPlace=(c,side)=>c.relative?(side==='front'?'chez le premier adversaire':'chez le dernier adversaire'):'en '+(condSide(c,side)===3?'Ouest':'Est');
+const condCanPlace=(c,ranks)=>c.relative&&c.finesse>=6&&ranks.every(r=>r>c.finesse);
+function condRanks(ranks){return [...ranks].sort((a,b)=>b-a).map(condRank).join(' et ')}
+function condPosition(c,ranks,side){
+ const names=condRanks(ranks);
+ return names+' '+(condCanPlace(c,ranks)?(side==='back'?'mal ':'')+'placé'+(ranks.length>1?'s':''):condPlace(c,side));
+}
+function condClause(c,atoms){
+ const groups=new Map(),rest=[];
+ for(const a of atoms){
+  if(a.kind==='position'){
+   const k=a.side+'|'+condCanPlace(c,[a.rank]);if(!groups.has(k))groups.set(k,{side:a.side,ranks:[]});groups.get(k).ranks.push(a.rank);
+  }else if(a.kind==='short'){
+   const names=condRanks(a.ranks),dry=a.ranks.length===1?'sec':'secs';
+   rest.push(names+' '+dry+' '+(condCanPlace(c,a.ranks)?(a.side==='back'?'mal ':'')+'placé'+(a.ranks.length>1?'s':''):condPlace(c,a.side)));
+  }else if(a.kind==='split')rest.push('répartition '+a.counts.join('/'));
+  else if(a.kind==='count')rest.push(a.count+' carte'+(a.count===1?'':'s')+' '+condPlace(c,a.side));
+ }
+ return [...Array.from(groups.values(),g=>condPosition(c,g.ranks,g.side)),...rest].join(' + ');
+}
+function condFormula(c){
+ const rows=c.clauses.map(x=>[...x]);const key=a=>JSON.stringify(a);let result=[];
+ while(rows.length){
+  const first=rows.shift();let best=-1,common=[];
+  for(let i=0;i<rows.length;i++){
+   const shared=first.filter(a=>rows[i].some(b=>key(a)===key(b)));
+   if(shared.length>common.length&&shared.length<first.length&&shared.length<rows[i].length){best=i;common=shared}
+  }
+  if(best>=0){
+   const second=rows.splice(best,1)[0],notCommon=x=>!common.some(a=>key(a)===key(x));
+   result.push(condClause(c,common)+' + ('+condClause(c,first.filter(notCommon))+' ou '+condClause(c,second.filter(notCommon))+')');
+  }else result.push(condClause(c,first));
+ }
+ return result.join(' ; ou ');
+}
+function conditionHTML(c){
+ if(!c||!c.missing||!Array.isArray(c.missing))return '';
+ if(c.clauses?.length){
+  const formula=condFormula(c);
+  if(formula.length<=190)return '<p class="condition-reason"><b>Conditions :</b> '+esc(formula)+'</p>';
+  return '<details class="conditions-details"><summary><b>Conditions :</b> '+esc(c.clauses.length)+' cas de réussite</summary><p>'+esc(formula)+'</p></details>';
+ }
+ if(!c.groups?.length)return '';
+ const m=c.missing.length,low=c.missing.filter(r=>r<=5),lo=low.map(condRank).join(' '),side=c.front_seat===3?'Ouest':'Est',sequences=new Map();
+ for(const row of c.groups){
+  if(!sequences.has(row.count))sequences.set(row.count,[]);
+  const high=row.high.map(condRank).join(' '),n=row.low_count;
+  let holding=high;
+  if(n){
+   if(row.all_low){const small=n===low.length?lo:n+' petite'+(n>1?'s':'')+' parmi : '+lo;holding+=(high?' + ':'')+small}
+   else holding+=(high?' + ':'')+'('+row.low_options.map(x=>x.map(condRank).join(' ')).join(' ou ')+')';
+  }
+  sequences.get(row.count).push(holding||'chicane');
+ }
+ const splits=[...new Set([...sequences.keys()].map(k=>[Math.max(k,m-k),Math.min(k,m-k)].join('/')))].sort((a,b)=>a.localeCompare(b));
+ let h='<p class="condition-reason"><b>Conditions :</b> '+esc(splits.join(' ou '))+' selon les cartes adverses.</p><details class="conditions-details"><summary>Configurations gagnantes ('+esc(c.world_count)+')</summary><p>Cartes détenues par '+side+' ; l’autre adversaire détient les restantes.</p>';
+ for(const [count,holdings] of sequences)h+='<h4>'+count+' carte'+(count===1?'':'s')+' en '+side+'</h4><ul class="condition-holdings">'+holdings.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';
+ return h+'</details>';
+}
 // Keep the full certified engine prose intact in advanced advice. The objective
 // card is an editorial projection: proven conditions before the green play block.
 function objectiveAdvice(d,j,target){
@@ -237,9 +300,20 @@ function objectiveAdvice(d,j,target){
   first='Faire un coup de sonde en tirant l’As.';
   lines=['Jouer petit vers DV'];
  }
+ // A second public strategy proof covers all 30 RV9x / xxxx variants:
+ // economic cover twice, then match the remaining cards. Do not prescribe
+ // a third automatic finesse; that is demonstrably suboptimal.
+ const doubleExample=target===3&&pair.some(x=>/^RV9[2-7]$/.test(x))&&pair.some(x=>/^[2-7]{4}$/.test(x))&&Math.abs(Number(d.percent)-100*2554930/10400600)<1e-8;
+ if(doubleExample){
+  reason=['D et 10 placés + (A placé ou répartition 3/2), ou AD secs placés.'];
+  first='Jouer petit vers la double fourchette R-V-9 et couvrir à l’économie.';
+  lines=['Renouveler l’impasse.'];
+ }
  const lowerFirst=x=>x.charAt(0).toLowerCase()+x.slice(1);
  const firstLine=cashExample||/^(?:Au premier tour\b|Faire la double impasse\b)/i.test(first)?first:'Au premier tour, '+lowerFirst(first);
- let h=reason.length?'<p class="condition-reason"><b>Conditions :</b> '+esc(reason.join(' + '))+'</p>':'';
+ const special=exactExample||cashExample||probeExample||doubleExample;
+ let h=special||!d.success_conditions?reason.length?'<p class="condition-reason"><b>Conditions :</b> '+esc(reason.join(' + '))+'</p>':'':conditionHTML(d.success_conditions);
+ if(!h)h='<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>';
  h+='<div class="advice objective-advice"><p>'+esc(firstLine)+'</p>';
  if(lines.length>1){
   h+='<div class="advice-round"><p>Au deuxième tour'+(exactExample||lines.length===2&&/^Sinon\b/.test(lines[1])?'':' (premier cas applicable)')+' :</p><ul class="suites-list">'+lines.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul></div>';
@@ -250,8 +324,9 @@ function objectiveAdvice(d,j,target){
   const next=/^Au deuxième tour\b/i.test(line)?line:'Au deuxième tour, '+lowerFirst(line.replace(/^Puis\s+/,''));
   h+='<p class="advice-round">'+esc(next)+'</p>';
  }
+ if(doubleExample)h+='<p class="advice-round">Au troisième tour, suivre le parcours guidé selon les cartes déjà tombées.</p>';
  h+='</div>';
- if(cashExample||probeExample||hasTeaching&&t.equivalent_follow)h+='<p class="muted">Le parcours guidé peut proposer une suite équivalente.</p>';
+ if(cashExample||probeExample||doubleExample||hasTeaching&&t.equivalent_follow)h+='<p class="muted">Le parcours guidé peut proposer une suite équivalente.</p>';
  else if(hasTeaching&&t.target_policy)h+='<p class="muted">Le parcours guidé détaille les variantes.</p>';
  return h+goalTools(d,d.guide_target);
 }
@@ -277,7 +352,7 @@ function goalDetail(t,j){
  const d=r||{...t,title:t.advice,guide_target:t.target};
  const guide=d.guide_target??t.target;
  // A proven threshold may have an exact witness even if rendering its prose timed out.
- let h=d.title?objectiveAdvice({...d,guide_target:guide},j,t.target):'<p class="muted">Premier coup non détaillé ; consulter le parcours guidé de cet objectif.</p><button class="guide" data-target="'+guide+'">Jouer pli par pli</button>';
+ let h=d.title?objectiveAdvice({...d,guide_target:guide},j,t.target):(conditionHTML(d.success_conditions)||'<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>')+'<p class="muted">Premier coup non détaillé ; consulter le parcours guidé de cet objectif.</p><button class="guide" data-target="'+guide+'">Jouer pli par pli</button>';
  if(r?.alternative)h+='<div class="alt">Autre départ pour '+lev(t.target)+' (suite optimale) : '+esc(r.alternative.title)+' — '+goalPct(r.alternative.percent)+(r.alternative.continuation?'<p>'+esc(r.alternative.continuation)+'</p>':'')+'</div>';
  return h;
 }

@@ -72,6 +72,10 @@ input[aria-invalid=true]{border-color:var(--error);outline-color:var(--error)}
 .advice-step{font-size:.76rem;font-weight:700;text-transform:uppercase;letter-spacing:.045em;color:var(--muted);margin:14px 0 5px}
 .objective-goal .advice{background:var(--soft);border-left:3px solid var(--focus);border-radius:0 8px 8px 0;padding:12px 14px;font-size:1rem;font-weight:650;line-height:1.5;margin:0 0 12px;color:var(--text)}
 .objective-goal .condition-reason{color:var(--muted);background:none;border:0;border-radius:0;font-size:.875rem;line-height:1.5;margin:4px 0 12px;padding:0}
+.conditions-details{border:1px solid var(--line);border-radius:8px;padding:8px 11px;margin:6px 0 12px;color:var(--muted);max-height:300px;overflow:auto}
+.conditions-details summary{font-size:.875rem;cursor:pointer}
+.conditions-details h4{margin:8px 0 3px;color:var(--text);font-size:.85rem}
+.condition-holdings{margin:0;padding:0 0 0 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:4px 12px;font-size:.81rem}
 .objective-goal .objective-advice{font-weight:500;overflow-wrap:anywhere}
 .objective-advice p{margin:0}
 .objective-advice .advice-round{margin-top:1.05em}
