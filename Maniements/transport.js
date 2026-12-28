@@ -74,6 +74,29 @@
   if(action==='guide'){payload.target=Number(p.get('target')||0);payload.safety=p.get('safety')==='1';payload.warm=p.get('warm')==='1';try{payload.observed=JSON.parse(p.get('observed')||'[]');}catch(_){return reply({error:'Observation invalide.'},400);}}
   return new Promise((resolve,reject)=>{const id=++next;const onAbort=()=>{if(pending.has(id))cancel();};const cleanup=()=>signal?.removeEventListener('abort',onAbort);pending.set(id,{resolve,reject,cleanup});signal?.addEventListener('abort',onAbort,{once:true});if(signal?.aborted){onAbort();return;}worker.postMessage({type:'request',id,generation,payload});});
  };
+ // An independent, disposable worker precomputes the small-card comparison
+ // without occupying the main worker (which is needed for bidding the guide
+ // and new combinations). Its result is cached by the UI; its older snapshot
+ // must NEVER replace the primary worker's numerical cache.
+ window.backgroundScan=async function(a,b,options={}){
+  const signal=options.signal;if(signal?.aborted)throw abortError();await restored;if(signal?.aborted)throw abortError();
+  return new Promise((resolve,reject)=>{
+   let finished=false;const w=new Worker(new URL('worker.mjs',document.baseURI),{type:'module'});
+   const cleanup=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);w.terminate()};
+   const done=(value,error)=>{if(finished)return;finished=true;cleanup();error?reject(error):resolve(value)};
+   const abort=()=>done(null,abortError()),timer=setTimeout(()=>done(null,new Error('Comparaison interrompue.')),110000);
+   signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted){abort();return;}
+   w.onmessage=({data:m})=>{
+    if(finished)return;
+    if(m?.type==='ready'){w.postMessage({type:'request',id:1,generation:0,payload:{action:'scan',n:a,s:b,quick:false,objectives_only:true}});return;}
+    if(m?.type==='progress'){options.onProgress?.(m.value);return;}
+    if(m?.type==='fatal'){done(null,new Error(m.error));return;}
+    if(m?.type==='result'){done(reply(m.result.body,m.result.status));}
+   };
+   w.onerror=()=>done(null,new Error('Comparaison interrompue.'));
+   w.postMessage({type:'init',cache:stored});
+  });
+ };
  // Warm up the local runtime as soon as the page is opened; typing before
  // initialization does not unnecessarily restart it. User input cancels
  // any genuinely active old request by terminating the Worker.

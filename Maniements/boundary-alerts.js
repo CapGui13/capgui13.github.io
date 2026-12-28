@@ -50,6 +50,8 @@ function boundaryGuaranteeCondition(row,aa,bb){
  if(!yes.length||!no.length)return null;
  const a=spotFamily(aa),b=spotFamily(bb),am=yes.reduce((v,r)=>v&r.a,63)&~a.mask,bm=yes.reduce((v,r)=>v&r.b,63)&~b.mask;
  if(!(am||bm)||no.some(v=>(v.a&am)===am&&(v.b&bm)===bm))return null;
- const cards=m=>{const x=[];for(let i=5;i>=0;i--)if(m&(1<<i))x.push(String(i+2));return x.join(' et ')};
- return [am?cards(am)+' en main haute':'',bm?cards(bm)+' en main basse':''].filter(Boolean).join(' et ');
+ const cards=m=>{const x=[];for(let i=0;i<6;i++)if(m&(1<<i))x.push('le '+String(i+2));return x.join(' et ')};
+ // When only one hand still contains a placeholder, its location is obvious.
+ const specify=aa.xs>0&&bb.xs>0;
+ return [am?cards(am)+(specify?' en main haute':''):'',bm?cards(bm)+(specify?' en main basse':''):''].filter(Boolean).join(' et ');
 }
