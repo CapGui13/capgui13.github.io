@@ -197,6 +197,45 @@ const n=document.getElementById('n'),s=document.getElementById('s'),out=document
 const entryHint=()=>'';status.textContent=entryHint();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct=x=>Number(x).toFixed(2).replace('.',',')+' %';const dec=x=>Number(x).toFixed(3).replace('.',',');const frac=x=>{let a=String(x).split('/');return Number(a[0])/(a.length>1?Number(a[1]):1)};
+// Keep the full certified engine prose intact in advanced advice. The objective
+// card is an editorial projection: proven conditions before the green play block.
+function objectiveAdvice(d,j,target){
+ const t=d.teaching,hasTeaching=t&&Array.isArray(t.lines)&&t.lines.length;
+ let first=hasTeaching?t.title:d.title,lines=hasTeaching?t.lines.filter(Boolean):[d.continuation].filter(Boolean);
+ let reason=hasTeaching&&t.reason?t.reason.replace(/^Conditions de réussite\s*:\s*/,'').replace(/\.$/,'').split(' ; '):[];
+ const repartition=reason.findIndex(x=>/^partage \d+\/\d+$/.test(x));
+ if(repartition!==-1)reason.push(reason.splice(repartition,1)[0].replace(/^partage /,'répartition '));
+ reason=reason.map(x=>x.replace(/^((?:[ARDV]|10)(?: et (?:[ARDV]|10))*) du côté de l’impasse$/,(_,r)=>r+' placé'+(r.includes(' et ')?'s':'')));
+ // For AR10x / xxx (both orientations), the exact 4-trick condition is
+ // sufficient: if no honor is inserted the ten wins; otherwise the next
+ // finesse captures the remaining honor, all onside in the 3/3 layout.
+ // Gate the concise wording on that exact certificate as well as the shape.
+ const pair=[j.north,j.south];
+ const exactExample=target===4&&pair.some(x=>/^AR10[2-7]$/.test(x))&&pair.some(x=>/^[2-7]{3}$/.test(x))&&
+   t?.reason==='Conditions de réussite : partage 3/3 ; D et V du côté de l’impasse.';
+ if(exactExample){
+  reason=['D et V placés','répartition 3/3'];
+  first='Jouer petit vers la fourchette AR-10.';
+  lines=['Si un honneur a été intercalé, renouveler l’impasse.','Sinon, tirer en tête.'];
+ }
+ const lowerFirst=x=>x.charAt(0).toLowerCase()+x.slice(1);
+ const firstLine=/^(?:Au premier tour\b|Faire la double impasse\b)/i.test(first)?first:'Au premier tour, '+lowerFirst(first);
+ let h=reason.length?'<p class="condition-reason"><b>Conditions :</b> '+esc(reason.join(' + '))+'</p>':'';
+ h+='<div class="advice objective-advice"><p>'+esc(firstLine)+'</p>';
+ if(lines.length>1){
+  h+='<div class="advice-round"><p>Au deuxième tour'+(exactExample||lines.length===2&&/^Sinon\b/.test(lines[1])?'':' (premier cas applicable)')+' :</p><ul class="suites-list">'+lines.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul></div>';
+ }else if(lines.length){
+  // Teaching lines can contain an explicit third-tour continuation. Do not
+  // recast such text or drop any of its certified conditional instructions.
+  const line=lines[0];
+  const next=/^Au deuxième tour\b/i.test(line)?line:'Au deuxième tour, '+lowerFirst(line.replace(/^Puis\s+/,''));
+  h+='<p class="advice-round">'+esc(next)+'</p>';
+ }
+ h+='</div>';
+ if(hasTeaching&&t.equivalent_follow)h+='<p class="muted">Le parcours guidé peut proposer une suite équivalente.</p>';
+ else if(hasTeaching&&t.target_policy)h+='<p class="muted">Le parcours guidé détaille les variantes.</p>';
+ return h+goalTools(d,d.guide_target);
+}
 function advice(d,direct=false){const t=d.teaching;if(t&&Array.isArray(t.lines)&&t.lines.length)return (direct?'<p class="advice-step">1. Premier coup</p>':'')+'<div class="advice">'+esc(t.title)+'</div>'+(t.reason?'<p class="muted condition-reason">'+esc(t.reason)+'</p>':'')+(t.lines.length>1?'<p class="muted">'+(direct?'2. ':'')+'Après le premier tour, appliquer le premier cas qui convient :</p>':direct?'<p class="advice-step">2. Suite</p>':'')+'<ul class="suites-list">'+t.lines.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul>'+(t.equivalent_follow?'<p class="muted">Le parcours guidé peut proposer une suite équivalente.</p>':t.target_policy?'<p class="muted">Le parcours guidé détaille les variantes.</p>':'')+(direct?goalTools(d,d.guide_target):suite(d,d.guide_target));return (direct?'<p class="advice-step">1. Premier coup</p>':'')+'<div class="advice">'+esc(d.title)+'</div>'+(d.continuation?'<p>'+esc(d.continuation)+'</p>':'')+(direct?goalTools(d,d.guide_target):suite(d,d.guide_target))}
 function readableSuites(d){const x=d.suites||{};let h='';if(x.first?.length){h+='<h4>Premier pli : carte à fournir</h4><ul class="suites-list">';for(const r of x.first)h+='<li>'+esc(r.condition)+' <b>'+esc(r.action)+'</b></li>';h+='</ul>';}if(x.complex){h+='<p>Le deuxième pli dépend des cartes fournies. Le parcours guidé donne la suite exacte.</p>';}else if(x.second?.length){h+='<h4>Deuxième pli : carte à jouer</h4><ul class="suites-list">';for(const r of x.second){h+='<li><b>'+esc(r.action)+'</b><br>'+r.conditions.map(c=>esc(c.text)).join('<br>')+'</li>'}h+='</ul>';}return h;}
 function goalTools(d,target){return '<div class="goal-tools"><button class="guide" data-target="'+target+'">Jouer pli par pli</button><details class="suite"><summary>Voir les suites</summary>'+readableSuites(d)+'</details></div>'}
@@ -219,21 +258,20 @@ function goalDetail(t,j){
  const d=r||{...t,title:t.advice,guide_target:t.target};
  const guide=d.guide_target??t.target;
  // A proven threshold may have an exact witness even if rendering its prose timed out.
- let h=d.title?advice({...d,guide_target:guide},true):'<p class="muted">Premier coup non détaillé ; consulter le parcours guidé de cet objectif.</p><button class="guide" data-target="'+guide+'">Jouer pli par pli</button>';
+ let h=d.title?objectiveAdvice({...d,guide_target:guide},j,t.target):'<p class="muted">Premier coup non détaillé ; consulter le parcours guidé de cet objectif.</p><button class="guide" data-target="'+guide+'">Jouer pli par pli</button>';
  if(r?.alternative)h+='<div class="alt">Autre départ pour '+lev(t.target)+' (suite optimale) : '+esc(r.alternative.title)+' — '+goalPct(r.alternative.percent)+(r.alternative.continuation?'<p>'+esc(r.alternative.continuation)+'</p>':'')+'</div>';
  return h;
 }
 function objectiveHTML(j,progress=false,preferred=null){
- const g=goalState(j.curve);let h='<p class="muted">Probabilité de réaliser au moins le nombre de levées indiqué (défense optimale)</p>';
+ const g=goalState(j.curve);let h='<h2 class="objectives-title">Probabilités par objectif</h2>';
  if(g.maxUnresolved||progress){h+='<p class="muted">Maximum réalisable : '+(g.possible?'au moins '+lev(g.possible.target)+' ; maximum à confirmer.':'à confirmer.')+'</p>';}
  else if(!g.possible)h+='<p>Aucune levée réalisable contre une défense optimale.</p>';
  else if(!g.relevant.length)h+='<p>Maximum réalisable : '+lev(g.possible.target)+(g.possible.target===1?' garantie.':' garanties.')+' Aucun maniement à rechercher.</p>';
- else h=h.slice(0,-4)+' · maximum '+lev(g.possible.target)+'.</p>';
- if(j.pattern?.generic&&!j.pattern.invariant)h+='<p class="muted" id="reference-hand">Pour l’exemple <b>'+esc(j.north)+' / '+esc(j.south)+'</b> ; les x peuvent changer le résultat.</p>';
+
  const selectable=progress?[]:g.relevant.filter(t=>t.percent!==null);
  const selected=selectable.find(t=>t.target===preferred)?.target??selectable[0]?.target??null;
  const value=t=>t.percent===null?(progress?'Calcul en cours…':'Calcul à poursuivre'):goalPct(t.percent);
- if(g.relevant.length)h+='<div class="goal-picker" role="group" aria-label="Choisir le nombre de levées">'+g.relevant.map(t=>'<button type="button" class="goal-choice" data-select-goal="'+t.target+'" aria-controls="goalpanel'+t.target+'" aria-pressed="'+(t.target===selected)+'"'+(progress||t.percent===null?' disabled':'')+'><span>'+lev(t.target)+'</span><span class="num" id="pickgoal'+t.target+'">'+value(t)+'</span><span class="goal-meta" data-range="'+t.target+'"></span></button>').join('')+'</div>';
+ if(g.relevant.length)h+='<div class="goal-picker" role="group" aria-label="Choisir le nombre de levées">'+g.relevant.map(t=>'<button type="button" class="goal-choice" data-select-goal="'+t.target+'" aria-controls="goalpanel'+t.target+'" aria-pressed="'+(t.target===selected)+'"'+(progress||t.percent===null?' disabled':'')+'><span>Au moins '+lev(t.target)+'</span><span class="num" id="pickgoal'+t.target+'">'+value(t)+'</span><span class="goal-meta" data-range="'+t.target+'"></span></button>').join('')+'</div>';
  for(const t of g.relevant){h+='<div class="goal objective-goal'+(t.target===selected?' selected':'')+'" id="goalpanel'+t.target+'" data-goal="'+t.target+'"><div class="head"><b>Pour faire '+lev(t.target)+'</b><span class="num" id="goal'+t.target+'">'+value(t)+'</span><span class="goal-meta" data-range="'+t.target+'"></span></div><div id="detailgoal'+t.target+'">'+(t.percent===null||progress?'':goalDetail(t,j))+'</div></div>';}
  return h;
 }
@@ -289,7 +327,7 @@ function render(j){
 
  h+='<section class="box stats" id="objectives">'+objectiveHTML(j)+'</section>';
  h+='<div id="guidebox" hidden></div>';
- if(j.pattern.generic&&!j.pattern.invariant)h+='<section class="box" id="patternbox"><p><b>Petites cartes non précisées</b> : '+esc(j.pattern.total)+' réalisations possibles.</p><button id="scan">Comparer les petites cartes</button><div id="scanresult" class="muted" aria-live="polite"></div></section>';
+ if(j.pattern.generic&&!j.pattern.invariant)h+='<section class="box" id="patternbox"><p><b>Petites cartes non précisées</b> : '+esc(j.pattern.total)+' réalisations possibles.</p><button id="scan">Comparer les petites cartes</button><p class="muted" id="reference-hand">Exemple de calcul : <b>'+esc(j.north)+' / '+esc(j.south)+'</b>.</p><div id="scanresult" class="muted" aria-live="polite"></div></section>';
  h+='<details><summary>Détails avancés — moyenne et départs</summary>'+(j.partial?'<div id="pendingmax"><button id="calcmax">Calculer la meilleure ligne statistique</button></div><p class="muted">Rentrées extérieures illimitées ; aucune information préalable.</p>':fullAdvanced(j))+'</details>';
 
  out.innerHTML=h;thawResults();bindObjectives(out);bindGuides(out,j);markAdvanced();const back=out.querySelector('#comparisonBack');if(back)back.onclick=()=>{const saved=comparisonBack;comparisonBack=null;restoreComparison=saved;n.value=saved.a;s.value=saved.b;updateMissing();go()};

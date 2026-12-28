@@ -46,9 +46,8 @@ button:disabled{opacity:.68;cursor:default}
 input[aria-invalid=true]{border-color:var(--error);outline-color:var(--error)}
 .num{color:var(--green);font-variant-numeric:tabular-nums}
 #objectives{order:1;border:1px solid var(--line);padding:25px}
-#objectives>p:first-child{font-size:.86rem;color:var(--muted)}
-#objectives>p:first-child::before{content:"Probabilités par objectif";display:block;font:500 1.5rem/1.25 Georgia,serif;letter-spacing:-.025em;color:var(--text);margin-bottom:8px}
-#reference-hand{background:var(--raised);border-radius:7px;padding:7px 10px;margin:10px 0 0}
+.objectives-title{font:500 1.5rem/1.25 Georgia,serif;letter-spacing:-.025em;color:var(--text);margin:0 0 8px}
+#patternbox>#reference-hand{grid-column:1/-1;background:var(--raised);border-radius:7px;padding:7px 10px;margin:0;font-size:.81rem}
 .goal-picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin:18px 0 22px}
 .goal-choice{display:flex;align-items:flex-start;text-align:left;justify-content:center;flex-direction:column;gap:3px;min-height:83px;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:12px 15px;position:relative}
 .goal-choice[aria-pressed=true]{background:var(--soft);border:1.5px solid var(--focus);box-shadow:none}
@@ -62,7 +61,11 @@ input[aria-invalid=true]{border-color:var(--error);outline-color:var(--error)}
 .objective-goal.selected .head .num,.objective-goal.selected .head>.goal-meta{display:none}
 .advice-step{font-size:.76rem;font-weight:700;text-transform:uppercase;letter-spacing:.045em;color:var(--muted);margin:14px 0 5px}
 .objective-goal .advice{background:var(--soft);border-left:3px solid var(--focus);border-radius:0 8px 8px 0;padding:12px 14px;font-size:1rem;font-weight:650;line-height:1.5;margin:0 0 12px;color:var(--text)}
-.objective-goal .condition-reason{background:var(--raised);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:10px 12px;font-size:.875rem;line-height:1.5}
+.objective-goal .condition-reason{color:var(--muted);background:none;border:0;border-radius:0;font-size:.875rem;line-height:1.5;margin:4px 0 12px;padding:0}
+.objective-goal .objective-advice{font-weight:500;overflow-wrap:anywhere}
+.objective-advice p{margin:0}
+.objective-advice .advice-round{margin-top:1.05em}
+.objective-advice .suites-list{margin:5px 0 0;padding-left:1.55em}
 .suites-list{padding-left:22px;margin:7px 0 12px;line-height:1.6}
 .suites-list li+li{margin-top:5px}
 .alt{color:var(--accent);font-size:.85rem;border-top:1px solid var(--line);padding-top:10px;margin-top:12px}
@@ -122,9 +125,8 @@ td,th{padding:9px 11px;border-color:var(--line)}
  .empty-guide{padding:19px;border-radius:12px}
  .empty-guide h2{font-size:.88rem}
  #objectives{padding:13px 14px;border-radius:12px}
- #objectives>p:first-child{font-size:.75rem;line-height:1.35}
- #objectives>p:first-child::before{font-size:1.22rem;margin-bottom:5px}
- #reference-hand{font-size:.74rem;padding:6px 8px;margin:7px 0 0}
+ .objectives-title{font-size:1.22rem;margin-bottom:5px}
+ #patternbox>#reference-hand{font-size:.74rem;padding:6px 8px;margin:0}
  .goal-picker{grid-template-columns:repeat(auto-fit,minmax(85px,1fr));gap:6px;margin:11px 0 12px}
  .goal-choice{min-height:59px;gap:1px;padding:8px 10px;border-radius:8px}
  .goal-choice>span:first-child{font-size:.74rem}
@@ -134,7 +136,7 @@ td,th{padding:9px 11px;border-color:var(--line)}
  .objective-goal.selected .head>b{font-size:.96rem}
  .advice-step{margin:9px 0 4px;font-size:.69rem}
  .objective-goal .advice{padding:9px 10px;font-size:.9rem}
- .objective-goal .condition-reason{font-size:.8rem;padding:8px}
+ .objective-goal .condition-reason{font-size:.8rem;margin:3px 0 8px}
  .suites-list{padding-left:18px;font-size:.87rem}
  .goal-tools{gap:8px;margin:10px 0 4px}
  .goal-tools .guide{font-size:.78rem;padding:8px 11px}
