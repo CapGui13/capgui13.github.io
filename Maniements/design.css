@@ -386,3 +386,25 @@ td,th{padding:9px 11px;border-color:var(--line)}
 }
 @media(prefers-reduced-motion:reduce){.guide[aria-expanded],.guide[aria-expanded]::before{transition:none}}
 @media(min-width:601px){.interactive-table .guide-holding{padding-inline:6px}}
+/* Badge MS : contour et lettres rouge vif, indépendant de la sélection. */
+.ms-tag{color:#ff4848;border-color:#ff4848;opacity:1}
+.ms-goal-number{color:#ff4848}
+.ms-tag{display:inline-block;vertical-align:baseline;line-height:1.05;white-space:nowrap}
+.goal-choice>span:first-child{white-space:nowrap}
+
+/* V67: native modal, independent of the page's scrolling and layout. */
+html{scrollbar-gutter:stable}
+#guidebox[open]{
+ display:block;position:fixed;inset:0;margin:auto;box-sizing:border-box;
+ width:min(820px,calc(100vw - 32px));max-width:none;height:min(640px,calc(100dvh - 32px));max-height:none;
+ padding:20px 24px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--text);box-shadow:0 16px 64px #0008;
+ overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;animation:guideModalFade .18s ease-out;
+}
+#guidebox::backdrop{background:rgba(5,10,16,.68);animation:guideModalBackdrop .18s ease-out}
+@keyframes guideModalFade{from{opacity:0}to{opacity:1}}
+@keyframes guideModalBackdrop{from{opacity:0}to{opacity:1}}
+#guidebox .guide-heading{position:sticky;top:0;z-index:2;background:var(--panel)}
+@media(max-width:600px){
+ #guidebox[open]{width:calc(100vw - 12px);height:calc(100dvh - 12px);padding:10px 9px;border-radius:10px}
+}
+@media(prefers-reduced-motion:reduce){#guidebox[open],#guidebox::backdrop{animation:none}}
