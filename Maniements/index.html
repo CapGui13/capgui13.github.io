@@ -210,6 +210,36 @@ function condPosition(c,ranks,side){
  const names=condRanks(ranks);
  return names+' '+(condCanPlace(c,ranks)?(side==='back'?'mal ':'')+'placé'+(ranks.length>1?'s':''):condPlace(c,side));
 }
+// An honour plus the holder's exact length is one bridge condition.
+// Use the complementary length when the count belongs to the other hand.
+function normalizedConditionAtoms(c,atoms){
+ const lengths=atoms.filter(a=>a.kind==='count'),positions=atoms.filter(a=>a.kind==='position');
+ if(lengths.length!==1||positions.length!==1||!Array.isArray(c.missing))return atoms;
+ const len=lengths[0],pos=positions[0],count=len.side===pos.side?len.count:c.missing.length-len.count;
+ if(!Number.isInteger(count)||count<1||count>c.missing.length||!c.missing.includes(pos.rank))return atoms;
+ return [...atoms.filter(a=>a!==len&&a!==pos),count===1?{kind:'short',ranks:[pos.rank],side:pos.side}:{kind:'rankLength',rank:pos.rank,count,side:pos.side}];
+}
+function condRankLength(a){
+ const name=condRank(a.rank);
+ return name+' '+(a.count===2?(a.rank===10?'seconde':'second'):a.count===3?'troisième':a.count===4?'quatrième':a.count===5?'cinquième':a.count===6?'sixième':a.count===7?'septième':'dans '+a.count+' cartes');
+}
+function symmetricCondition(a,b){
+ if(a.length!==b.length||!a.length)return null;
+ const flip=x=>x==='front'?'back':x==='back'?'front':null;
+ const atomKey=x=>JSON.stringify([x.kind,x.rank??null,x.count??null,x.ranks?[...x.ranks].sort((a,b)=>a-b):null,x.side??null]);
+ if(a.some(x=>!flip(x.side))||b.some(x=>!flip(x.side)))return null;
+ const keys=b.map(atomKey).sort();
+ if(a.map(x=>atomKey({...x,side:flip(x.side)})).sort().join('|')!==keys.join('|'))return null;
+ if(a.length===1){
+  const x=a[0];
+  if(x.kind==='short')return condRanks(x.ranks)+' '+(x.ranks.length===1?'sec':'secs')+(x.ranks.length===1?' indifféremment d’un côté ou de l’autre':' du même côté');
+  if(x.kind==='rankLength')return condRankLength(x)+', d’un côté ou de l’autre';
+ }
+ if(a.length===2&&a.every(x=>x.kind==='position')&&a[0].rank!==a[1].rank){
+  return condRanks(a.map(x=>x.rank))+(a[0].side===a[1].side?' du même côté':' séparés');
+ }
+ return null;
+}
 function condClause(c,atoms){
  const groups=new Map(),rest=[];
  for(const a of atoms){
@@ -218,15 +248,22 @@ function condClause(c,atoms){
   }else if(a.kind==='short'){
    const names=condRanks(a.ranks),dry=a.ranks.length===1?'sec':'secs';
    rest.push(names+' '+dry+' '+(condCanPlace(c,a.ranks)?(a.side==='back'?'mal ':'')+'placé'+(a.ranks.length>1?'s':''):condPlace(c,a.side)));
-  }else if(a.kind==='split')rest.push('répartition '+a.counts.join('/'));
+  }else if(a.kind==='rankLength')rest.push(condRankLength(a)+' '+condPlace(c,a.side));
+  else if(a.kind==='split')rest.push('répartition '+a.counts.join('/'));
   else if(a.kind==='count')rest.push(a.count+' carte'+(a.count===1?'':'s')+' '+condPlace(c,a.side));
  }
  return [...Array.from(groups.values(),g=>condPosition(c,g.ranks,g.side)),...rest].join(' + ');
 }
 function condFormula(c){
- const rows=c.clauses.map(x=>[...x]);const key=a=>JSON.stringify(a);let result=[];
+ const rows=c.clauses.map(x=>normalizedConditionAtoms(c,x));const key=a=>JSON.stringify(a);let result=[];
  while(rows.length){
   const first=rows.shift();let best=-1,common=[];
+  const symmetric=rows.findIndex(x=>symmetricCondition(first,x)!==null);
+  if(symmetric>=0){result.push(symmetricCondition(first,rows.splice(symmetric,1)[0]));continue;}
+  if(first.length===1&&first[0].kind==='split'){
+   const splits=[first[0].counts];for(let i=rows.length-1;i>=0;i--)if(rows[i].length===1&&rows[i][0].kind==='split')splits.push(rows.splice(i,1)[0][0].counts);
+   result.push('répartition '+splits.map(x=>x.join('/')).sort((a,b)=>parseInt(a)-parseInt(b)).join(' ou '));continue;
+  }
   for(let i=0;i<rows.length;i++){
    const shared=first.filter(a=>rows[i].some(b=>key(a)===key(b)));
    if(shared.length>common.length&&shared.length<first.length&&shared.length<rows[i].length){best=i;common=shared}
