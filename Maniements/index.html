@@ -267,7 +267,16 @@ function conditionHTML(c){
 }
 // Keep the full certified engine prose intact in advanced advice. The objective
 // card is an editorial projection: proven conditions before the green play block.
-function clarifyFirstTrick(line){return /^(?:Au deuxième tour, )?Tirer l[’']As si les deux adversaires fournissent petit\.?$/i.test(line)?'Si les deux adversaires ont fourni petit au premier tour, tirer l’As.':line;}
+function clarifyFirstTrick(line){
+ // This projection works on both existing cached advice and new engine output.
+ // Only rewrite complete predicates known to observe the preceding first trick.
+ if(/^(?:Au deuxième tour, )?Tirer l[’']As si les deux adversaires fournissent petit\.?$/i.test(line))return 'Si les deux adversaires ont fourni petit au premier tour, tirer l’As.';
+ const card={'A':['l’As','tombé'],'R':['le Roi','tombé'],'D':['la Dame','tombée'],'V':['le Valet','tombé']};
+ return line.replace(/^(?:Si, au premier tour, |Si )([ARDV]|10|[2-9]) tombe, /,(_,r)=>{const [name,part]=card[r]||['le '+r,'tombé'];return 'Si '+name+' est '+part+' au premier tour, '})
+  .replace(/^(?:Si, au premier tour, |Si )(le (?:premier|dernier) adversaire) défausse, /,'Si $1 a défaussé au premier tour, ')
+  .replace(/^(?:Si, au premier tour, |Si )les deux adversaires fournissent, /,'Si les deux adversaires ont fourni au premier tour, ')
+  .replace(/si les deux adversaires fournissent petit/gi,m=>m[0]==='S'?'Si les deux adversaires ont fourni petit au premier tour':'si les deux adversaires ont fourni petit au premier tour');
+}
 function objectiveAdvice(d,j,target){
  const t=d.teaching,hasTeaching=t&&Array.isArray(t.lines)&&t.lines.length;
  let first=hasTeaching?t.title:d.title,lines=(hasTeaching?t.lines.filter(Boolean):[d.continuation].filter(Boolean)).map(clarifyFirstTrick);
@@ -330,12 +339,12 @@ function objectiveAdvice(d,j,target){
  if(!h)h='<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>';
  h+='<div class="advice objective-advice"><p>'+esc(firstLine)+'</p>';
  if(lines.length>1){
-  h+='<div class="advice-round"><p>Au deuxième tour'+(exactExample||lines.length===2&&/^Sinon\b/.test(lines[1])?'':' (premier cas applicable)')+' :</p><ul class="suites-list">'+lines.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul></div>';
+  h+='<div class="advice-round"><p>Au deuxième tour, selon le premier pli'+(exactExample||lines.length===2&&/^Sinon\b/.test(lines[1])?'':' (premier cas applicable)')+' :</p><ul class="suites-list">'+lines.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul></div>';
  }else if(lines.length){
   // Teaching lines can contain an explicit third-tour continuation. Do not
   // recast such text or drop any of its certified conditional instructions.
   const line=lines[0];
-  const next=/^Au deuxième tour\b/i.test(line)?line:'Au deuxième tour, '+lowerFirst(line.replace(/^Puis\s+/,''));
+  const next=/^Au deuxième tour\b/i.test(line)?line:'Au deuxième tour, '+(/^Si\b/i.test(line)&&!/premier (?:tour|pli)/i.test(line)?'selon le premier pli : ':'')+lowerFirst(line.replace(/^Puis\s+/,''));
   h+='<p class="advice-round">'+esc(next)+'</p>';
  }
  if(doubleExample)h+='<p class="advice-round">Au troisième tour, suivre le parcours guidé selon les cartes déjà tombées.</p>';
@@ -344,7 +353,7 @@ function objectiveAdvice(d,j,target){
  else if(hasTeaching&&t.target_policy)h+='<p class="muted">Le parcours guidé détaille les variantes.</p>';
  return h+goalTools(d,d.guide_target);
 }
-function advice(d,direct=false){const t=d.teaching;if(t&&Array.isArray(t.lines)&&t.lines.length)return (direct?'<p class="advice-step">1. Premier coup</p>':'')+'<div class="advice">'+esc(t.title)+'</div>'+(t.reason?'<p class="muted condition-reason">'+esc(t.reason)+'</p>':'')+(t.lines.length>1?'<p class="muted">'+(direct?'2. ':'')+'Après le premier tour, appliquer le premier cas qui convient :</p>':direct?'<p class="advice-step">2. Suite</p>':'')+'<ul class="suites-list">'+t.lines.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul>'+(t.equivalent_follow?'<p class="muted">Le parcours guidé peut proposer une suite équivalente.</p>':t.target_policy?'<p class="muted">Le parcours guidé détaille les variantes.</p>':'')+(direct?goalTools(d,d.guide_target):suite(d,d.guide_target));return (direct?'<p class="advice-step">1. Premier coup</p>':'')+'<div class="advice">'+esc(d.title)+'</div>'+(d.continuation?'<p>'+esc(d.continuation)+'</p>':'')+(direct?goalTools(d,d.guide_target):suite(d,d.guide_target))}
+function advice(d,direct=false){const t=d.teaching;if(t&&Array.isArray(t.lines)&&t.lines.length)return (direct?'<p class="advice-step">1. Premier coup</p>':'')+'<div class="advice">'+esc(t.title)+'</div>'+(t.reason?'<p class="muted condition-reason">'+esc(t.reason)+'</p>':'')+(t.lines.length>1?'<p class="muted">'+(direct?'2. ':'')+'Après le premier tour, appliquer le premier cas qui convient :</p>':direct?'<p class="advice-step">2. Suite</p>':'')+'<ul class="suites-list">'+t.lines.map(line=>'<li>'+esc(clarifyFirstTrick(line))+'</li>').join('')+'</ul>'+(t.equivalent_follow?'<p class="muted">Le parcours guidé peut proposer une suite équivalente.</p>':t.target_policy?'<p class="muted">Le parcours guidé détaille les variantes.</p>':'')+(direct?goalTools(d,d.guide_target):suite(d,d.guide_target));return (direct?'<p class="advice-step">1. Premier coup</p>':'')+'<div class="advice">'+esc(d.title)+'</div>'+(d.continuation?'<p>'+esc(clarifyFirstTrick(d.continuation))+'</p>':'')+(direct?goalTools(d,d.guide_target):suite(d,d.guide_target))}
 function readableSuites(d){const x=d.suites||{};let h='';if(x.first?.length){h+='<h4>Premier pli : carte à fournir</h4><ul class="suites-list">';for(const r of x.first)h+='<li>'+esc(r.condition)+' <b>'+esc(r.action)+'</b></li>';h+='</ul>';}if(x.complex){h+='<p>Le deuxième pli dépend des cartes fournies. Le parcours guidé donne la suite exacte.</p>';}else if(x.second?.length){h+='<h4>Deuxième pli : carte à jouer</h4><ul class="suites-list">';for(const r of x.second){h+='<li><b>'+esc(r.action)+'</b><br>'+r.conditions.map(c=>esc(c.text)).join('<br>')+'</li>'}h+='</ul>';}return h;}
 function goalTools(d,target){return '<div class="goal-tools"><button class="guide" data-target="'+target+'">Jouer pli par pli</button><details class="suite"><summary>Voir les suites</summary>'+readableSuites(d)+'</details></div>'}
 function suite(d,target){return '<details class="suite"><summary>Voir les suites</summary>'+readableSuites(d)+(target!==undefined?'<button class="guide" data-target="'+target+'">Suivre pli par pli</button>':'')+'</details>'}

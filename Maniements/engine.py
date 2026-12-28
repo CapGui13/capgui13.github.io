@@ -1410,7 +1410,7 @@ def concise_advice(W,eng,ans):
    elif len(ans['continuation'])<=100 and not ans['continuation'].startswith(('Au deuxième tour','La suite dépend')):cont=ans['continuation']
  # The long conditional details are never thrown away. In particular a
  # summary of one branch is not presented as exhaustive.
- ans['title']=title;ans['continuation']=cont
+ ans['title']=title;ans['continuation']=cont.replace('si les deux adversaires fournissent petit','si les deux adversaires ont fourni petit au premier tour')
  ans['has_suites']=bool(rows or ex or ans.get('detail_continuation'))
  return ans
 
@@ -1630,7 +1630,32 @@ def teaching_conditions(records,missing):
   assert hit and hit&act_masks[profile]==hit
   left^=hit
  assert not left
- return list(rules)
+ # Adjacent rules with identical complete profiles are the same decision.
+ # Union the actual observation masks, not merely action prose. An adjacent
+ # default with that profile absorbs the preceding branch. Reverify the
+ # resulting decision list against the same exhaustive observations.
+ merged=[]
+ for label,profile in rules:
+  mask=allbits if label=='Sinon' else next(mask for mask,text in masks.items() if text==label[3:])
+  if merged and merged[-1][1]==profile:
+   oldlabel,_,oldmask=merged.pop()
+   if label=='Sinon':label='Sinon'
+   else:
+    def bracket(t):return '('+t+')' if ' et ' in t else t
+    a,b=oldlabel[3:],label[3:]
+    combined=bracket(a)+' ou '+bracket(b)
+    # Prefer an already verified predicate spelling for the same union.
+    if (mask|oldmask) in masks and len(masks[mask|oldmask])<len(combined):combined=masks[mask|oldmask]
+    label='Si '+combined
+   mask|=oldmask
+  merged.append((label,profile,mask))
+ left=allbits
+ for label,profile,mask in merged:
+  hit=left&mask
+  assert hit and hit&act_masks[profile]==hit
+  left^=hit
+ assert not left
+ return [(label,profile) for label,profile,_ in merged]
 
 def teaching_cash_then_finesse(eng,W,target,roots,ns,missing):
  # Prove a simpler third-turn alternative on EVERY distribution certified
