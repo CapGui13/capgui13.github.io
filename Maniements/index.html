@@ -372,13 +372,20 @@ function objectiveHTML(j,progress=false,preferred=null){
 function bindObjectives(container){
  for(const btn of container.querySelectorAll('.goal-choice:not(:disabled)'))btn.onclick=()=>{
   const selected=btn.dataset.selectGoal;
-  if(guideState&&guideState.target!==Number(selected)){guideState=null;const guidebox=out.querySelector('#guidebox');if(guidebox)guidebox.hidden=true;}
+  if(guideState&&guideState.target!==Number(selected))closeGuide(guideState,false);
   for(const b of container.querySelectorAll('.goal-choice'))b.setAttribute('aria-pressed',String(b===btn));
   for(const panel of container.querySelectorAll('.objective-goal'))panel.classList.toggle('selected',panel.dataset.goal===selected);markAdvanced();
  };
 }
 function setGoalStatus(target,text){for(const prefix of ['goal','pickgoal']){const el=out.querySelector('#'+prefix+target);if(el)el.textContent=text;}}
-function bindGuides(container,j){for(const btn of container.querySelectorAll('.guide'))btn.onclick=()=>beginGuide(j,Number(btn.dataset.target),btn);}
+function bindGuides(container,j){
+ for(const btn of container.querySelectorAll('.guide')){
+  if(!btn.dataset.guideLabel)btn.dataset.guideLabel=btn.textContent;
+  btn.setAttribute('aria-controls','guidebox');
+  btn.onclick=()=>beginGuide(j,Number(btn.dataset.target),btn);
+ }
+ syncGuideButtons();
+}
 function maxHTML(x,full=false){
  const d=full?x.max_advice:{...x,title:x.advice,guide_target:0};
  return '<div class="head"><b>Meilleure ligne statistique :</b><span class="num">'+dec(x.mean)+' levées de moyenne</span></div><div class="dist">'+x.distribution.map(a=>'<span>'+lev(a.tricks)+' : <b>'+pct(a.percent)+'</b></span>').join('')+'</div>'+(d.title?advice(d):'<button class="guide" data-target="0">Suivre pli par pli</button>');
@@ -466,7 +473,7 @@ async function recoverTargets(j,my){
   const r=await apiFetch('/api/recover?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();
   if(my!==seq)return;if(!r.ok||!Array.isArray(x.curve))throw Error('recovery');
   j.curve=j.curve.map(t=>t.percent===null?(x.curve.find(row=>row.target===t.target&&row.percent!==null)||t):t);
-  const box=out.querySelector('#objectives');if(!box)return;const preferred=Number(box.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal);const focused=box.contains(document.activeElement)?document.activeElement?.dataset.selectGoal:null;box.innerHTML=objectiveHTML(j,false,preferred);bindObjectives(box);bindGuides(box,j);markAdvanced();if(scanView)showScanRanges(scanView.result);if(focused)box.querySelector('[data-select-goal="'+focused+'"]')?.focus();
+  const box=out.querySelector('#objectives');if(!box)return;const preferred=Number(box.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal);const focused=box.contains(document.activeElement)?document.activeElement?.dataset.selectGoal:null;box.innerHTML=objectiveHTML(j,false,preferred);bindObjectives(box);bindGuides(box,j);reconcileGuideOrigin();markAdvanced();if(scanView)showScanRanges(scanView.result);if(focused)box.querySelector('[data-select-goal="'+focused+'"]')?.focus();
   for(const t of goalState(j.curve).relevant.filter(t=>t.percent===null))setGoalStatus(t.target,'Non abouti dans le délai');
   if(goalState(j.curve).unresolved)retryStatus('Certains objectifs restent non conclus.',()=>recoverTargets(j,my));else clearWork();
  }catch(e){if(my===seq){for(const t of pending)setGoalStatus(t.target,'Calcul interrompu');retryStatus('Recherche interrompue ; les probabilités prouvées restent disponibles.',()=>recoverTargets(j,my));}}finally{task.cleanup()}
@@ -515,6 +522,7 @@ function clearEntryError(){for(const el of [n,s]){el.removeAttribute('aria-inval
 function showEntryError(v){status.innerHTML='<span class="error">'+esc(v.error)+'</span>';for(const el of v.fields){el.setAttribute('aria-invalid','true');el.setAttribute('aria-describedby','status')}}
 const client=String(Math.random()).slice(2);
 async function go(deep=false){
+ if(guideState)closeGuide(guideState,false);
  const a=n.value.trim(),b=s.value.trim(),my=++seq;if(controller)controller.abort();scanView=null;clearEntryError();updateMissing();
  if(!a||!b){status.textContent=entryHint();clearResults();return}
  const valid=validateHands(a,b);if(valid.error){clearResults();showEntryError(valid);return}
@@ -546,8 +554,32 @@ async function go(deep=false){
  finally{complete=true;clearInterval(tick)}
 }
 const compass=['Main haute','Est','Main basse','Ouest'],compassShort=['Haut','Est','Bas','Ouest'];let guideState=null;
-function closeGuide(g){if(g!==guideState)return;guideState=null;const box=out.querySelector('#guidebox');if(box)box.hidden=true;if(g.origin?.isConnected)g.origin.focus();}
-async function beginGuide(j,target,origin){guideState={n:j.north,s:j.south,target,observed:[],confirmed:[],origin,request:0,last:null};await guideMove();}
+function syncGuideButtons(){
+ for(const btn of out.querySelectorAll('.guide')){
+  const active=!!guideState&&Number(btn.dataset.target)===guideState.target;
+  btn.setAttribute('aria-expanded',String(active));
+  btn.textContent=active?'Fermer le parcours':(btn.dataset.guideLabel||btn.textContent);
+ }
+}
+function reconcileGuideOrigin(){
+ const g=guideState;if(!g||g.origin?.isConnected)return;
+ const replacements=[...out.querySelectorAll('.guide')].filter(btn=>Number(btn.dataset.target)===g.target);
+ const origin=replacements.find(btn=>btn.getClientRects().length)||replacements[0];
+ if(origin)g.origin=origin;else closeGuide(g,false);
+}
+function closeGuide(g,restoreFocus=true){
+ if(!g||g!==guideState)return;
+ guideState=null;const box=out.querySelector('#guidebox');
+ if(box){box.hidden=true;box.replaceChildren();}
+ syncGuideButtons();
+ if(restoreFocus&&g.origin?.isConnected)g.origin.focus({preventScroll:true});
+}
+async function beginGuide(j,target,origin){
+ if(!origin.isConnected||out.inert)return;
+ if(guideState&&guideState.n===j.north&&guideState.s===j.south&&guideState.target===target){closeGuide(guideState,false);return;}
+ if(guideState)closeGuide(guideState,false);
+ guideState={n:j.north,s:j.south,target,observed:[],confirmed:[],origin,request:0,last:null};syncGuideButtons();await guideMove();
+}
 function guideHTML(g,j,message=''){
  let h='<div class="box"><div class="guide-heading"><h3>Parcours guidé'+(g.target?' · '+lev(g.target):'')+'</h3><button id="closeGuide" aria-label="Fermer le parcours guidé">Fermer ×</button></div><p class="muted">Rentrées extérieures supposées disponibles ; le départ peut changer de main à chaque pli.</p>';
  if(j){h+='<p class="guide-counter">'+lev(j.won)+' gagnée'+(j.won===1?'':'s')+(g.target?' · objectif : '+lev(g.target):'')+'</p><div class="guide-plays">';
@@ -560,7 +592,7 @@ function guideHTML(g,j,message=''){
 }
 function bindGuideControls(box,g,busy=false){
  box.querySelector('#closeGuide').onclick=()=>closeGuide(g);const back=box.querySelector('#undoGuide');if(back)back.onclick=()=>{g.observed.pop();guideMove()};const retry=box.querySelector('#retryGuide');if(retry)retry.onclick=()=>guideMove();
- if(busy){for(const b of box.querySelectorAll('.observed-card,#submitCard,#undoGuide'))b.disabled=true;return}
+ if(busy){for(const b of box.querySelectorAll('.observed-card,#defcard,#submitCard,#undoGuide'))b.disabled=true;return}
  const next=card=>{if(g===guideState&&card){g.observed.push(card);guideMove()}};
  for(const btn of box.querySelectorAll('.observed-card'))btn.onclick=()=>next(btn.dataset.card);
  const input=box.querySelector('#defcard');if(input){bindCardInput(input);box.querySelector('#submitCard').onclick=()=>next(input.value.trim());input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!composingInputs.has(input))next(input.value.trim())}}
@@ -645,21 +677,34 @@ async function scanX(a,b,quick=false,withMean=false){
  }displayScan(a,b,j,!quick)}catch(e){if(my===seq&&el.isConnected){if(scanView){const saved=scanView;displayScan(saved.a,saved.b,saved.result,saved.expanded);el.insertAdjacentHTML('afterbegin','<p>Comparaison interrompue ; résultats précédents conservés.</p>')}else el.textContent='Comparaison interrompue.'}}finally{clearInterval(tick);task.cleanup();if(my===seq&&btn.isConnected){btn.disabled=false;el.removeAttribute('aria-busy')}}
 }
 
-function invalidateInput(){guideState=null;++seq;if(controller)controller.abort();apiFetch('/api/cancel?client='+client+'&generation='+seq).catch(()=>{});freezeResults();}
+function invalidateInput(){if(guideState)closeGuide(guideState,false);++seq;if(controller)controller.abort();apiFetch('/api/cancel?client='+client+'&generation='+seq).catch(()=>{});freezeResults();}
 function changed(event){comparisonBack=null;restoreComparison=null;scanView=null;clearEntryError();status.textContent='';clearWork();invalidateInput();if(event.target.value.includes('/')){let a=event.target.value.split('/',2);n.value=a[0].trim();s.value=a[1].trim()}updateMissing();clearTimeout(timer);timer=setTimeout(()=>{timer=null;go()},450)}// The French honor letters are uppercase; x (small card) and X (ten) differ.
 const composingInputs=new WeakSet();
-function normalizeHonors(input){
- const value=input.value,next=value.replace(/[ardv]/g,c=>c.toUpperCase());
+function orderHandText(value){
+ // Keep malformed or unfinished input visible for validation (including a
+ // single 1 while the user is still typing 10). Sort complete rank tokens only.
+ if(!/^(?:10|[ARDVKQJTX98765432xkqjt])+$/u.test(value))return value;
+ const rank=c=>c==='x'?13:RANKS_UI.indexOf(({K:'R',Q:'D',J:'V',T:'10',X:'10'})[c.toUpperCase()]||c.toUpperCase());
+ return value.match(/10|./gu).sort((a,b)=>rank(a)-rank(b)).join('');
+}
+function normalizeHonors(input,sortHands=false){
+ const value=input.value,capped=value.replace(/[ardv]/g,c=>c.toUpperCase());
+ const next=sortHands?capped.split('/').map(part=>{
+  const trimmed=part.trim(),ordered=orderHandText(trimmed);
+  return trimmed===ordered?part:part.replace(trimmed,ordered);
+ }).join('/'):capped;
  if(next===value)return;
  const start=input.selectionStart,end=input.selectionEnd,direction=input.selectionDirection;
  input.value=next;
- if(start!==null&&end!==null)input.setSelectionRange(start,end,direction||'none');
+ // After a reorder, continue entry at the end so xAx becomes Ax then Axx.
+ // A capitalization-only change preserves selection and caret exactly.
+ if(start!==null&&end!==null)input.setSelectionRange(next!==capped?next.length:start,next!==capped?next.length:end,direction||'none');
 }
-function bindCardInput(input,onChange=()=>{},onStart=()=>{}){
+function bindCardInput(input,onChange=()=>{},onStart=()=>{},sortHands=false){
  let compositionValue=null;
  input.addEventListener('compositionstart',()=>{compositionValue=null;composingInputs.add(input);onStart()});
  input.addEventListener('compositionend',event=>{
-  composingInputs.delete(input);normalizeHonors(input);onChange(event);
+  composingInputs.delete(input);normalizeHonors(input,sortHands);onChange(event);
   compositionValue=input.value;
  });
  input.addEventListener('input',event=>{
@@ -667,11 +712,11 @@ function bindCardInput(input,onChange=()=>{},onStart=()=>{}){
   const duplicate=compositionValue!==null&&input.value===compositionValue;
   compositionValue=null;
   if(duplicate)return;
-  normalizeHonors(input);onChange(event);
+  normalizeHonors(input,sortHands);onChange(event);
  });
 }
 window.matchMedia('(min-width:601px)').addEventListener('change',()=>{if(!n.value.trim()||!s.value.trim())status.textContent=entryHint();});
-for(const input of [n,s])bindCardInput(input,changed,()=>{clearTimeout(timer);timer=null;invalidateInput()});
+for(const input of [n,s])bindCardInput(input,changed,()=>{clearTimeout(timer);timer=null;invalidateInput()},true);
 n.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&!composingInputs.has(n)){e.preventDefault();s.focus()}});
 s.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&!composingInputs.has(s)&&timer){e.preventDefault();clearTimeout(timer);timer=null;go()}});
 
