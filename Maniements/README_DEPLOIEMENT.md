@@ -257,3 +257,8 @@ Le cahier des charges permanent et le fichier AGENTS.md centralisent désormais 
 Une probabilité de 100 % dans un exemple générique n'est plus confondue avec une vraie garantie. Les plages certifiées qui franchissent 100 % deviennent la valeur principale, le badge MS n'apparaît qu'avec une preuve de garantie sur toutes les réalisations compatibles. Les conditions simples de possession sont dérivées des masques exacts ; aucune condition n'est extrapolée à des réalisations non résolues. Les 10 091 familles dont le seuil à 100 % est certifié sur chaque réalisation complétée sont indexées. Lorsque la couverture n'est pas exhaustive, les chiffres restent des valeurs constatées et la garantie est à confirmer.
 
 Cas R9/AXxxxx : 6,78 %, 81,96 %, 98,04 à 100 % ; 7 et 6 requis. Possession partiellement précisée, inversion des mains, clavier, sélection, guide et rappel de l'ancien cache V62 vérifiés en navigateur réel à 1280 et 320 px. Les 2 588 seuils existants restent cohérents. Le moteur, les probabilités, les stratégies et le stockage numérique n'ont pas changé.
+
+
+## Révision V64 — badge MS conditionnel
+
+Le badge MS reste visible sur un objectif qui atteint 100 % sous condition de petites cartes ; la plage exacte et la description de la condition restent affichées. Le survol du badge indique le caractère conditionnel. Aucune modification du moteur, des données numériques ou du parcours.
