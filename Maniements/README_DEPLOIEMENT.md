@@ -262,3 +262,8 @@ Cas R9/AXxxxx : 6,78 %, 81,96 %, 98,04 à 100 % ; 7 et 6 requis. Possession part
 ## Révision V64 — badge MS conditionnel
 
 Le badge MS reste visible sur un objectif qui atteint 100 % sous condition de petites cartes ; la plage exacte et la description de la condition restent affichées. Le survol du badge indique le caractère conditionnel. Aucune modification du moteur, des données numériques ou du parcours.
+
+
+## Révision V65 — rédaction de la garantie conditionnelle
+
+Suppression de la ligne redondante « Le maniement ci-dessous correspond à l’exemple de calcul » dans le bloc de garantie conditionnelle. L’exemple demeure identifié dans le comparateur ; la condition, le risque et le badge MS sont inchangés. La projection pédagogique omet également le retour trivial vers l’honneur devenu sec après une impasse vers un doubleton, uniquement lorsque les observations et les suites exactes confirment ce cas. Le détail reste accessible.

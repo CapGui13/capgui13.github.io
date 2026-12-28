@@ -484,6 +484,26 @@ function teachingLineHTML(line,certified){
  const shared=covers.every(x=>x&&x[2]===covers[0][2])?covers[0][2]:null;
  return '<span>'+esc(lead)+' :</span><ul class="suites-list nested-suites">'+d.clauses.map((x,i)=>'<li>'+esc(teachingCaseLabel(x.condition)+', '+(shared?covers[i][1]+'.':x.action))+'</li>').join('')+'</ul>'+(shared?'<span>Dans tous ces cas, '+esc(shared)+'.</span>':'');
 }
+// A routine return to the sole remaining honor of an original doubleton
+// does not deserve a separate pedagogical instruction. Only suppress the
+// exact, proved minor-card branch; the complete suites remain accessible.
+function omitRoutineSingletonContinuation(first,lines,d,j){
+ if(lines.length!==1)return lines;
+ const fork=first.match(/^Jouer vers la fourchette (10|[ARDV2-9])-(10|[ARDV2-9])\.$/);
+ const follow=lines[0].match(/^Jouer petit vers (l’As|le Roi|la Dame|le Valet) si les deux adversaires ont fourni petit au premier tour\.$/i);
+ if(!fork||!follow)return lines;
+ const high=educationalRanks.indexOf(fork[1]),low=educationalRanks.indexOf(fork[2]);
+ if(educationalNames[high].toLowerCase()!==follow[1].toLowerCase())return lines;
+ const holdings=[j.north,j.south].map(x=>(String(x).match(/10|[ARDV2-9]/g)||[]).map(r=>educationalRanks.indexOf(r)));
+ const owner=holdings.findIndex(h=>h.length===2&&h.includes(high)&&h.includes(low));
+ if(owner<0||educationalRanks.some((_,r)=>r>high&&!holdings.flat().includes(r)))return lines;
+ const rows=cachedSecondRows(d);if(!rows)return lines;
+ const relevant=rows.flatMap(row=>row.pairs.filter(p=>p.every(r=>r>=0&&r<=5)).map(p=>({p,lead:row.lead})));
+ if(!relevant.length)return lines;
+ const replies=d.suites?.first;if(!Array.isArray(replies))return lines;
+ if(!relevant.every(({p,lead})=>replies.some(r=>r.cards?.includes(p[0])&&r.reply===low)&&(lead[1]===high||lead[1]<=5&&holdings[1-owner].includes(lead[1]))))return lines;
+ return [];
+}
 function objectiveAdvice(d,j,target){
  const t=d.teaching,hasTeaching=t&&Array.isArray(t.lines)&&t.lines.length;
  let first=hasTeaching?t.title:d.title,lines=(hasTeaching?t.lines.filter(Boolean):[d.continuation].filter(Boolean)).map(clarifyFirstTrick);
@@ -541,6 +561,7 @@ function objectiveAdvice(d,j,target){
  }
  const special=exactExample||cashExample||probeExample||doubleExample||forcedExample;
  if(!special){first=simplifyDoubleFork(simplifyForkLead(omitRoutineFollower(first,d,j),d,j),d,j);if(!lines.length){const fallback=secondRoundFallback(d,j);if(fallback)lines=[fallback];}}
+ if(!special)lines=omitRoutineSingletonContinuation(first,lines,d,j);
  const common=!special?commonCashRound(d,lines):null;
  const lowerFirst=x=>x.charAt(0).toLowerCase()+x.slice(1);
  const firstLine=cashExample||/^(?:Au premier tour\b|Faire la double impasse\b)/i.test(first)?first:'Au premier tour, '+lowerFirst(first);
@@ -629,7 +650,7 @@ function goalDetail(t,j,guarantee={certified:t.percent===100}){
  const guide=d.guide_target??t.target;
  // A proven threshold may have an exact witness even if rendering its prose timed out.
  let h=d.title?objectiveAdvice({...d,guide_target:guide},j,t.target):(t.percent===100?'':conditionHTML(d.success_conditions)||'<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>')+'<p class="muted">Premier coup non détaillé ; consulter le parcours guidé de cet objectif.</p><button class="guide" data-target="'+guide+'">Jouer pli par pli</button>';
- if(guarantee.conditional)h='<div class="safety-card"><h4>Garantie conditionnelle</h4><p>'+esc(guarantee.explanation)+'</p><p class="muted">Le maniement ci-dessous correspond à l’exemple de calcul.</p></div>'+h;
+ if(guarantee.conditional)h='<div class="safety-card"><h4>Garantie conditionnelle</h4><p>'+esc(guarantee.explanation)+'</p></div>'+h;
  else if(t.percent===100&&guarantee.certified)h='<div class="safety-card"><h4>Maniement de sécurité</h4><p>Garantit '+esc(lev(t.target))+(j.pattern?.generic&&!j.pattern?.invariant?' pour chaque réalisation avec son maniement optimal. Le conseil ci-dessous correspond à l’exemple.':'.')+' Le maniement est nécessaire pour dépasser les levées garanties par le jeu en tête.</p></div>'+h;
  else if(t.percent===100)h='<div class="safety-card"><h4>Garantie à confirmer</h4><p>100 % dans l’exemple de calcul. Précisez les petites cartes pour vérifier la garantie.</p></div>'+h;
  const preference=safetyPreference(d,t,j),safety=safetyHTML(d.safety,t,j,!!preference);
