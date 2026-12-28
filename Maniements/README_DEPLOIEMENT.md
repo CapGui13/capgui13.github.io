@@ -1,4 +1,6 @@
-# MANIEMENTS — V9, candidate Web statique
+# MANIEMENTS — déploiement et journal des versions
+
+**Référence fonctionnelle :** [CAHIER_DES_CHARGES.md](CAHIER_DES_CHARGES.md) (décisions produit et règles de recette). Lire également [AGENTS.md](AGENTS.md) avant de modifier Maniements. Les premières sections ci-dessous décrivent le contexte historique V9 ; les décisions produit les plus récentes sont dans le cahier des charges et les entrées de version.
 
 ## Hébergement GitHub Pages
 
@@ -237,3 +239,14 @@ Le préchauffage limité à 1,5 s s'applique au parcours de sécurité recommand
 La fiche de sécurité recommandée expose maintenant les conditions de réussite du nombre de levées visé, à partir de son certificat joint exact. Elle ne réutilise jamais le masque du maniement alternatif. Le masque de garantie, la carte de départ, le poids combinatoire du masque de réussite et la compatibilité des deux mains sont contrôlés, y compris après inversion. Les clauses sont construites comme une union exactement égale au masque certifié ; lorsque la recherche courte ne suffit pas, toutes les configurations gagnantes sont décrites par groupes exacts. La garantie inférieure demeure inconditionnelle pour la réalisation de calcul.
 
 La projection se fait localement avec les données déjà présentes, sans sollicitations supplémentaires du moteur, y compris lors de la reprise du cache des combinaisons. Les conseils de continuation non établis restent dans le parcours guidé existant. Aucun changement de moteur, de score, de décision, de cache ou de guide.
+
+
+## Révision V62 — objectifs de sécurité et parcours interactif
+
+Le plancher naturel du jeu en tête est distingué du maximum garanti par une stratégie optimisée. Les objectifs supérieurs à ce plancher restent visibles même à 100 % ; le badge MS identifie ces objectifs garantis par un maniement. Les intitulés ne répètent plus « Au moins ». Les valeurs exactes restent inchangées ; les témoins manquants de sécurité sont enrichis si une preuve est disponible.
+
+Le parcours pli par pli n'impose plus les coups du déclarant. Chaque carte jouable des deux mains est évaluée pour l'objectif et les observations actuelles ; blanc = optimal prouvé, rouge = moins bon prouvé, neutre = non conclu. Les cartes adverses inconnues restent possibles des deux côtés jusqu'à leur observation. Le retour arrière restaure les possibilités. Communications extérieures supposées disponibles, aucun renseignement caché.
+
+Recette : R9/A107654, 6 = 6,78 %, 5 = 81,96 %, 4 = 100 % (MS), 3 naturellement acquises. Départs équivalents, choix non optimal, Dame d'Est, chicane, changement d'objectif et réouverture contrôlés sur Chromium avec le Worker WASM à 1280 et 320 px. Reprise d'un cache V61 après fermeture du navigateur sans nouvel appel au moteur (0,515 s pour le cas testé) ; les seuils génériques x et la plage 98,04–100 % restent cohérents. Les calculs nouveaux peuvent rester non conclus dans les positions coûteuses ; Safari physique non testé.
+
+Le cahier des charges permanent et le fichier AGENTS.md centralisent désormais les règles produit et les contrôles à préserver pour toutes les modifications futures.

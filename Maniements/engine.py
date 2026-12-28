@@ -2004,6 +2004,26 @@ def attach_success_description(row,eng,context):
 SAFETY_VERSION=1
 
 @lru_cache(maxsize=256)
+def natural_cash_guarantee(n,s):
+ """Fixed top-card cash, opposite hand follows low; exact worst-case
+ for this routine in the unlimited outside-entries model. Every split loss
+ can be reproduced by one defender holding all missing cards; that defender
+ has no obligation to discard a second card each trick. Mandatory follows
+ are included (an unconstrained matching alone would be a loose bound)."""
+ from functools import lru_cache
+ a=list(rankbits(n));b=list(rankbits(s));maxima=[]
+ while a or b:
+  lead,other=(a,b) if (a[-1] if a else -1)>(b[-1] if b else -1) else (b,a)
+  maxima.append(lead.pop())
+  if other:other.pop(0)
+ @lru_cache(None)
+ def worst(i,mask):
+  if i==len(maxima):return 0
+  if not mask:return len(maxima)-i
+  return min(int(maxima[i]>r)+worst(i+1,mask^(1<<r)) for r in rankbits(mask))
+ return worst(0,FULL^n^s)
+
+@lru_cache(maxsize=256)
 def intrinsic_master_tricks(n,s,m):
  top=FULL^((1<<m.bit_length())-1)
  from functools import lru_cache
@@ -2375,7 +2395,7 @@ class Dictionary:
    rows=[];contexts=[];wm=e.witness(None,max_depth=12);maxadvice=describe(wm,e,None);maxadvice['guide_target']=0
    for target in range(e.M,0,-1):
     p=r['curve'][target-1];vals={a:v[target] for a,v in r['root_rows'].items()}
-    if not p or (p==1 and all(v==1 for v in vals.values())):continue
+    if not p or (p==1 and all(v==1 for v in vals.values()) and target<=natural_cash_guarantee(e.n,e.s)):continue
     if stale():raise Cancelled()
     w=wm if wm["tails"][target-1]==p else e.witness(target,max_depth=12);d=describe(w,e,target);d['target']=target;d['guide_target']=0 if w is wm else target;d['percent']=float(p)*100;d['fraction']=str(p);d['witness_mean']=float(w['mean']);d['alternative']=None
     # Prefer an alternative that is an actual different opening action and
@@ -2471,6 +2491,79 @@ class Dictionary:
     if mode in ('joint','safety'):need&=legal*e.rep
    st,gain=e.advance(st,seat,r);won+=gain;hist+=((seat,r),)
    if mode in ('joint','safety') and gain:need>>=e.N
+
+ def playguide(self,n,s,target,history,warm=False):
+  # Interactive decisions use the exact public-state frontier, not a single
+  # preselected witness or double-dummy result. No defender allocation is
+  # sampled or revealed. New transient cache is independent of saved results.
+  examples,_=materialize(n,s);a,b=examples[0]
+  key=(a,b)
+  sessions=getattr(self,'interactive',None)
+  if sessions is None:self.interactive=sessions={}
+  e=sessions.get(key)
+  if e is None or len(e.tc)>550000 or len(e.cache)>350000:
+   e=TargetSolver(a,b,max_states=600000,max_frontier=40000,max_pairs=3000000,max_seconds=8)
+   if len(sessions)>=2 and key not in sessions:sessions.pop(next(iter(sessions)))
+   sessions[key]=e
+  if not 0<=target<=e.M:raise ValueError('Objectif inconnu.')
+  e.deadline=perf_counter()+(1.5 if warm else 8);e.pairs=0
+  st=e.root;hist=[];won=0
+  def public_moves(state):
+   belief=e.belief(*state[2:6]);pos=state[7];lead=state[6]
+   if pos==0 and not(state[0]|state[1]):return []
+   if pos==0 or (lead+pos)%2==0:
+    return [(seat,r,grp,belief) for seat,r,grp in e.decl_moves(state)]
+   return [(seat,r,(r,),mask) for seat,r,mask in e.defender_moves(state,belief)]
+  for seat,card in history:
+   r=observed_rank(card)
+   legal=next((x for x in public_moves(st) if x[0]==seat and r in x[2]),None)
+   if legal is None:raise ValueError('Cette carte ne peut pas être jouée après les cartes déjà fournies.')
+   st,gain=e.advance(st,seat,r);won+=gain;hist.append((seat,r))
+  belief=e.belief(*st[2:6]);den=e.weight(belief)
+  if not den:raise ValueError('Observations incompatibles.')
+  # Unknown unplayed card is shown wherever at least one compatible public
+  # world permits it. Explicitly played cards are absent on BOTH sides here;
+  # the UI separately grays them in their observed holding.
+  outside=e.m&~(st[2]|st[3])
+  possible={str(seat):[frcard(r) for r in sorted(rankbits(outside),reverse=True) if belief&owners[r]]
+            for seat,owners in ((1,e.ecards),(3,e.owner))}
+  moves=public_moves(st)
+  base={'interactive':True,'history':[[seat,frcard(r)] for seat,r in hist],
+        'won':won,'finished':not moves,'possible':possible,'choices':[],
+        'voids':[seat for seat in (1,3) if st[5 if seat==1 else 4]],
+        'objective_status':'achieved' if target and won>=target else 'impossible' if target and (not moves or target-won>max(st[0].bit_count(),st[1].bit_count())+bool(st[7])) else 'unknown',
+        'phase':'finished' if not moves else 'declarer' if st[7]==0 or (st[6]+st[7])%2==0 else 'defender',
+        'seat':None if not moves or st[7]==0 else (st[6]+st[7])%4}
+  if not moves:return base
+  if base['phase']=='defender':
+   base['choices']=[{'seat':seat,'card':frcard(r)} for seat,r,_,_ in moves]
+   return base
+  need=target-won
+  values=[]
+  for seat,r,grp,_ in moves:
+   value=None
+   try:
+    if target and need<=0:value=den
+    else:
+     e.check_budget()
+     ns,gain=e.advance(st,seat,r)
+     if target:value=max(map(e.weight,e.tf(ns,need-gain)))
+     else:value=max(map(e.score,e.frontier(ns)))+den*gain
+   except ComplexityLimit:pass
+   values.append((seat,grp,value))
+  known=[v for _,_,v in values if v is not None];best=max(known) if known else None
+  complete=len(known)==len(values)
+  if target and best==den:complete=True # no branch can exceed 100 percent
+  base['complete']=all(v is not None for _,_,v in values)
+  base['best_fraction']=str(Fraction(best,den)) if best is not None and complete else None
+  if target and base['objective_status']!='achieved' and complete:
+   base['objective_status']='impossible' if best==0 else 'possible'
+  for seat,grp,v in values:
+   quality='unknown' if v is None or (v==best and not complete) else 'optimal' if v==best else 'worse'
+   for r in grp:
+    base['choices'].append({'seat':seat,'card':frcard(r),'quality':quality,
+      'fraction':None if v is None else str(Fraction(v,den))})
+  return base
 
  def scan_objectives(self,n,s,stale=lambda:False,quick=False,progress=lambda x:None):
   # Only the requested target probabilities, never a potentially expensive
@@ -2695,7 +2788,7 @@ class Dictionary:
       m=e.optimize(t);e.deadline=time.perf_counter()+seconds
      else:raise
     masks[str(t)]=str(m);row={'target':t,'percent':100*e.weight(m)/e.denom,'fraction':str(Fraction(e.weight(m),e.denom))};out.append(row)
-    if m and row['percent']<100:
+    if m and (row['percent']<100 or t>natural_cash_guarantee(e.n,e.s)):
      try:
       w=e.witness_joint(m<<((t-1)*e.N),max_depth=12);contexts[t]=condition_context(w,e,t);d=describe_joint(w,e,t);row['advice']=d['title'];row['continuation']=d['continuation'];row['detail_title']=d['detail_title'];row['detail_continuation']=d['detail_continuation'];row['first_replies']=d['first_replies'];row['suites']=d['suites'];row['teaching']=d.get('teaching')
      except ComplexityLimit:pass
@@ -2790,7 +2883,8 @@ class Dictionary:
  def enrich_cached_teaching(self,a,b,r,stale):
   if not r.get('partial'):return r
   key=VERSION+'|targets|'+a+'|'+b
-  pending=[row for row in r.get('curve',[]) if row.get('percent') is not None and 0<row['percent']<100 and ('teaching' not in row or (isinstance(row.get('teaching'),dict) and row['teaching'].get('target_policy') and not row['teaching'].get('reason_checked')))]
+  natural=natural_cash_guarantee(parse(a),parse(b))
+  pending=[row for row in r.get('curve',[]) if row.get('percent') is not None and (0<row['percent']<100 and ('teaching' not in row or (isinstance(row.get('teaching'),dict) and row['teaching'].get('target_policy') and not row['teaching'].get('reason_checked'))) or row.get('percent')==100 and row['target']>natural and not row.get('advice'))]
   missing=[row for row in r.get('curve',[]) if row.get('percent') is not None and 0<row['percent']<100 and row.get('success_conditions',{}).get('version')!=CONDITIONS_VERSION]
   gmax=max((row['target'] for row in r.get('curve',[]) if row.get('percent')==100),default=0)
   safety_missing=[row for row in r.get('curve',[]) if row.get('percent') is not None and 0<row['percent']<100 and (row.get('safety_checked')!=SAFETY_VERSION or row.get('safety_bound',-1)<gmax)]
@@ -2808,6 +2902,8 @@ class Dictionary:
     if m<0 or m&e.all!=m or str(Fraction(e.weight(m),e.denom))!=row.get('fraction'):continue
     w=e.witness_joint(m<<((t-1)*e.N),max_depth=12);contexts[t]=condition_context(w,e,t)
     d=describe_joint(w,e,t);fresh=d.get('teaching');prior=row.get('teaching')
+    if row['percent']==100:
+     row.update(advice=d['title'],continuation=d['continuation'],detail_title=d['detail_title'],detail_continuation=d['detail_continuation'],first_replies=d['first_replies'],suites=d['suites'],teaching=fresh);changed=True;continue
     if prior and isinstance(prior,dict):
      # Keep cached prose exactly; a reconstructed proof may add a reason
      # only if it describes the SAME projected plan.
@@ -2831,6 +2927,33 @@ class Dictionary:
   if changed:
    with self.connect() as c:c.execute('insert or replace into results values (?,?)',(key,json.dumps(r)))
   return r
+ def enrich_full_guaranteed(self,a,b,r,stale):
+  # Older full snapshots could omit a 100% row when every departure was
+  # optimal. Rebuild only its witness, never solve/alter its numerical curve.
+  if r.get('partial') or 'rows' not in r:return r
+  natural=natural_cash_guarantee(parse(a),parse(b));existing={x['target'] for x in r['rows']}
+  pending=[x for x in r.get('curve',[]) if x.get('percent')==100 and x['target']>natural and x['target'] not in existing]
+  if not pending:return r
+  key=VERSION+'|targets|'+a+'|'+b+'|proofs';fullkey=VERSION+'|'+a+'|'+b
+  try:
+   e=JointSolver(a,b,max_seconds=3,max_states=350000,cancelled=stale)
+   with self.connect() as c:item=c.execute('select payload from results where key=?',(key,)).fetchone()
+   proofs=json.loads(item[0]) if item else {};added=[]
+   for row in pending:
+    if stale():raise Cancelled()
+    t=row['target'];v=e.all<<((t-1)*e.N)
+    if not e.joint(e.root,v):continue
+    w=e.witness_joint(v,max_depth=12);d=describe_joint(w,e,t)
+    d.update(target=t,guide_target=t,percent=row['percent'],fraction=row['fraction'],alternative=None)
+    if not d.get('first_action'):continue
+    proofs[str(t)]=str(e.all);added.append(d)
+   if added:
+    r=dict(r);r['rows']=sorted([*r['rows'],*added],key=lambda x:-x['target'])
+    with self.connect() as c:
+     c.execute('insert or replace into results values (?,?)',(key,json.dumps(proofs)))
+     c.execute('insert or replace into results values (?,?)',(fullkey,json.dumps(r,ensure_ascii=False)))
+  except (ComplexityLimit,AssertionError,ValueError,KeyError,StopIteration):pass
+  return r
  def query(self,n,s,deep=False,stale=lambda:False,progress=lambda x:None):
   examples,generic=materialize(n,s);a,b,flip=canonical(*examples[0])
   with self.connect() as c:
@@ -2841,6 +2964,7 @@ class Dictionary:
   else:
    try:r=dict(self.get(a,b,False,stale))
    except ComplexityLimit:r=self.fast_targets(a,b,stale,lambda q:progress(rotated(q,flip)))
+  r=self.enrich_full_guaranteed(a,b,r,stale)
   r=rotated(r,flip)
   r['pattern']={'generic':generic,'tested':1,'total':len(examples),'difference':False,'invariant':len(examples)==1}
   # Test one opposite realization only if the first calculation is cheap; do not
@@ -2904,6 +3028,10 @@ def web_call(raw,emit=None):
    a,b=materialize(n,s)[0][0];out=_dict.joint_max_result(a,b,stale)
   elif action=='recover':
    a,b,flip=canonical(*materialize(n,s)[0][0]);out=rotated(_dict.fast_targets(a,b,stale,seconds=25,states=1500000),flip)
+  elif action=='playguide':
+   history=q.get('history',[]);target=q.get('target',0)
+   if type(target) is not int or not 0<=target<=13 or not isinstance(history,list) or len(history)>52 or not all(isinstance(x,list) and len(x)==2 and type(x[0]) is int and 0<=x[0]<=3 and isinstance(x[1],str) and len(x[1])<=10 for x in history):raise ValueError('Observation invalide.')
+   out=_dict.playguide(n,s,target,history,q.get('warm') is True and not history)
   elif action=='guide':
    observed=q.get('observed',[]);target=q.get('target',0)
    if not isinstance(target,int) or not 0<=target<=13 or not isinstance(observed,list) or len(observed)>26 or not all(isinstance(x,str) and len(x)<=10 for x in observed):raise ValueError('Observation invalide.')
