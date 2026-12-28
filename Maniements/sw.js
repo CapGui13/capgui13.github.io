@@ -1,8 +1,8 @@
 /* Own-scope cache only; no unrelated GitHub Pages app is touched. */
-const VERSION='maniements-static-20261228-68-historique-automatique';
+const VERSION='maniements-static-20261228-69-comparaison-prouvee';
 const PREFIX='maniements:'+self.registration.scope+':';
 const CACHE=PREFIX+VERSION;
-const ASSETS=['./','./index.html','./design.css','./transport.js','./spot-alerts.js','./boundary-alerts.js','./safety-conditions.js','./ui-work.js','./worker.mjs','./engine.py','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png','./apple-touch-icon.png','./runtime/pyodide.mjs','./runtime/pyodide.js','./runtime/pyodide.asm.js','./runtime/pyodide.asm.wasm','./runtime/python_stdlib.zip','./runtime/pyodide-lock.json'];
+const ASSETS=['./','./index.html','./design.css','./transport.js','./rank-scan.js','./spot-alerts.js','./boundary-alerts.js','./safety-conditions.js','./ui-work.js','./worker.mjs','./engine.py','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png','./apple-touch-icon.png','./runtime/pyodide.mjs','./runtime/pyodide.js','./runtime/pyodide.asm.js','./runtime/pyodide.asm.wasm','./runtime/python_stdlib.zip','./runtime/pyodide-lock.json'];
 const assetURLs=ASSETS.map(p=>new URL(p,self.registration.scope).href);
 const allowed=new Set(assetURLs);
 const runtimePrefix=new URL('./runtime/',self.registration.scope).href;
@@ -23,7 +23,7 @@ self.addEventListener('activate',event=>event.waitUntil((async()=>{
 function cacheKey(request){
  const url=new URL(request.url);
  url.search='';url.hash='';
- return allowed.has(url.href)?url.href:null;
+ return allowed.has(url.href)||url.href===new URL('./rank-scan-v1.bin',self.registration.scope).href||url.href===new URL('./rank-proofs-v1.json',self.registration.scope).href?url.href:null;
 }
 
 async function fresh(request,key){
@@ -55,5 +55,5 @@ self.addEventListener('fetch',event=>{
  if(request.method!=='GET'||request.headers.has('range'))return;
  const key=cacheKey(request);
  if(!key)return;
- event.respondWith(key.startsWith(runtimePrefix)?runtime(request,key):fresh(request,key));
+ event.respondWith((key.startsWith(runtimePrefix)||/\/rank-(?:scan-v1\.bin|proofs-v1\.json)$/.test(key))?runtime(request,key):fresh(request,key));
 });

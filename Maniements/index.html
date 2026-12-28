@@ -195,7 +195,7 @@ html{scrollbar-gutter:stable}
 #scanresult .scan-summary button{margin-left:7px;min-height:34px}
 @media(max-width:600px){#scanresult .scan-summary{font-size:.77rem}#scanresult .scan-summary button{min-height:44px}}
 .rank-effects select{border:1px solid var(--line);border-radius:5px;background:#10212a;color:var(--text);padding:6px 12px;font:inherit}.rank-effects label{display:inline-block;margin:8px 8px 8px 0}.rank-effects .dist span{white-space:normal}.rank-effects .dist{gap:4px 12px}
-.ms-tag{font-size:.72em;opacity:.8;border:1px solid currentColor;border-radius:4px;padding:1px 3px;margin-left:4px}</style><link rel="stylesheet" href="design.css"></head><body><main><header class="design-header"><div class="design-brand"><h1 class="wordmark"><span class="wordmark-initial">M</span>aniements</h1></div></header><aside class="design-entry"><h2 class="entry-head">Saisissez les cartes des deux mains.</h2><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend"><span>X = 10 / x = petite carte du 2 au 7</span><span>- = chicane</span></p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div></aside><div id="results-column" class="results-column"><section id="central-work" class="box" hidden></section><section id="out"></section><section class="empty-guide"><h2>En attente de la saisie d'une combinaison</h2></section></div><script src="transport.js"></script><script src="spot-alerts.js"></script><script src="boundary-alerts.js"></script><script src="safety-conditions.js"></script><script src="ui-work.js"></script><script>
+.ms-tag{font-size:.72em;opacity:.8;border:1px solid currentColor;border-radius:4px;padding:1px 3px;margin-left:4px}</style><link rel="stylesheet" href="design.css"></head><body><main><header class="design-header"><div class="design-brand"><h1 class="wordmark"><span class="wordmark-initial">M</span>aniements</h1></div></header><aside class="design-entry"><h2 class="entry-head">Saisissez les cartes des deux mains.</h2><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend"><span>X = 10 / x = petite carte du 2 au 7</span><span>- = chicane</span></p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div></aside><div id="results-column" class="results-column"><section id="central-work" class="box" hidden></section><section id="out"></section><section class="empty-guide"><h2>En attente de la saisie d'une combinaison</h2></section></div><script src="transport.js"></script><script src="rank-scan.js"></script><script src="spot-alerts.js"></script><script src="boundary-alerts.js"></script><script src="safety-conditions.js"></script><script src="ui-work.js"></script><script>
 const n=document.getElementById('n'),s=document.getElementById('s'),out=document.getElementById('out'),status=document.getElementById('status'),centralWork=document.getElementById('central-work'),resultsColumn=document.getElementById('results-column');let seq=0,timer,controller,scanView=null;
 const entryHint=()=>'';status.textContent=entryHint();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -777,11 +777,11 @@ function scheduleBackgroundComparison(a=n.value.trim(),b=s.value.trim()){
  backgroundTimer=setTimeout(()=>{
   backgroundTimer=null;if(generation!==seq||document.hidden||guideState||!el.isConnected||backgroundComparison)return;
   const entry={key,a,b,controller:new AbortController(),progress:null};backgroundComparison=entry;
-  entry.promise=window.backgroundScan(a,b,{signal:entry.controller.signal,onProgress:p=>{entry.progress=p}})
+  entry.promise=(async()=>{const signal=entry.controller.signal,started=performance.now();const exact=await window.fastRankScan?.(handInfo(a),handInfo(b),{signal});if(signal.aborted)throw new DOMException('Calcul annulé','AbortError');if(exact)return {ok:true,json:async()=>exact};const delay=Math.max(0,520-(performance.now()-started));if(delay)await new Promise(resolve=>setTimeout(resolve,delay));if(signal.aborted)throw new DOMException('Calcul annulé','AbortError');return window.backgroundScan(a,b,{signal,onProgress:p=>{entry.progress=p}});})()
    .then(async r=>{const result=await r.json();if(generation===seq&&el.isConnected&&!entry.controller.signal.aborted){if(r.ok)displayScan(a,b,result);else el.textContent='Comparaison non aboutie.';}return r;})
    .catch(e=>{if(generation===seq&&el.isConnected&&!entry.controller.signal.aborted)el.textContent='Comparaison non aboutie.';})
    .finally(()=>{if(backgroundComparison===entry)backgroundComparison=null;});
- },700);
+ },180);
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!controller?.signal.aborted&&centralWork.hidden)scheduleBackgroundComparison()});
 function selectedScanTarget(){return Number(out.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal)||0;}
@@ -1123,16 +1123,16 @@ async function guideMove(){
 }
 function scanHTML(j,target=selectedScanTarget()){
  if(!target||target>j.curve.length)return '';
- const i=target-1,v=j.curve[i],exact=j.curve_counts[i]===j.total;
+ const i=target-1,normalize=p=>Math.round(p*10400600/100)*100/10400600,v=j.curve[i]?.map(normalize),exact=j.curve_counts[i]===j.total;
  if(!v)return '<p>Comparaison non aboutie pour cet objectif.</p>';
- const range=x=>x[0]===x[1]?goalPct(x[0]):goalPct(x[0])+' à '+goalPct(x[1]);
+ const range=x=>{const [lo,hi]=x.map(normalize);return lo===hi?goalPct(lo):goalPct(lo)+' à '+goalPct(hi)};
  let h='<div class="scan-objective" data-scan-goal="'+target+'"><p><b>'+lev(target)+' :</b> '+(exact?(v[0]===v[1]?'aucune différence ('+range(v)+').':range(v)+'.'):'valeurs constatées : '+range(v)+' (comparaison partielle).')+'</p>';
  if(v[0]!==v[1]){
   const effects=(j.rank_effects||[]).filter(r=>r.targets?.some(t=>t.target===target));
   const onlyOne=!!handInfo(n.value).xs!==!!handInfo(s.value).xs;
   const labels=onlyOne?['possédé','possédé','absent']:['en haut','en bas','chez les adversaires'];
-  for(const row of effects){const t=row.targets.find(x=>x.target===target);h+='<p class="spot-effect"><b>'+esc(row.rank)+'</b> : '+t.locations.map((loc,k)=>loc?labels[k]+' '+range(loc.range):null).filter(Boolean).join(' ; ')+'.</p>';}
-  if(!effects.length&&j.curve_examples?.[i]){const examples=j.curve_examples[i];h+='<p class="spot-effect">'+(exact?'Exemples':'Exemples observés')+' : '+examples.map((pair,k)=>esc(pair.join(' / '))+' ('+goalPct(v[k])+')').join(' ; ')+'.</p>';}
+  let rendered=0;for(const row of effects){const t=row.targets.find(x=>x.target===target);if(new Set(t.locations.filter(Boolean).map(loc=>loc.range.map(normalize).join('/'))).size<2)continue;rendered++;h+='<p class="spot-effect"><b>'+esc(row.rank)+'</b> : '+t.locations.map((loc,k)=>loc?labels[k]+' '+range(loc.range):null).filter(Boolean).join(' ; ')+'.</p>';}
+  if(!rendered&&j.curve_examples?.[i]){const examples=j.curve_examples[i];h+='<p class="spot-effect">'+(exact?'Exemples':'Exemples observés')+' : '+examples.map((pair,k)=>esc(pair.join(' / '))+' ('+goalPct(v[k])+')').join(' ; ')+'.</p>';}
  }
  return h+'</div>';
 }
