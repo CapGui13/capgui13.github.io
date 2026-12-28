@@ -215,3 +215,27 @@ td,th{padding:9px 11px;border-color:var(--line)}
 .missing-uncertain{font-weight:400;margin-top:3px}
 
 @media (min-width:601px) and (max-width:850px){.legend{font-size:.72rem}.entry-head{font-size:.72rem}}
+
+/* V51 — four compass positions, one active trick and compact prior tricks. */
+.guide-live{display:grid;grid-template-columns:minmax(0,242px) minmax(0,1fr);align-items:center;gap:18px;margin:12px 0}
+.guide-live-actions{min-width:0}
+.guide-current{border-color:var(--line);padding:10px 12px}
+.guide-trick-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,auto));grid-template-areas:". north ." "west center east" ". south .";gap:3px;max-width:224px;margin:7px auto 0;align-items:center}
+.guide-seat-north{grid-area:north}.guide-seat-east{grid-area:east}.guide-seat-south{grid-area:south}.guide-seat-west{grid-area:west}
+.guide-diagram-center{grid-area:center;text-align:center;font-size:.7rem;line-height:1.2;color:var(--muted)}
+.guide-card{gap:2px;min-width:0}
+.guide-card small{font-size:.68rem;line-height:1.15}
+.guide-card .guide-rank{position:relative;display:grid;place-items:center;box-sizing:border-box;width:44px;height:40px;padding:4px;line-height:1;min-width:0}
+.guide-card.empty .guide-rank{background:transparent;border:1px dashed var(--line);color:var(--muted)}
+.guide-card.active .guide-rank{background:var(--soft);border:2px solid var(--primary);color:var(--primary)}
+.guide-card.active small{color:var(--primary);font-weight:750}
+.guide-play-order{position:absolute;right:3px;top:3px;font-size:.56rem;line-height:1;color:var(--muted);font-weight:600}
+.guide-past{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.guide-past h4{margin:0;color:var(--muted);font-size:.86rem}
+.guide-past .guide-plays{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:7px;margin:8px 0 0}
+.guide-past .guide-trick{padding:8px}
+.guide-past .guide-trick-cards{max-width:180px}
+.guide-past .guide-card .guide-rank{width:36px;height:34px;font-size:.96rem}
+.guide-past .guide-diagram-center{font-size:.64rem}
+@media(max-width:850px){.guide-live{grid-template-columns:1fr;gap:6px}.guide-current{width:100%;box-sizing:border-box}.guide-live-actions .guide-choice-label{margin-top:4px}}
+@media(max-width:400px){.guide-past .guide-plays{grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr))}.guide-past .guide-card .guide-rank{width:30px;height:30px}.guide-past .guide-trick{padding:6px}.guide-past .guide-diagram-center{font-size:.58rem}}

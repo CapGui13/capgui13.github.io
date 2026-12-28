@@ -181,3 +181,7 @@ Les règles adjacentes qui prescrivent le même profil complet d'action peuvent 
 ### Révision V50 : parcours guidé au fil des cartes
 
 Le guide de la frontière exacte ne matérialise plus l'arbre complet avant le premier pli. Il reconstruit uniquement le chemin public observé, en conservant le vecteur de preuve et les préférences de réponse des premières branches. Les méthodes numériques, les autres modes de guide et le cache des résultats restent inchangés. Le cas V9 / A876, qui dépassait le plafond de 100 000 nœuds du témoin complet, est rejoué intégralement dans le navigateur, avec retour arrière, fermeture et réouverture après rechargement.
+
+### Révision V51 : diagramme du parcours guidé
+
+Chaque pli est présenté en croix selon les quatre positions de bridge ; le petit chiffre indique l'ordre réel des cartes et la case active indique le défenseur attendu. Le pli courant reste auprès des choix, les plis précédents restent visibles en dessous. Les chicanes sont distinguées des cases non encore jouées. Mise en page responsive, aucune modification du moteur, des données sauvegardées ni des règles du guide.
