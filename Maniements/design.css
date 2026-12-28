@@ -313,3 +313,21 @@ td,th{padding:9px 11px;border-color:var(--line)}
 
 .safety-conditions .condition-reason{font-size:.82rem;margin:6px 0 8px}
 .safety-conditions .conditions-details{margin:6px 0 9px}
+
+/* Interactive decisions remain in each public holding. Unknown defender cards
+   can be shown at both seats; only the active seat offers legal click targets. */
+.interactive-table .guide-holding-cards{gap:4px}
+.guide-card-choice.observed-card{min-width:28px;min-height:34px;padding:4px 6px;font-size:1rem;font-weight:700;color:#f5f7f8;background:#344656;border:1px solid var(--line);border-radius:5px}
+.guide-card-choice.quality-optimal{color:#fff;border-color:#fff;background:#354656}
+.guide-card-choice.quality-worse{color:#ffb7af;border-color:#f5a296;background:#472c30}
+.guide-card-choice.quality-unknown{color:#aab8c5;border-color:#718393;background:#263743}
+.guide-card-choice:disabled{opacity:.55}
+.guide-card-choice:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.guide-quality-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;font-size:.73rem;color:#fff}
+.quality-worse-label{color:#ffb7af}.quality-unknown-label{color:#aab8c5}
+.interactive-instruction{flex-direction:column;min-height:0}
+@media(max-width:600px){
+ .interactive-table .guide-holding-cards{gap:3px;flex-wrap:wrap}
+ .interactive-table .guide-card-choice{min-width:24px;min-height:30px;font-size:.88rem;padding:3px}
+ .interactive-table .guide-holding-rank{min-width:1.2ch}
+}

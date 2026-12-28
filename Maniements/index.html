@@ -195,7 +195,7 @@ html{scrollbar-gutter:stable}
 #scanresult .scan-summary button{margin-left:7px;min-height:34px}
 @media(max-width:600px){#scanresult .scan-summary{font-size:.77rem}#scanresult .scan-summary button{min-height:44px}}
 .rank-effects select{border:1px solid var(--line);border-radius:5px;background:#10212a;color:var(--text);padding:6px 12px;font:inherit}.rank-effects label{display:inline-block;margin:8px 8px 8px 0}.rank-effects .dist span{white-space:normal}.rank-effects .dist{gap:4px 12px}
-</style><link rel="stylesheet" href="design.css"></head><body><main><header class="design-header"><div class="design-brand"><h1 class="wordmark"><span class="wordmark-initial">M</span>aniements</h1></div></header><aside class="design-entry"><h2 class="entry-head">Saisissez les cartes des deux mains.</h2><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend"><span>X = 10 / x = petite carte du 2 au 7</span><span>- = chicane</span></p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div></aside><div id="results-column" class="results-column"><section id="central-work" class="box" hidden></section><section id="out"></section><section class="empty-guide"><h2>En attente de la saisie d'une combinaison</h2></section></div><script src="transport.js"></script><script src="spot-alerts.js"></script><script src="boundary-alerts.js"></script><script src="safety-conditions.js"></script><script src="ui-work.js"></script><script>
+.ms-tag{font-size:.72em;opacity:.8;border:1px solid currentColor;border-radius:4px;padding:1px 3px;margin-left:4px}</style><link rel="stylesheet" href="design.css"></head><body><main><header class="design-header"><div class="design-brand"><h1 class="wordmark"><span class="wordmark-initial">M</span>aniements</h1></div></header><aside class="design-entry"><h2 class="entry-head">Saisissez les cartes des deux mains.</h2><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend"><span>X = 10 / x = petite carte du 2 au 7</span><span>- = chicane</span></p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div></aside><div id="results-column" class="results-column"><section id="central-work" class="box" hidden></section><section id="out"></section><section class="empty-guide"><h2>En attente de la saisie d'une combinaison</h2></section></div><script src="transport.js"></script><script src="spot-alerts.js"></script><script src="boundary-alerts.js"></script><script src="safety-conditions.js"></script><script src="ui-work.js"></script><script>
 const n=document.getElementById('n'),s=document.getElementById('s'),out=document.getElementById('out'),status=document.getElementById('status'),centralWork=document.getElementById('central-work'),resultsColumn=document.getElementById('results-column');let seq=0,timer,controller,comparisonBack=null,restoreComparison=null,scanView=null;
 const entryHint=()=>'';status.textContent=entryHint();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -545,7 +545,7 @@ function objectiveAdvice(d,j,target){
  const lowerFirst=x=>x.charAt(0).toLowerCase()+x.slice(1);
  const firstLine=cashExample||/^(?:Au premier tour\b|Faire la double impasse\b)/i.test(first)?first:'Au premier tour, '+lowerFirst(first);
  let h=special||!d.success_conditions?reason.length?'<p class="condition-reason"><b>Conditions :</b> '+esc(reason.join(' + '))+'</p>':'':conditionHTML(d.success_conditions);
- if(!h)h='<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>';
+ if(!h&&d.percent!==100)h='<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>';
  h+='<div class="advice objective-advice"><p>'+esc(firstLine)+'</p>';
  if(common){
   h+='<p class="advice-round">Au deuxième tour, '+esc(lowerFirst(common.second))+'</p>';
@@ -571,37 +571,56 @@ function goalTools(d,target){return '<div class="goal-tools"><button class="guid
 function suite(d,target){return '<details class="suite"><summary>Voir les suites</summary>'+readableSuites(d)+(target!==undefined?'<button class="guide" data-target="'+target+'">Suivre pli par pli</button>':'')+'</details>'}
 const lev=x=>x+' levée'+(x===1?'':'s');
 // Each threshold has its own optimal strategy; never derive it from a MAX distribution.
-function goalState(curve){
+// Reference natural play: always lead the highest remaining allied card,
+// following with the smallest card in the other hand. This is a fixed,
+// observation-independent cash/promotion/length strategy, not an impasse.
+// A single opposing hand can reproduce every loss of any split: it can
+// play the winning opponent card when one exists and keep the extra cards.
+// Compute its exact worst case with mandatory follow (not a loose matching).
+const naturalTrickMemo=new Map();
+function naturalTricks(j,guaranteed){
+ if(!j||typeof j.north!=='string'||typeof j.south!=='string')return guaranteed;
+ const key=j.north+'|'+j.south;if(naturalTrickMemo.has(key))return Math.min(guaranteed,naturalTrickMemo.get(key));
+ const ranks=['2','3','4','5','6','7','8','9','10','V','D','R','A'];
+ const parse=h=>(h.match(/10|[ARDV2-9]/g)||[]).map(r=>ranks.indexOf(r)).sort((a,b)=>a-b);
+ const a=parse(j.north),b=parse(j.south),known=[...a,...b];if(new Set(known).size!==known.length)return guaranteed;
+ const maxima=[];while(a.length||b.length){const lead=(a.at(-1)??-1)>(b.at(-1)??-1)?a:b,other=lead===a?b:a;maxima.push(lead.pop());if(other.length)other.shift();}
+ const missing=(1<<13)-1-known.reduce((m,r)=>m|(1<<r),0),memo=new Map();
+ function worst(i,mask){if(i===maxima.length)return 0;if(!mask)return maxima.length-i;const key=i*8192+mask;if(memo.has(key))return memo.get(key);let win=Infinity;for(let r=0;r<13;r++)if(mask&(1<<r))win=Math.min(win,Number(maxima[i]>r)+worst(i+1,mask^(1<<r)));memo.set(key,win);return win;}
+ const result=worst(0,missing);if(naturalTrickMemo.size>=128)naturalTrickMemo.delete(naturalTrickMemo.keys().next().value);naturalTrickMemo.set(key,result);return Math.min(guaranteed,result);
+}
+function goalState(curve,j){
  const ordered=[...curve].sort((a,b)=>b.target-a.target);
  const guaranteed=Math.max(0,...ordered.filter(t=>t.percent===100).map(t=>t.target));
  const impossible=Math.min(Infinity,...ordered.filter(t=>t.percent===0).map(t=>t.target));
  const possible=ordered.find(t=>t.percent!==null&&t.percent>0);
- const relevant=ordered.filter(t=>t.target>guaranteed&&t.target<impossible&&(t.percent===null||t.percent>0&&t.percent<100));
+ const natural=naturalTricks(j,guaranteed);
+ const relevant=ordered.filter(t=>t.target>natural&&t.target<impossible&&(t.percent===100||t.percent>0&&t.percent<100||t.percent===null&&t.target>guaranteed));
  const unresolved=ordered.some(t=>t.percent===null&&t.target>guaranteed&&t.target<impossible);
  const maxUnresolved=relevant.some(t=>t.percent===null&&(!possible||t.target>possible.target));
- return {relevant,possible,guaranteed,unresolved,maxUnresolved};
+ return {relevant,possible,guaranteed,natural,unresolved,maxUnresolved};
 }
-function goalPct(p){return p>0&&p<.005?'Moins de 0,01 %':p<100&&p>=99.995?'Plus de 99,99 %':pct(p);}
+function goalPct(p){return p===100?'100 %':p>0&&p<.005?'Moins de 0,01 %':p<100&&p>=99.995?'Plus de 99,99 %':pct(p);}
 // Every valid safety certificate preserves the proven optimum for this
 // objective. Prefer its guaranteed lower threshold over an uncertified
 // line. Call another departure less safe ONLY if exact root data proves it.
 function safetyPreference(d,t,j){
  const s=d.safety;
- if(!s||s.version!==1||s.target!==t.target||s.guaranteed<=s.intrinsic||s.guaranteed>=t.target)return null;
+ if(t.percent===100||!s||s.version!==1||s.target!==t.target||s.guaranteed<=naturalTricks(j,goalState(j.curve,j).guaranteed)||s.guaranteed>=t.target)return null;
  const sameStart=!!d.first_action&&s.first_action===d.first_action;
  const v=j.root_actions?.[d.first_action]?.[s.guaranteed];
  const strict=!sameStart&&typeof v==='string'&&/^\d+(?:\/\d+)?$/.test(v)&&Number.isFinite(frac(v))&&frac(v)>=0&&frac(v)<1;
  return {strict,sameStart};
 }
 function safetyHTML(s,t,j,preferred=false){
- if(!s||s.version!==1||s.target!==t.target||s.guaranteed<=s.intrinsic||s.guaranteed>=t.target)return '';
+ if(t.percent===100||!s||s.version!==1||s.target!==t.target||s.guaranteed<=naturalTricks(j,goalState(j.curve,j).guaranteed)||s.guaranteed>=t.target)return '';
  const action=s.first_action||'',holding=action.startsWith('N:')?j.north:j.south,rank=action.slice(2).replace('K','R').replace('Q','D').replace('J','V').replace('T','10');
  const special=s.forced_replies&&Object.keys(s.forced_replies).length>0;
  const card=({A:'l’As',R:'le Roi',D:'la Dame',V:'le Valet'})[rank]||'le '+rank;
  const departure=special?'Jouer petit vers la fourchette R-9 ; mettre le Roi si le premier adversaire défausse.':'Jouer '+card+' depuis '+holding+'.';
  const own=typeof safetyMaskConditions==='function'?safetyMaskConditions(s,t,j):null;
  const conditions=own&&typeof conditionHTML==='function'?conditionHTML(own).replaceAll('<b>Conditions :</b>','<b>Conditions pour '+esc(lev(t.target))+' :</b>').replace('Configurations gagnantes (','Configurations pour '+esc(lev(t.target))+' ('):'';
- return '<div class="safety-card'+(preferred?' preferred-safety':'')+'"><h4>Maniement de sécurité'+(preferred?' recommandé':'')+'</h4><p>Garantit <b>'+lev(s.guaranteed)+'</b> tout en conservant '+goalPct(t.percent)+' pour '+lev(t.target)+(j.pattern?.generic?' dans l’exemple de calcul.':'.')+'</p>'+(conditions?'<div class="safety-conditions">'+conditions+'</div>':'')+'<p>'+esc(departure)+'</p><button class="guide safety-guide" data-target="'+t.target+'" data-safety="true" data-guaranteed="'+s.guaranteed+'">Jouer le maniement de sécurité</button></div>';
+ return '<div class="safety-card'+(preferred?' preferred-safety':'')+'"><h4>Maniement'+(preferred?' recommandé':' complémentaire')+'</h4><p>Garantit <b>'+lev(s.guaranteed)+'</b> tout en conservant '+goalPct(t.percent)+' pour '+lev(t.target)+(j.pattern?.generic?' dans l’exemple de calcul.':'.')+'</p>'+(conditions?'<div class="safety-conditions">'+conditions+'</div>':'')+'<p>'+esc(departure)+'</p><button class="guide safety-guide" data-target="'+t.target+'" data-safety="true" data-guaranteed="'+s.guaranteed+'">Jouer le maniement recommandé</button></div>';
 }
 function simplifyAlternativeDeparture(title,j){const pair=[j.north,j.south];return pair.includes('V8')&&pair.includes('A976')&&/^Présenter le 9 et jouer le Valet de l’autre main ; fournir le 8 si le premier adversaire fournit R \/ D\.?$/.test(title)?'Jouer vers la fourchette V-8.':title;}
 function goalDetail(t,j){
@@ -609,12 +628,13 @@ function goalDetail(t,j){
  const d=r||{...t,title:t.advice,guide_target:t.target};
  const guide=d.guide_target??t.target;
  // A proven threshold may have an exact witness even if rendering its prose timed out.
- let h=d.title?objectiveAdvice({...d,guide_target:guide},j,t.target):(conditionHTML(d.success_conditions)||'<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>')+'<p class="muted">Premier coup non détaillé ; consulter le parcours guidé de cet objectif.</p><button class="guide" data-target="'+guide+'">Jouer pli par pli</button>';
+ let h=d.title?objectiveAdvice({...d,guide_target:guide},j,t.target):(t.percent===100?'':conditionHTML(d.success_conditions)||'<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>')+'<p class="muted">Premier coup non détaillé ; consulter le parcours guidé de cet objectif.</p><button class="guide" data-target="'+guide+'">Jouer pli par pli</button>';
+ if(t.percent===100)h='<div class="safety-card"><h4>Maniement de sécurité</h4><p>Garantit '+esc(lev(t.target))+(j.pattern?.generic?' dans l’exemple de calcul.':'.')+' Le maniement est nécessaire pour dépasser les levées garanties par le jeu en tête.</p></div>'+h;
  const preference=safetyPreference(d,t,j),safety=safetyHTML(d.safety,t,j,!!preference);
  if(preference&&safety){
   // The success conditions belong to the ORIGINAL witness. Never present
   // its success mask as the conditions of the recommended safety policy.
-  const reason=preference.strict?'<p class="muted">Ce départ ne permet pas de garantir '+esc(lev(d.safety.guaranteed))+'.</p>':'<p class="muted">La garantie de '+esc(lev(d.safety.guaranteed))+' concerne le parcours de sécurité ci-dessus.</p>';
+  const reason=preference.strict?'<p class="muted">Ce départ ne permet pas de garantir '+esc(lev(d.safety.guaranteed))+'.</p>':'<p class="muted">La garantie de '+esc(lev(d.safety.guaranteed))+' concerne le parcours recommandé ci-dessus.</p>';
   const label=preference.strict?'Autre maniement : même probabilité, moins sûr':preference.sameStart?'Suite optimale pour cet objectif':'Autre maniement : même probabilité';
   h=safety+'<details class="conditions-details alternate-optimal"'+(preference.strict?'':' open')+'><summary>'+esc(label)+'</summary>'+reason+h+'</details>';
  }else h+=safety;
@@ -622,7 +642,7 @@ function goalDetail(t,j){
  return h;
 }
 function objectiveHTML(j,progress=false,preferred=null){
- const g=goalState(j.curve),a=handInfo(n.value),b=handInfo(s.value),alerts=spotAlertRows(a,b);
+ const g=goalState(j.curve,j),a=handInfo(n.value),b=handInfo(s.value),alerts=spotAlertRows(a,b);
  const genericUnknown=!!j.pattern?.generic&&!j.pattern?.invariant;
  const boundary=!progress&&j.pattern?.generic&&typeof boundaryRows==='function'?boundaryRows(a,b,j.curve,j.pattern.total):{};
  let h='<h2 class="objectives-title">Probabilités par objectif</h2>';
@@ -632,8 +652,10 @@ function objectiveHTML(j,progress=false,preferred=null){
 
  const selectable=progress?[]:g.relevant.filter(t=>t.percent!==null);
  const selected=selectable.find(t=>t.target===preferred)?.target??selectable[0]?.target??null;
+ const boundaryText=row=>{if(!row)return '';const pp=v=>v===0?'0 %':v===100?'100 %':goalPct(v);return (row.complete?pp(row.min).replace(/ %$/,'')+' à '+pp(row.max):pp(row.min)+' et '+pp(row.max)+' constatés')+' selon les petites cartes.';};
+ const boundaryBadge=t=>boundary[t.target]?'<span class="goal-meta boundary-notice">'+esc(boundaryText(boundary[t.target]))+'</span>':'';
  const value=t=>t.percent===null?(progress?'Calcul en cours…':'Calcul à poursuivre'):goalPct(t.percent);
- if(g.relevant.length)h+='<div class="goal-picker" role="group" aria-label="Choisir le nombre de levées">'+g.relevant.map(t=>'<button type="button" class="goal-choice" data-select-goal="'+t.target+'" aria-controls="goalpanel'+t.target+'" aria-pressed="'+(t.target===selected)+'"'+(progress||t.percent===null?' disabled':'')+'><span>Au moins '+lev(t.target)+'</span><span class="num" id="pickgoal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span></button>').join('')+'</div>';
+ if(g.relevant.length)h+='<div class="goal-picker" role="group" aria-label="Choisir le nombre de levées">'+g.relevant.map(t=>'<button type="button" class="goal-choice" data-select-goal="'+t.target+'" aria-controls="goalpanel'+t.target+'" aria-pressed="'+(t.target===selected)+'"'+(progress||t.percent===null?' disabled':'')+'><span>'+lev(t.target)+(t.percent===100?' <small class="ms-tag" title="Maniement de sécurité">MS</small>':'')+'</span><span class="num" id="pickgoal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span>'+boundaryBadge(t)+'</button>').join('')+'</div>';
  // A non-trivial objective must not disappear silently solely because
  // the representative realization happens to be impossible/guaranteed.
  if(!progress){
@@ -645,7 +667,7 @@ function objectiveHTML(j,progress=false,preferred=null){
   }
  }
  if(!progress)for(const [target,gap] of Object.entries(alerts).sort((a,b)=>Number(b[0])-Number(a[0])))if(!g.relevant.some(t=>t.target===Number(target)))h+='<p class="spot-warning hidden-goal-warning"><b>Au moins '+lev(Number(target))+' :</b> '+esc(spotAlertText(gap))+'</p>';
- for(const t of g.relevant){h+='<div class="goal objective-goal'+(t.target===selected?' selected':'')+'" id="goalpanel'+t.target+'" data-goal="'+t.target+'"><div class="head"><b>Pour faire '+lev(t.target)+'</b><span class="num" id="goal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span></div><div id="detailgoal'+t.target+'">'+(t.percent===null||progress?'':goalDetail(t,j))+'</div></div>';}
+ for(const t of g.relevant){h+='<div class="goal objective-goal'+(t.target===selected?' selected':'')+'" id="goalpanel'+t.target+'" data-goal="'+t.target+'"><div class="head"><b>Pour faire '+lev(t.target)+'</b><span class="num" id="goal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span>'+boundaryBadge(t)+'</div><div id="detailgoal'+t.target+'">'+(t.percent===null||progress?'':goalDetail(t,j))+'</div></div>';}
  return h;
 }
 function bindObjectives(container,j){
@@ -681,7 +703,7 @@ function markAdvanced(){
  }
 }
 function fullAdvanced(j){
- const targets=goalState(j.curve).relevant.filter(t=>t.percent!==null).sort((a,b)=>a.target-b.target);
+ const targets=goalState(j.curve,j).relevant.filter(t=>t.percent!==null).sort((a,b)=>a.target-b.target);
  let h='<div id="pendingmax">'+maxHTML(j,true)+'</div><p class="muted">Rentrées extérieures illimitées, aucune information préalable, défense optimale. La moyenne favorise davantage de levées en cas d’égalité ; elle peut conduire à un maniement distinct de celui d’un objectif particulier.</p>';
  if(targets.length&&j.root_actions){
   const rows=Object.entries(j.root_actions),columns=[0,...targets.map(t=>t.target)],best=new Map();
@@ -712,9 +734,9 @@ function render(j){
 
  out.innerHTML=h;thawResults();bindObjectives(out,j);bindGuides(out,j);markAdvanced();const back=out.querySelector('#comparisonBack');if(back)back.onclick=()=>{const saved=comparisonBack;comparisonBack=null;restoreComparison=saved;n.value=saved.a;s.value=saved.b;updateMissing();go()};
  const scan=out.querySelector('#scan');if(scan){scan.onclick=()=>scanX(n.value,s.value);if(restoreComparison){const saved=restoreComparison;restoreComparison=null;if(saved.a===n.value&&saved.b===s.value)displayScan(saved.a,saved.b,saved.result,true);}
- else if(j.pattern.total<=6&&!goalState(j.curve).unresolved){setTimeout(()=>{if(my===seq&&!guideState&&scan.isConnected&&!scan.disabled&&!scanView)scanX(n.value,s.value,true)},200);}}
+ else if(j.pattern.total<=6&&!goalState(j.curve,j).unresolved){setTimeout(()=>{if(my===seq&&!guideState&&scan.isConnected&&!scan.disabled&&!scanView)scanX(n.value,s.value,true)},200);}}
 
- if(j.partial){const max=out.querySelector('#calcmax');max.onclick=()=>calculateMax(j,my);if(goalState(j.curve).unresolved)recoverTargets(j,my);}
+ if(j.partial){const max=out.querySelector('#calcmax');max.onclick=()=>calculateMax(j,my);if(goalState(j.curve,j).unresolved)recoverTargets(j,my);}
  scheduleGuideWarm(j,my);
 }
 function childWork(){
@@ -746,15 +768,15 @@ async function calculateMax(j,my){
  try{const r=await apiFetch('/api/joint?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();if(my!==seq||!box.isConnected)return;if(!r.ok){retry('Moyenne non aboutie dans le délai. Les objectifs prouvés restent exacts.');return;}box.innerHTML=maxHTML(x);bindGuides(box,j);}catch(e){if(my===seq&&box.isConnected)retry(e.name==='AbortError'?'Moyenne interrompue ; les objectifs prouvés restent exacts.':'Calcul de la moyenne interrompu.');}finally{task.cleanup()}
 }
 async function recoverTargets(j,my){
- const pending=goalState(j.curve).relevant.filter(t=>t.percent===null);if(!pending.length)return;const task=childWork();
+ const pending=goalState(j.curve,j).relevant.filter(t=>t.percent===null);if(!pending.length)return;const task=childWork();
  workStatus();
  try{
   const r=await apiFetch('/api/recover?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();
   if(my!==seq)return;if(!r.ok||!Array.isArray(x.curve))throw Error('recovery');
   j.curve=j.curve.map(t=>t.percent===null?(x.curve.find(row=>row.target===t.target&&row.percent!==null)||t):t);
   const box=out.querySelector('#objectives');if(!box)return;const preferred=Number(box.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal);const focused=box.contains(document.activeElement)?document.activeElement?.dataset.selectGoal:null;const guidebox=out.querySelector('#guidebox');if(guidebox&&box.contains(guidebox))out.append(guidebox);box.innerHTML=objectiveHTML(j,false,preferred);bindObjectives(box,j);bindGuides(box,j);reconcileGuideOrigin();markAdvanced();if(scanView)showScanRanges(scanView.result);if(focused)box.querySelector('[data-select-goal="'+focused+'"]')?.focus();
-  for(const t of goalState(j.curve).relevant.filter(t=>t.percent===null))setGoalStatus(t.target,'Non abouti dans le délai');
-  if(goalState(j.curve).unresolved)retryStatus('Certains objectifs restent non conclus.',()=>recoverTargets(j,my));else{clearWork();rememberRecent(n.value.trim(),s.value.trim(),j);scheduleGuideWarm(j,my);}
+  for(const t of goalState(j.curve,j).relevant.filter(t=>t.percent===null))setGoalStatus(t.target,'Non abouti dans le délai');
+  if(goalState(j.curve,j).unresolved)retryStatus('Certains objectifs restent non conclus.',()=>recoverTargets(j,my));else{clearWork();rememberRecent(n.value.trim(),s.value.trim(),j);scheduleGuideWarm(j,my);}
  }catch(e){if(my===seq){for(const t of pending)setGoalStatus(t.target,'Calcul interrompu');retryStatus('Recherche interrompue ; les probabilités prouvées restent disponibles.',()=>recoverTargets(j,my));}}finally{task.cleanup()}
 }
 
@@ -802,7 +824,7 @@ function updateMissing(){
 // remain distinct. Only completed objective curves enter the invisible recent cache.
 function recentKey(a,b){return JSON.stringify([a,b].map(x=>{const h=handInfo(x);return [RANKS_UI.filter(r=>h.cards.includes(r)),h.xs]}));}
 function rememberRecent(a,b,j){
- if(!window.recentCombinations||!j.pattern||!Array.isArray(j.curve)||goalState(j.curve).unresolved)return;
+ if(!window.recentCombinations||!j.pattern||!Array.isArray(j.curve)||goalState(j.curve,j).unresolved)return;
  recentCombinations.put(recentKey(a,b),[a,b],j).catch(()=>{});
 }
 function clearEntryError(){for(const el of [n,s]){el.removeAttribute('aria-invalid');el.removeAttribute('aria-describedby')}if(status.querySelector('.error'))status.textContent=entryHint();}
@@ -820,7 +842,7 @@ async function go(deep=false,fromHistory=false){
  if(!deep){
   const cached=window.recentCombinations?await recentCombinations.get(recentKey(a,b)).catch(()=>null):null;
   if(my!==seq)return;
-  if(cached&&!goalState(cached.curve).unresolved){
+  if(cached&&!goalState(cached.curve,cached).unresolved){
    status.textContent='';if(!comparisonBack&&!restoreComparison)confirmCombinationHistory(a,b);
    clearWork();rememberRecent(a,b,cached);render(cached);return;
   }
@@ -845,17 +867,18 @@ async function go(deep=false,fromHistory=false){
 }
 const compass=['Main haute','Est','Main basse','Ouest'],compassShort=['Haut','Est','Bas','Ouest'];let guideState=null;
 let guideWarm=null,guideWarmTimer=null;
-function guideKey(g){return JSON.stringify([seq,g.n,g.s,g.target,!!g.safety]);}
-function guideURL(g,warm=false){return '/api/guide?n='+encodeURIComponent(g.n)+'&s='+encodeURIComponent(g.s)+'&target='+g.target+(g.safety?'&safety=1':'')+(warm?'&warm=1':'')+'&observed='+encodeURIComponent(JSON.stringify(g.observed));}
+function actualGuideTarget(origin,target){return Number(origin?.closest('.objective-goal')?.dataset.goal)||target;}
+function guideKey(g){return JSON.stringify([seq,g.n,g.s,g.target]);}
+function guideURL(g,warm=false){return '/api/playguide?n='+encodeURIComponent(g.n)+'&s='+encodeURIComponent(g.s)+'&target='+g.target+(warm?'&warm=1':'')+'&history='+encodeURIComponent(JSON.stringify(g.observed));}
 async function requestGuide(g,warm=false){
  const r=await apiFetch(guideURL(g,warm),{signal:controller?.signal});return {ok:r.ok,j:await r.json()};
 }
 function scheduleGuideWarm(j,my){
  clearTimeout(guideWarmTimer);
- if(!j||guideState||goalState(j.curve).unresolved)return;
+ if(!j||guideState||goalState(j.curve,j).unresolved)return;
  const btn=out.querySelector('.objective-goal.selected .preferred-safety .safety-guide')||out.querySelector('.objective-goal.selected .guide:not(.safety-guide)');
  if(!btn)return;
- const g={n:j.north,s:j.south,target:Number(btn.dataset.target),safety:btn.dataset.safety==='true',observed:[]},key=guideKey(g);
+ const g={n:j.north,s:j.south,target:actualGuideTarget(btn,Number(btn.dataset.target)),safety:btn.dataset.safety==='true',observed:[]},key=guideKey(g);
  if(guideWarm?.key===key)return;
  const until=performance.now()+15000;
  const prepare=async()=>{
@@ -866,7 +889,7 @@ function scheduleGuideWarm(j,my){
   // Cached results can be rendered before the local engine is initialized.
   if(!info.ready){if(performance.now()<until)guideWarmTimer=setTimeout(prepare,300);return;}
   const entry={key,promise:null};
-  entry.promise=requestGuide(g,true).then(r=>r.ok?r:null).catch(()=>null);
+  entry.promise=requestGuide(g,true).then(r=>r.ok&&(r.j.phase!=='declarer'||r.j.complete)?r:null).catch(()=>null);
   guideWarm=entry;
   const result=await entry.promise;
   if(!result&&guideWarm===entry)guideWarm=null;
@@ -882,7 +905,7 @@ async function getGuideResponse(g){
   if(r)return r;
  }
  const r=await requestGuide(g);
- if(r.ok&&!g.observed.length&&guideState===g)guideWarm={key:guideKey(g),promise:Promise.resolve(r)};
+ if(r.ok&&!g.observed.length&&guideState===g&&(r.j.phase!=='declarer'||r.j.complete))guideWarm={key:guideKey(g),promise:Promise.resolve(r)};
  return r;
 }
 
@@ -901,7 +924,7 @@ function placeGuideBox(origin){
 }
 function reconcileGuideOrigin(){
  const g=guideState;if(!g||g.origin?.isConnected)return;
- const replacements=[...out.querySelectorAll('.guide')].filter(btn=>Number(btn.dataset.target)===g.target&&(btn.dataset.safety==='true')===!!g.safety&&btn.closest('.objective-goal')?.dataset.goal===g.goalPanel);
+ const replacements=[...out.querySelectorAll('.guide')].filter(btn=>actualGuideTarget(btn,Number(btn.dataset.target))===g.target&&(btn.dataset.safety==='true')===!!g.safety&&btn.closest('.objective-goal')?.dataset.goal===g.goalPanel);
  const origin=replacements.find(btn=>btn.getClientRects().length)||replacements[0];
  if(origin&&origin.getClientRects().length){g.origin=origin;placeGuideBox(origin);syncGuideButtons();}else closeGuide(g,false);
 }
@@ -914,6 +937,7 @@ function closeGuide(g,restoreFocus=true){
 }
 async function beginGuide(j,target,origin){
  if(!origin.isConnected||out.inert)return;
+ target=actualGuideTarget(origin,target);
  const safety=origin.dataset.safety==='true',guaranteed=Number(origin.dataset.guaranteed)||0;
  if(guideState&&guideState.n===j.north&&guideState.s===j.south&&guideState.target===target&&!!guideState.safety===safety&&guideState.origin===origin){closeGuide(guideState,false);return;}
  if(guideState)closeGuide(guideState,false);
@@ -933,44 +957,52 @@ function guideDiagram(cards,number,active=null,primary=false){
  return '<div class="guide-trick'+(primary?' guide-current':'')+'" aria-label="Pli '+number+'"><b>Pli '+number+'</b><div class="guide-trick-cards" role="group" aria-label="Diagramme du pli '+number+'">'+slots+'<span class="guide-diagram-center">'+(winner!=null?'Pli gagné :<br>'+label[winner]:leader?'Départ :<br>'+leader:'')+'</span></div></div>';
 }
 function guideLiveTable(g,j,cards,number){
- const ranks=['A','R','D','V','10','9','8','7','6','5','4','3','2'];
- const parse=x=>(String(x||'').match(/10|[ARDV2-9]/g)||[]);
+ const ranks=RANKS_UI,parse=x=>(String(x||'').match(/10|[ARDV2-9]/g)||[]);
  const holdings=[parse(g.n),[],parse(g.s),[]];
- const played=Array.from({length:4},()=>new Set()),voids=new Set();
+ const played=Array.from({length:4},()=>new Set()),voids=new Set(j.voids||[]);
  for(const [seat,rank] of j.history){if(rank==='chicane')voids.add(seat);else if(ranks.includes(rank))played[seat].add(rank);}
- const chips=(cards,seen)=>cards.map(rank=>'<span class="guide-holding-rank'+(seen.has(rank)?' is-played':'')+'" data-rank="'+esc(rank)+'" aria-label="'+esc(rank+(seen.has(rank)?', joué':', restant'))+'">'+esc(rank)+'</span>').join('');
- const panel=(seat,position)=>{
-  const ours=seat%2===0,shown=ours?holdings[seat]:ranks.filter(r=>played[seat].has(r)),active=!j.finished&&j.seat===seat;
-  return '<section class="guide-holding guide-hand-'+position+(active?' active':'')+'" aria-label="'+esc(compass[seat])+'" data-hand="'+seat+'"><b>'+['Main haute','Est','Main basse','Ouest'][seat]+'</b><div class="guide-holding-cards">'+(shown.length?chips(shown,played[seat]):ours||voids.has(seat)?'<span class="guide-holding-note">Chicane</span>':'<span class="guide-holding-note" aria-label="Aucune carte observée">?</span>')+'</div>'+(!ours&&shown.length&&voids.has(seat)?'<span class="guide-holding-note">Chicane</span>':'')+'</section>';
+ const choices=new Map((j.choices||[]).map(c=>[c.seat+'|'+c.card,c]));
+ const chip=(rank,seen)=>'<span class="guide-holding-rank'+(seen?' is-played':'')+'" data-rank="'+esc(rank)+'" aria-label="'+esc(rank+(seen?', joué':', possible'))+'">'+esc(rank)+'</span>';
+ const labels={optimal:'Conserve l’optimum',worse:'Dégrade l’optimum',unknown:'Non déterminé'};
+ const cardButton=(seat,rank,c)=>{
+  const quality=c.quality||'defender',description=compass[seat]+' : '+(rank==='chicane'?'chicane':rank)+(labels[quality]?' · '+labels[quality]:'');
+  return '<button type="button" class="observed-card guide-card-choice quality-'+esc(quality)+'" data-seat="'+seat+'" data-card="'+esc(rank)+'" data-rank="'+esc(rank)+'" title="'+esc(description)+'" aria-label="'+esc(description)+'">'+esc(rank==='chicane'?'–':rank)+'</button>';
  };
- // The defenders' original holdings are unknown. Only public cards from
- // the confirmed guide history are attributed to them.
- const outside=ranks.filter(r=>!holdings[0].includes(r)&&!holdings[2].includes(r)&&!played[1].has(r)&&!played[3].has(r));
- const legal=new Set(j.legal||[]),button=rank=>'<button type="button" class="observed-card" data-card="'+esc(rank)+'" data-rank="'+esc(rank)+'" aria-label="'+esc(rank==='chicane'?'Chicane':rank)+'"'+(!legal.has(rank)?' disabled':'')+'>'+esc(rank==='chicane'?'Chicane':rank)+'</button>';
- return '<div class="guide-table">'+panel(0,'north')+panel(3,'west')+guideDiagram(cards,number,j.finished?null:j.seat,true)+panel(1,'east')+panel(2,'south')+
- '<div class="guide-outside"><div class="guide-outside-heading"><b>Encore dehors : '+outside.length+'</b>'+(!j.finished?'<span class="guide-choice-label">Carte fournie par '+esc(compass[j.seat])+'</span>':'')+'</div><div class="guide-outside-ranks guide-choices">'+(outside.length?(j.finished?chips(outside,new Set()):outside.map(button).join('')):'<span class="guide-holding-note">Aucune</span>')+(!j.finished?button('chicane'):'')+'</div></div></div>';
+ const panel=(seat,position)=>{
+  const ours=seat%2===0,possible=new Set(j.possible?.[seat]||[]),shown=ours?holdings[seat]:ranks.filter(r=>played[seat].has(r)||possible.has(r));
+  const active=!j.finished&&(j.choices||[]).some(c=>c.seat===seat);
+  const items=shown.map(rank=>{const seen=played[seat].has(rank),c=choices.get(seat+'|'+rank);return c&&!seen?cardButton(seat,rank,c):chip(rank,seen)});
+  const discard=choices.get(seat+'|chicane');if(discard)items.push(cardButton(seat,'chicane',discard));
+  else if(voids.has(seat)||!shown.length&&ours)items.push('<span class="guide-holding-note">Chicane</span>');
+  return '<section class="guide-holding guide-hand-'+position+(active?' active':'')+'" aria-label="'+esc(compass[seat])+'" data-hand="'+seat+'"><b>'+['Main haute','Est','Main basse','Ouest'][seat]+'</b><div class="guide-holding-cards">'+(items.join('')||'<span class="guide-holding-note">Aucune carte possible</span>')+'</div></section>';
+ };
+ return '<div class="guide-table interactive-table">'+panel(0,'north')+panel(3,'west')+guideDiagram(cards,number,j.finished?null:j.seat,true)+panel(1,'east')+panel(2,'south')+
+ '<div class="guide-outside interactive-instruction">'+(!j.finished?'<span class="guide-choice-label">'+(j.phase==='declarer'?(j.seat==null?'Choisir le départ dans l’une des deux mains.':'Choisir la carte de '+esc(compass[j.seat])+'.'):'Carte fournie par '+esc(compass[j.seat]))+'</span>':'')+(j.phase==='declarer'?'<span class="guide-quality-legend"><span>Blanc : optimal</span><span class="quality-worse-label">Rouge : moins bon</span><span class="quality-unknown-label">Gris : non déterminé</span></span>':'')+'</div></div>';
 }
 function guideHTML(g,j,message=''){
  const objective=Number(g.goalPanel)||g.target;
- let h='<div class="guide-inline"><div class="guide-heading"><h3>'+(g.safety?'Parcours de sécurité':'Parcours guidé')+(objective?' · '+lev(objective):'')+'</h3><button id="closeGuide" aria-label="Fermer le parcours guidé">Fermer ×</button></div><p class="guide-assumption muted">Rentrées extérieures supposées disponibles.</p>';
+ let h='<div class="guide-inline"><div class="guide-heading"><h3>'+'Parcours guidé'+(objective?' · '+lev(objective):'')+'</h3><button id="closeGuide" aria-label="Fermer le parcours guidé">Fermer ×</button></div><p class="guide-assumption muted">Rentrées extérieures supposées disponibles.</p>';
  let past='';
- if(j){const tricks=[];for(let i=0;i<j.history.length;i+=4)tricks.push(j.history.slice(i,i+4));
+ if(j){const tricks=[];
+ if(j.objective_status==='impossible')h+='<p class="guide-objective-impossible">L’objectif est hors d’atteinte dans cette situation.</p>';
+ else if(j.objective_status==='achieved')h+='<p class="guide-objective-achieved">Objectif atteint.</p>';
+for(let i=0;i<j.history.length;i+=4)tricks.push(j.history.slice(i,i+4));
  const latest=tricks.pop(),number=tricks.length+1;
- h+='<p class="guide-counter">'+lev(j.won)+' gagnée'+(j.won===1?'':'s')+(g.safety?' · garantit '+lev(g.guaranteed):'')+'</p>';
+ h+='<p class="guide-counter">'+lev(j.won)+' gagnée'+(j.won===1?'':'s')+'</p>';
  h+='<div class="guide-live">'+guideLiveTable(g,j,latest||[],number)+'<div class="guide-live-actions">';
  if(j.finished)h+='<b>Terminé : '+lev(j.won)+'.</b>';
- else h+='<details class="suite guide-keyboard"><summary>Saisie clavier</summary><label for="defcard">Carte fournie (– si chicane)</label><input id="defcard" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="width:7em"><button id="submitCard">Continuer</button></details>';
+ else if(j.seat!=null)h+='<details class="suite guide-keyboard"><summary>Saisie clavier</summary><label for="defcard">Carte fournie (– si chicane)</label><input id="defcard" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="width:7em"><button id="submitCard">Continuer</button></details>';
  h+='</div></div>';
  if(tricks.length){past='<div class="guide-past"><h4>Plis précédents</h4><div class="guide-plays">'+tricks.map((cards,i)=>guideDiagram(cards,i+1)).join('')+'</div></div>';}
  }
- h+='<p class="guide-state '+(message?'error':'muted')+'" aria-live="polite">'+esc(message)+'</p><div class="guide-controls">'+(g.observed.length?'<button id="undoGuide">Revenir d’une carte</button>':'')+(!j&&message?'<button id="retryGuide">Réessayer</button>':'')+'</div>'+past+'</div>';return h
+ h+='<p class="guide-state '+(message?'error':'muted')+'" aria-live="polite">'+esc(message)+'</p><div class="guide-controls">'+(g.observed.length?'<button id="undoGuide">Revenir d’une carte</button>':'')+(!j&&message?'<button id="retryGuide">Réessayer</button>':j?.phase==='declarer'&&!j.complete?'<button id="retryGuide">Poursuivre l’évaluation</button>':'')+'</div>'+past+'</div>';return h
 }
 function bindGuideControls(box,g,busy=false){
  box.querySelector('#closeGuide').onclick=()=>closeGuide(g);const back=box.querySelector('#undoGuide');if(back)back.onclick=()=>{g.observed.pop();guideMove()};const retry=box.querySelector('#retryGuide');if(retry)retry.onclick=()=>guideMove();
- if(busy){for(const b of box.querySelectorAll('.observed-card,#defcard,#submitCard,#undoGuide'))b.disabled=true;return}
- const next=card=>{if(g===guideState&&card){g.observed.push(card);guideMove()}};
- for(const btn of box.querySelectorAll('.observed-card'))btn.onclick=()=>next(btn.dataset.card);
- const input=box.querySelector('#defcard');if(input){bindCardInput(input);box.querySelector('#submitCard').onclick=()=>next(input.value.trim());input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!composingInputs.has(input))next(input.value.trim())}}
+ if(busy){for(const b of box.querySelectorAll('.observed-card,#defcard,#submitCard,#undoGuide,#retryGuide'))b.disabled=true;return}
+ const next=(seat,card)=>{if(g===guideState&&Number.isInteger(seat)&&card){g.observed.push([seat,card]);guideMove()}};
+ for(const btn of box.querySelectorAll('.observed-card'))btn.onclick=()=>next(Number(btn.dataset.seat),btn.dataset.card);
+ const input=box.querySelector('#defcard');if(input){bindCardInput(input);box.querySelector('#submitCard').onclick=()=>next(g.last?.seat,input.value.trim());input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!composingInputs.has(input))next(g.last?.seat,input.value.trim())}}
 }
 async function guideMove(){
  const box=out.querySelector('#guidebox'),g=guideState;if(!box||!g)return;const request=++g.request;box.hidden=false;box.innerHTML=guideHTML(g,g.last);box.querySelector('.guide-state').textContent='Calcul de la suite exacte…';box.querySelector('.guide-state').insertAdjacentHTML('afterend',progressHTML('Calcul en cours'));bindGuideControls(box,g,true);if(!g.last)box.scrollIntoView({block:'nearest'});
