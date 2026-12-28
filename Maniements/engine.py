@@ -1811,6 +1811,151 @@ def safe_teaching_projection(W,eng,ans,target):
 def describe(W,eng,target=None):return safe_teaching_projection(W,eng,_teaching_prev_describe(W,eng,target),target)
 def describe_joint(W,eng,target=None):return safe_teaching_projection(W,eng,_teaching_prev_joint(W,eng,target),target)
 
+# Exact explanatory layer only: cover a certified success mask with readable
+# conjunctions; if bounded search cannot find a short exact cover, enumerate
+# the certified allocations in compact groups. No game state is evaluated.
+CONDITIONS_VERSION=1
+
+def condition_context(W,eng,target):
+ if not target:return None
+ cert=(W['value']>>((target-1)*eng.N))&eng.all
+ if cert in (0,eng.all):return None
+ first=W.get('policy',{}).get(())
+ if not first:return cert,3,False,-1
+ seat,lead=first
+ try:q=one_turn(W['policy'],(),{0:tuple(rankbits(eng.n)),2:tuple(rankbits(eng.s))},set(eng.mr))
+ except (AssertionError,ValueError,KeyError,StopIteration,TypeError):q=None
+ default=q['default'] if q and lead<=5 and q['default']>=6 else -1
+ return cert,(seat+1)%4,True,default
+
+def exact_success_description(eng,cert,front_seat=3,relative=False,finesse=-1):
+ if cert in (0,eng.all) or cert<0 or cert&eng.all!=cert:return None
+ from itertools import combinations
+ m=len(eng.mr);full=eng.all
+ # All masks are defined relative to the named first defender. If a
+ # cached proof has no first action, use the fixed West reference instead.
+ front=eng.owner if front_seat==3 else eng.ecards
+ def front_count(k):
+  return sum(1<<j for j in range(eng.N) if (j.bit_count() if front_seat==3 else m-j.bit_count())==k)
+ counts=[front_count(k) for k in range(m+1)]
+ atoms={}
+ def add(mask,kind,**data):
+  if not mask or mask==full or not mask&cert:return
+  a={'kind':kind,**data}
+  cost=(1 if kind=='position' else 2 if kind in ('short','split') else 3)
+  # A split/counted hand replaces a long list of individual card locations.
+  priority=(cost, len(str(a)))
+  if mask not in atoms or priority<atoms[mask][0]:atoms[mask]=(priority,a)
+ for k in range(m//2+1):add(counts[k]|counts[m-k],'split',counts=[m-k,k])
+ for k in range(m+1):add(counts[k],'count',count=k,side='front')
+ # Honor and intermediate placements first; include low ranks when their
+ # identities genuinely matter (the exact cover decides, not heuristic prose).
+ for r in sorted(eng.mr,reverse=True):
+  add(front[r],'position',rank=r,side='front')
+  add(full^front[r],'position',rank=r,side='back')
+  add(front[r]&counts[1],'short',ranks=[r],side='front')
+  add((full^front[r])&counts[m-1],'short',ranks=[r],side='back')
+ # Named doubletons of significant ranks; larger exact holdings are still
+ # covered by the fallback. Low-rank positions remain available as atoms.
+ for a,b in combinations([r for r in eng.mr if r>=6],2):
+  add(front[a]&front[b]&counts[2],'short',ranks=[a,b],side='front')
+  add((full^front[a])&(full^front[b])&counts[m-2],'short',ranks=[a,b],side='back')
+ base=[(mask,val[1]) for mask,val in atoms.items()]
+ clauses={}
+ def clause_key(parts):
+  return (len(parts),sum(1 if a['kind']=='position' else 2 if a['kind']=='short' else 3 for a in parts),sum(len(str(a)) for a in parts))
+ def offer(mask,parts):
+  if mask and mask&cert==mask:
+   if mask not in clauses or clause_key(parts)<clause_key(clauses[mask]):clauses[mask]=parts
+ for mask,part in base:offer(mask,[part])
+ mixed={}
+ for i,(ma,a) in enumerate(base):
+  for j,(mb,b) in enumerate(base[i+1:],i+1):
+   mask=ma&mb
+   if not mask or mask==ma or mask==mb or not mask&cert:continue
+   if mask&cert==mask:offer(mask,[a,b])
+   else:
+    # Preserve a deterministic shortest two-atom prefix for bounded triples.
+    parts=[a,b]
+    if mask not in mixed or clause_key(parts)<clause_key(mixed[mask]):mixed[mask]=parts
+ # Highest-coverage mixed prefixes first. Fixed operation limit keeps this
+ # explanatory search bounded on CPU and independent of solver time budgets.
+ budget=18000
+ for mask,parts in sorted(mixed.items(),key=lambda z:(-(z[0]&cert).bit_count(),clause_key(z[1]))):
+  for other,part in base:
+   budget-=1
+   hit=mask&other
+   if hit!=mask:offer(hit,parts+[part])
+   if budget<=0:break
+  if budget<=0:break
+ metadata={'version':CONDITIONS_VERSION,'front_seat':front_seat,'relative':relative,'finesse':finesse,
+           'missing':list(reversed(eng.mr))}
+ def emit(selected):
+  if not selected:return None
+  union=0;result=[]
+  for mask in selected:
+   parts=clauses[mask]
+   # Reconstruct each conjunction from its original atom masks. This certifies
+   # the emitted clause itself, not just the intermediate search key.
+   test=full
+   for atom in parts:test &= next(k for k,v in base if v==atom)
+   if test!=mask or test&cert!=test:return None
+   union|=test;result.append(parts)
+  if union!=cert:return None
+  return {**metadata,'clauses':result}
+ if cert in clauses:return emit([cert])
+ # A bounded cover search: every candidate is a subset of cert, so a failed
+ # search cannot emit an approximation. Try a short, readable greedy cover
+ # and a limited alternate first clause to avoid greedy dead ends.
+ order=sorted(clauses,key=lambda q:(-q.bit_count(),clause_key(clauses[q])))[:400]
+ options=[]
+ for initial in [None]+order[:12]:
+  left=cert;chosen=[]
+  if initial is not None:left &= ~initial;chosen.append(initial)
+  while left and len(chosen)<4:
+   picks=[q for q in order if q&left]
+   if not picks:break
+   best=max(picks,key=lambda q:((q&left).bit_count(),tuple(-x for x in clause_key(clauses[q]))))
+   chosen.append(best);left &= ~best
+  if not left:options.append(chosen)
+ if options:
+  chosen=min(options,key=lambda xs:(len(xs),sum(len(clauses[x]) for x in xs),sum(clause_key(clauses[x])[2] for x in xs)))
+  result=emit(chosen)
+  if result:return result
+ # Every winning holding is grouped by the first/reference defender's
+ # count and exact significant ranks. Compress only when all combinations of
+ # the remaining low ranks of the stated size belong to the certificate.
+ from math import comb
+ lows=[r for r in eng.mr if r<=5];groups={}
+ for j in rankbits(cert):
+  assigned=j if front_seat==3 else ((1<<m)-1)^j
+  rs=[r for i,r in enumerate(eng.mr) if assigned&(1<<i)]
+  high=tuple(sorted((r for r in rs if r>=6),reverse=True));low=tuple(sorted((r for r in rs if r<=5),reverse=True))
+  groups.setdefault((len(rs),high),[]).append(low)
+ result=[];checked=0
+ for (count,high),small in sorted(groups.items(),key=lambda z:(z[0][0],z[0][1])):
+  k=count-len(high);all_low=len(small)==comb(len(lows),k)
+  row={'count':count,'high':list(high),'low_count':k,'all_low':all_low}
+  if not all_low:row['low_options']=[list(x) for x in small]
+  result.append(row)
+  choices=(combinations(lows,k) if all_low else small)
+  for subset in choices:
+   cards=sum(1<<r for r in (*high,*subset))
+   checked |= eng.world[cards if front_seat==3 else eng.m^cards]
+ if checked!=cert:raise AssertionError('condition fallback mismatch')
+ return {**metadata,'groups':result,'world_count':cert.bit_count()}
+
+def attach_success_description(row,eng,context):
+ if not context:return
+ try:
+  cert,front_seat,relative,finesse=context
+  result=exact_success_description(eng,cert,front_seat,relative,finesse)
+  if result is not None:row['success_conditions']=result
+ except (AssertionError,ValueError,KeyError,StopIteration,TypeError):
+  # A pedagogical rendering failure cannot affect the numerical calculation.
+  pass
+
+
 # Standalone HTTP dictionary application. Concatenated after the exact engine and reader.
 import itertools, json, re, threading, time
 from pathlib import Path
@@ -1894,7 +2039,11 @@ def rotated(r,flip):
  if 'north' in q:q['north'],q['south']=q['south'],q['north']
  if 'root_actions' in q:q['root_actions']={flip_action(a):v for a,v in q['root_actions'].items()}
  if 'max_advice' in q:q['max_advice']=dict(q['max_advice']);q['max_advice']['first_action']=flip_action(q['max_advice']['first_action'])
- if 'rows' in q:q['rows']=[dict(x,first_action=flip_action(x['first_action'])) for x in q['rows']]
+ def rotate_condition(row):
+  if 'success_conditions' not in row:return row
+  d=dict(row);cond=dict(d['success_conditions']);cond['front_seat']=(cond['front_seat']+2)%4;d['success_conditions']=cond;return d
+ if 'rows' in q:q['rows']=[rotate_condition(dict(x,first_action=flip_action(x['first_action']))) for x in q['rows']]
+ if 'curve' in q:q['curve']=[rotate_condition(x) for x in q['curve']]
  if 'history' in q:q['history']=[[(seat+2)%4,c] for seat,c in q['history']]
  if 'seat' in q:q['seat']=(q['seat']+2)%4
  return q
@@ -1997,20 +2146,44 @@ class Dictionary:
   def stale():
    with self.latest_lock:return self.latest.get(client)!=generation
   return stale
+ def enrich_full_conditions(self,n,s,r,stale):
+  pending=[row for row in r.get('rows',[]) if 0<row.get('percent',0)<100 and row.get('success_conditions',{}).get('version')!=CONDITIONS_VERSION]
+  if not pending:return r
+  try:
+   e=self.last[2] if self.last and self.last[:2]==(n,s) else EarlyFrontierSolver(n,s,max_seconds=3.8,max_states=350000,max_frontier=2500,max_pairs=1500000,cancelled=stale)
+   e.deadline=time.perf_counter()+3.8;e.cancelled=stale
+   result=e.solve();e.deadline=time.perf_counter()+3.5
+   wm=e.witness(None,max_depth=12)
+   contexts=[]
+   for row in pending:
+    if stale():raise Cancelled()
+    t=row['target'];p=result['curve'][t-1]
+    if str(p)!=row.get('fraction'):continue
+    w=wm if wm['tails'][t-1]==p else e.witness(t,max_depth=12)
+    if row.get('guide_target')!=(0 if w is wm else t):continue
+    root=w['policy'].get(())
+    if not root or row.get('first_action')!=('N' if root[0]==0 else 'S')+':'+RANKS[root[1]]:continue
+    contexts.append((row,condition_context(w,e,t)))
+   for row,context in contexts:attach_success_description(row,e,context)
+   if contexts:
+    with self.connect() as c:c.execute('insert or replace into results values (?,?)',(VERSION+'|'+n+'|'+s,json.dumps(r,ensure_ascii=False)))
+  except (ComplexityLimit,AssertionError,ValueError,KeyError,StopIteration):
+   pass
+  return r
  def get(self,n,s,deep=False,stale=lambda:False):
   if stale():raise Cancelled()
   direct=trivial_result(n,s)
   if direct is not None:return direct
   key=VERSION+'|'+n+'|'+s
   with self.connect() as c:row=c.execute('select payload from results where key=?',(key,)).fetchone()
-  if row:return json.loads(row[0])
+  if row:return self.enrich_full_conditions(n,s,json.loads(row[0]),stale)
   with self.lock:
    if stale():raise Cancelled()
    with self.connect() as c:row=c.execute('select payload from results where key=?',(key,)).fetchone()
-   if row:return json.loads(row[0])
+   if row:return self.enrich_full_conditions(n,s,json.loads(row[0]),stale)
    t=time.perf_counter();e=EarlyFrontierSolver(n,s,max_seconds=min(self.limit,3.8) if not deep else 90,max_states=350000 if not deep else 700000,max_frontier=2500 if not deep else 70000,max_pairs=1500000 if not deep else 5000000,cancelled=stale);r=e.solve();self.last=(n,s,e);e.deadline=time.perf_counter()+4
    mean=r['mean'];dist=[{'tricks':k,'percent':float(v)*100,'fraction':str(v)} for k,v in sorted(r['dist'].items(),reverse=True) if v]
-   rows=[];wm=e.witness(None,max_depth=12);maxadvice=describe(wm,e,None);maxadvice['guide_target']=0
+   rows=[];contexts=[];wm=e.witness(None,max_depth=12);maxadvice=describe(wm,e,None);maxadvice['guide_target']=0
    for target in range(e.M,0,-1):
     p=r['curve'][target-1];vals={a:v[target] for a,v in r['root_rows'].items()}
     if not p or (p==1 and all(v==1 for v in vals.values())):continue
@@ -2024,6 +2197,8 @@ class Dictionary:
      if altd['title']!=d['title']:
       d['alternative']={'title':altd['title'],'continuation':altd['continuation'],'percent':float(value)*100,'complete':bool(altd['continuation'])};break
     rows.append(d)
+    if 0<p<1:contexts.append((d,condition_context(w,e,target)))
+   for row,context in contexts:attach_success_description(row,e,context)
    out={'north':french(n),'south':french(s),'mean':float(mean),'mean_fraction':str(mean),'distribution':dist,'curve':[{'target':i+1,'percent':float(v)*100,'fraction':str(v)} for i,v in enumerate(r['curve'])],'rows':rows,'max_advice':maxadvice,'root_actions':{a:[str(x) for x in v] for a,v in r['root_rows'].items()},'runtime':round(time.perf_counter()-t,3),'exact':True}
    with self.connect() as c:
     c.execute('insert or replace into results values (?,?)',(key,json.dumps(out,ensure_ascii=False)))
@@ -2269,8 +2444,8 @@ class Dictionary:
   if direct is not None:return {'partial':True,'curve':direct['curve'],'north':french(a),'south':french(b),'exact':True}
   key=VERSION+'|targets|'+a+'|'+b
   with self.connect() as c:row=c.execute('select payload from results where key=?',(key,)).fetchone()
-  if row:return json.loads(row[0])
-  e=JointSolver(a,b,max_seconds=seconds+2,max_states=states,cancelled=stale);out=[]
+  if row:return self.enrich_cached_teaching(a,b,json.loads(row[0]),stale)
+  e=JointSolver(a,b,max_seconds=seconds+2,max_states=states,cancelled=stale);out=[];contexts={}
   with self.connect() as c:
    previous=c.execute('select payload from results where key=?',(key+'|partial',)).fetchone()
    masks_row=c.execute('select payload from results where key=?',(key+'|proofs',)).fetchone()
@@ -2302,7 +2477,7 @@ class Dictionary:
     masks[str(t)]=str(m);row={'target':t,'percent':100*e.weight(m)/e.denom,'fraction':str(Fraction(e.weight(m),e.denom))};out.append(row)
     if m and row['percent']<100:
      try:
-      w=e.witness_joint(m<<((t-1)*e.N),max_depth=12);d=describe_joint(w,e,t);row['advice']=d['title'];row['continuation']=d['continuation'];row['detail_title']=d['detail_title'];row['detail_continuation']=d['detail_continuation'];row['first_replies']=d['first_replies'];row['suites']=d['suites'];row['teaching']=d.get('teaching')
+      w=e.witness_joint(m<<((t-1)*e.N),max_depth=12);contexts[t]=condition_context(w,e,t);d=describe_joint(w,e,t);row['advice']=d['title'];row['continuation']=d['continuation'];row['detail_title']=d['detail_title'];row['detail_continuation']=d['detail_continuation'];row['first_replies']=d['first_replies'];row['suites']=d['suites'];row['teaching']=d.get('teaching')
      except ComplexityLimit:pass
    except ComplexityLimit:out.append({'target':t,'percent':None})
    with self.connect() as c:c.execute('insert or replace into results values (?,?)',(key+'|cores',json.dumps({str(k):[str(m) for m in cs[-2000:]] for k,cs in e.target_cores.items()})))
@@ -2312,6 +2487,16 @@ class Dictionary:
     with self.connect() as c:
      c.execute('insert or replace into results values (?,?)',(key+'|partial',json.dumps(list(proven.values()))))
      c.execute('insert or replace into results values (?,?)',(key+'|proofs',json.dumps(masks)))
+  for row in out:
+   t=row['target'];m=masks.get(str(t))
+   if row.get('percent') is None or not 0<row['percent']<100 or row.get('success_conditions') or m is None:continue
+   try:
+    mask=int(m)
+    if 0<=mask<=e.all and str(Fraction(e.weight(mask),e.denom))==row.get('fraction'):
+     attach_success_description(row,e,contexts.get(t) or (mask,3,False,-1))
+   except (ValueError,TypeError):pass
+  if proven:
+   with self.connect() as c:c.execute('insert or replace into results values (?,?)',(key+'|partial',json.dumps(list(proven.values()))))
   ans={'partial':True,'curve':out,'north':french(a),'south':french(b),'exact':True}
   if all(x['percent'] is not None for x in out):
    with self.connect() as c:
@@ -2384,19 +2569,20 @@ class Dictionary:
   if not r.get('partial'):return r
   key=VERSION+'|targets|'+a+'|'+b
   pending=[row for row in r.get('curve',[]) if row.get('percent') is not None and 0<row['percent']<100 and ('teaching' not in row or (isinstance(row.get('teaching'),dict) and row['teaching'].get('target_policy') and not row['teaching'].get('reason_checked')))]
-  if not pending:return r
+  missing=[row for row in r.get('curve',[]) if row.get('percent') is not None and 0<row['percent']<100 and row.get('success_conditions',{}).get('version')!=CONDITIONS_VERSION]
+  if not pending and not missing:return r
   with self.connect() as c:item=c.execute('select payload from results where key=?',(key+'|proofs',)).fetchone()
   if not item:return r
   try:masks=json.loads(item[0]);e=JointSolver(a,b,max_seconds=2,max_states=350000,cancelled=stale)
   except (ValueError,ComplexityLimit):return r
-  changed=False
+  changed=False;contexts={}
   for row in pending:
    t=row['target'];m=masks.get(str(t))
    if m is None or perf_counter()>e.deadline:continue
    try:
     m=int(m)
     if m<0 or m&e.all!=m or str(Fraction(e.weight(m),e.denom))!=row.get('fraction'):continue
-    w=e.witness_joint(m<<((t-1)*e.N),max_depth=12)
+    w=e.witness_joint(m<<((t-1)*e.N),max_depth=12);contexts[t]=condition_context(w,e,t)
     d=describe_joint(w,e,t);fresh=d.get('teaching');prior=row.get('teaching')
     if prior and isinstance(prior,dict):
      # Keep cached prose exactly; a reconstructed proof may add a reason
@@ -2407,6 +2593,14 @@ class Dictionary:
     else:row['teaching']=fresh
     changed=True
    except (ValueError,AssertionError,ComplexityLimit):continue
+  for row in missing:
+   t=row['target'];m=masks.get(str(t))
+   if m is None:continue
+   try:
+    mask=int(m)
+    if 0<=mask<=e.all and str(Fraction(e.weight(mask),e.denom))==row.get('fraction'):
+     attach_success_description(row,e,contexts.get(t) or (mask,3,False,-1));changed=changed or 'success_conditions' in row
+   except (ValueError,TypeError):pass
   if changed:
    with self.connect() as c:c.execute('insert or replace into results values (?,?)',(key,json.dumps(r)))
   return r
@@ -2482,7 +2676,7 @@ def web_call(raw,emit=None):
   elif action=='joint':
    a,b=materialize(n,s)[0][0];out=_dict.joint_max_result(a,b,stale)
   elif action=='recover':
-   a,b,_=canonical(*materialize(n,s)[0][0]);out=_dict.fast_targets(a,b,stale,seconds=25,states=1500000)
+   a,b,flip=canonical(*materialize(n,s)[0][0]);out=rotated(_dict.fast_targets(a,b,stale,seconds=25,states=1500000),flip)
   elif action=='guide':
    observed=q.get('observed',[]);target=q.get('target',0)
    if not isinstance(target,int) or not 0<=target<=13 or not isinstance(observed,list) or len(observed)>26 or not all(isinstance(x,str) and len(x)<=10 for x in observed):raise ValueError('Observation invalide.')
