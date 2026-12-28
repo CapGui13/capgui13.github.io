@@ -185,3 +185,9 @@ Le guide de la frontière exacte ne matérialise plus l'arbre complet avant le p
 ### Révision V51 : diagramme du parcours guidé
 
 Chaque pli est présenté en croix selon les quatre positions de bridge ; le petit chiffre indique l'ordre réel des cartes et la case active indique le défenseur attendu. Le pli courant reste auprès des choix, les plis précédents restent visibles en dessous. Les chicanes sont distinguées des cases non encore jouées. Mise en page responsive, aucune modification du moteur, des données sauvegardées ni des règles du guide.
+
+### Révision V52 : table de jeu et audit des conseils
+
+Les deux teneurs exactes du parcours restent visibles dans leurs positions initiales ; les cartes déjà jouées sont grisées. Les adversaires ne montrent que les cartes effectivement observées, avec indication de chicane lorsqu'elle est connue. La ligne « Encore dehors » recense les cartes non jouées qui ne sont pas dans les deux mains connues. Le pli actif conserve les positions et la numérotation ; les plis précédents et le retour arrière restent disponibles.
+
+La projection pédagogique complète les conseils sans deuxième tour à partir des suites déjà certifiées (ou renvoie explicitement au parcours si aucune condition courte n'est prouvée). Les départs identiques au deuxième pli sont factorisés en conservant les branches du troisième ; les petites cartes ne sont généralisées que si elles forment un bloc contigu dans une seule main. La fourniture minimale sous un honneur maître est implicite lorsqu'elle est attestée sur toutes les réponses du témoin. Aucune modification du moteur, des données sauvegardées, des probabilités ou des décisions du guide.

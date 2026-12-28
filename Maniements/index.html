@@ -277,6 +277,94 @@ function clarifyFirstTrick(line){
   .replace(/^(?:Si, au premier tour, |Si )les deux adversaires fournissent, /,'Si les deux adversaires ont fourni au premier tour, ')
   .replace(/si les deux adversaires fournissent petit/gi,m=>m[0]==='S'?'Si les deux adversaires ont fourni petit au premier tour':'si les deux adversaires ont fourni petit au premier tour');
 }
+// Cache-compatible projection of the public, exact first-two-trick witness.
+const educationalRanks=['2','3','4','5','6','7','8','9','10','V','D','R','A'];
+const educationalNames=['le 2','le 3','le 4','le 5','le 6','le 7','le 8','le 9','le 10','le Valet','la Dame','le Roi','l’As'];
+function educationalName(r){return educationalNames[r];}
+function cachedSecondRows(d){
+ const rows=d.suites?.second;if(!Array.isArray(rows)||!rows.length)return null;
+ const seen=new Set(),parsed=[];
+ for(const row of rows){
+  if(!Array.isArray(row.lead)||row.lead.length!==2||![0,2].includes(row.lead[0])||!Number.isInteger(row.lead[1])||row.lead[1]<0||row.lead[1]>12||typeof row.action!=='string'||!row.conditions?.length)return null;
+  const pairs=[];
+  for(const cond of row.conditions){if(!Array.isArray(cond.pairs)||!cond.pairs.length)return null;
+   for(const pair of cond.pairs){if(!Array.isArray(pair)||pair.length!==2||pair.some(r=>!Number.isInteger(r)||r< -1||r>12)||(pair[0]===pair[1]&&pair[0]!==-1))return null;
+    const key=pair.join('/');if(seen.has(key))return null;seen.add(key);pairs.push(pair);
+   }
+  }
+  parsed.push({lead:row.lead,action:row.action,pairs});
+ }
+ return parsed;
+}
+function secondRoundAction(row,j,d={}){
+ // Adjacent ranks of one hand are interchangeable under unlimited entries:
+ // swapping their labels changes no comparison with another card. Removal
+ // of played ranks only contracts the block, so every reachable history
+ // retains equivalence. Require ALL small cards in the same original block.
+ // Cached suites retain canonical seat IDs; the exact action text and the
+ // unique rank identify the original holding, independent of orientation.
+ const rank=row.lead[1],matches=[j.north,j.south].filter(h=>row.action==='Jouer '+educationalName(rank)+' de '+h+'.');
+ if(matches.length!==1)return row.action;
+ let holding=matches[0];const own=(String(holding).match(/10|[ARDV2-9]/g)||[]).map(r=>educationalRanks.indexOf(r));
+ if(!own.includes(rank))return row.action;
+ if(rank>=6)return 'Jouer '+educationalName(rank)+'.'; // only one such rank in the two hands
+ const small=own.filter(r=>r<=5).sort((a,b)=>a-b);
+ if(small.length&&small[small.length-1]-small[0]+1===small.length){
+  const first=(d.teaching?.title||d.title||d.advice||'').match(/^(?:Faire un coup de sonde en tirant|Tirer) (l’As|le Roi|la Dame|le Valet|le 10|le [2-9])(?: en fournissant .+ de l’autre main)?\.$/);
+  const played=first?educationalNames.indexOf(first[1]):-1;
+  if(own.includes(played)&&played!==rank)holding=own.filter(r=>r!==played).map(r=>educationalRanks[r]).join('');
+  return 'Jouer petit depuis '+holding+'.';
+ }
+ return row.action;
+}
+function secondRoundFallback(d,j){
+ const rows=cachedSecondRows(d);if(!rows)return d.suites?.complex?'La suite dépend du premier pli : suivre le parcours guidé.':null;
+ const lower=x=>x.charAt(0).toLowerCase()+x.slice(1);
+ if(rows.length===1)return secondRoundAction(rows[0],j,d);
+ if(rows.length===2){
+  const universe=rows.flatMap(r=>r.pairs),candidates=[];
+  const add=(text,pred)=>candidates.push({text,pred});
+  add('l’un des adversaires a défaussé au premier tour',p=>p.includes(-1));
+  add('les deux adversaires ont fourni au premier tour',p=>p.every(r=>r>=0));
+  add('les deux adversaires ont fourni petit au premier tour',p=>p.every(r=>r>=0&&r<=5));
+  const ranks=[...new Set(universe.flat().filter(r=>r>=0))].sort((a,b)=>b-a);
+  for(const rank of ranks){const name=educationalName(rank),past=rank===10?'tombée':'tombé';
+   add(name+' est '+past+' au premier tour',p=>p.includes(rank));
+   for(const [side,who] of [[0,'le premier adversaire'],[1,'le dernier adversaire']])add(who+' a fourni '+name+' au premier tour',p=>p[side]===rank);
+  }
+  for(let i=0;i<ranks.length;i++)for(let j=i+1;j<ranks.length;j++){
+   const a=ranks[i],b=ranks[j],text=educationalName(a)+' et '+educationalName(b);
+   add(text+' sont tombés au premier tour',p=>p.includes(a)&&p.includes(b));
+  }
+  // Match a predicate against every recorded public observation. A candidate
+  // must be exactly the selected action's class, not merely plausible.
+  const same=(a,b)=>a.size===b.size&&[...a].every(x=>b.has(x));
+  const choices=[];
+  for(let i=0;i<2;i++){const selected=new Set(rows[i].pairs.map(p=>p.join('/')));
+   for(const c of candidates)if(same(selected,new Set(universe.filter(c.pred).map(p=>p.join('/')))))choices.push({i,text:c.text});
+  }
+  if(choices.length){choices.sort((a,b)=>a.text.length-b.text.length);const {i,text}=choices[0];return 'Si '+text+', '+lower(secondRoundAction(rows[i],j,d).replace(/\.$/,''))+' ; sinon, '+lower(secondRoundAction(rows[1-i],j,d));}
+ }
+ return 'La suite dépend du premier pli : suivre le parcours guidé.';
+}
+function commonCashRound(d,lines){
+ const rows=cachedSecondRows(d);if(!rows||rows.length!==1||lines.length<2)return null;
+ const rank=educationalName(rows[0].lead[1]);
+ const parse=lines.map(line=>line.match(/^((?:Si(?:\s|,)[\s\S]*|Sinon)), tirer (l’As|le Roi|la Dame|le Valet|le 10|le [2-9])(?: puis (l’As|le Roi|la Dame|le Valet|le 10|le [2-9]))?\.$/));
+ if(parse.some(p=>!p||p[2]!==rank))return null;
+ return {second:'Tirer '+rank+'.',third:parse.some(p=>p[3])?parse.map(p=>p[1]+', '+(p[3]?'tirer '+p[3]+'.':'suivre le parcours guidé.')):[]};
+}
+function omitRoutineFollower(first,d,j){
+ const p=first.match(/^((?:Faire un coup de sonde en tirant|Tirer) (l’As|le Roi|la Dame|le Valet|le 10|le [2-9])) en fournissant (l’As|le Roi|la Dame|le Valet|le 10|le [2-9]) de l’autre main\.$/);
+ if(!p||!d.suites?.first?.length)return first;
+ const lead=educationalNames.indexOf(p[2]),reply=educationalNames.indexOf(p[3]);if(lead<0||reply<0||!d.suites.first.every(x=>x.reply===reply))return first;
+ const holdings=[j.north,j.south].map(x=>(String(x).match(/10|[ARDV2-9]/g)||[]).map(r=>educationalRanks.indexOf(r)));
+ const owner=holdings.findIndex(h=>h.includes(lead));if(owner<0||!holdings[1-owner].includes(reply)||Math.min(...holdings[1-owner])!==reply)return first;
+ if(educationalRanks.some((_,r)=>r>lead&&!holdings[0].includes(r)&&!holdings[1].includes(r)))return first;
+ // A routine lowest-card follow is not a special instruction. Keep every
+ // actual higher-card unblock/exception in the original text and guide.
+ return p[1]+'.';
+}
 function objectiveAdvice(d,j,target){
  const t=d.teaching,hasTeaching=t&&Array.isArray(t.lines)&&t.lines.length;
  let first=hasTeaching?t.title:d.title,lines=(hasTeaching?t.lines.filter(Boolean):[d.continuation].filter(Boolean)).map(clarifyFirstTrick);
@@ -332,13 +420,18 @@ function objectiveAdvice(d,j,target){
   first='Présenter le Valet en impasse forçante.';
   lines=['Si D ou 10 est encore dehors, présenter le 9 en impasse forçante.','Sinon, tirer en tête.'];
  }
+ const special=exactExample||cashExample||probeExample||doubleExample||forcedExample;
+ if(!special){first=omitRoutineFollower(first,d,j);if(!lines.length){const fallback=secondRoundFallback(d,j);if(fallback)lines=[fallback];}}
+ const common=!special?commonCashRound(d,lines):null;
  const lowerFirst=x=>x.charAt(0).toLowerCase()+x.slice(1);
  const firstLine=cashExample||/^(?:Au premier tour\b|Faire la double impasse\b)/i.test(first)?first:'Au premier tour, '+lowerFirst(first);
- const special=exactExample||cashExample||probeExample||doubleExample||forcedExample;
  let h=special||!d.success_conditions?reason.length?'<p class="condition-reason"><b>Conditions :</b> '+esc(reason.join(' + '))+'</p>':'':conditionHTML(d.success_conditions);
  if(!h)h='<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>';
  h+='<div class="advice objective-advice"><p>'+esc(firstLine)+'</p>';
- if(lines.length>1){
+ if(common){
+  h+='<p class="advice-round">Au deuxième tour, '+esc(lowerFirst(common.second))+'</p>';
+  if(common.third.length)h+='<details class="advice-round"><summary>Au troisième tour, selon le premier pli (premier cas applicable)</summary><ul class="suites-list">'+common.third.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul></details>';
+ }else if(lines.length>1){
   h+='<div class="advice-round"><p>Au deuxième tour, selon le premier pli'+(exactExample||lines.length===2&&/^Sinon\b/.test(lines[1])?'':' (premier cas applicable)')+' :</p><ul class="suites-list">'+lines.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul></div>';
  }else if(lines.length){
   // Teaching lines can contain an explicit third-tour continuation. Do not
@@ -630,13 +723,30 @@ function guideDiagram(cards,number,active=null,primary=false){
  const leader=cards.length?label[cards[0][0]]:'';
  return '<div class="guide-trick'+(primary?' guide-current':'')+'" aria-label="Pli '+number+'"><b>Pli '+number+'</b><div class="guide-trick-cards" role="group" aria-label="Diagramme du pli '+number+'">'+slots+'<span class="guide-diagram-center">'+(leader?'Départ :<br>'+leader:'')+'</span></div></div>';
 }
+function guideLiveTable(g,j,cards,number){
+ const ranks=['A','R','D','V','10','9','8','7','6','5','4','3','2'];
+ const parse=x=>(String(x||'').match(/10|[ARDV2-9]/g)||[]);
+ const holdings=[parse(g.n),[],parse(g.s),[]];
+ const played=Array.from({length:4},()=>new Set()),voids=new Set();
+ for(const [seat,rank] of j.history){if(rank==='chicane')voids.add(seat);else if(ranks.includes(rank))played[seat].add(rank);}
+ const chips=(cards,seen)=>cards.map(rank=>'<span class="guide-holding-rank'+(seen.has(rank)?' is-played':'')+'" data-rank="'+esc(rank)+'" aria-label="'+esc(rank+(seen.has(rank)?', joué':', restant'))+'">'+esc(rank)+'</span>').join('');
+ const panel=(seat,position)=>{
+  const ours=seat%2===0,shown=ours?holdings[seat]:ranks.filter(r=>played[seat].has(r)),active=!j.finished&&j.seat===seat;
+  return '<section class="guide-holding guide-hand-'+position+(active?' active':'')+'" aria-label="'+esc(compass[seat])+'" data-hand="'+seat+'"><b>'+['Main haute','Est','Main basse','Ouest'][seat]+'</b><div class="guide-holding-cards">'+(shown.length?chips(shown,played[seat]):ours||voids.has(seat)?'<span class="guide-holding-note">Chicane</span>':'<span class="guide-holding-note" aria-label="Aucune carte observée">?</span>')+'</div>'+(!ours&&shown.length&&voids.has(seat)?'<span class="guide-holding-note">Chicane</span>':'')+'</section>';
+ };
+ // The defenders' original holdings are unknown. Only public cards from
+ // the confirmed guide history are attributed to them.
+ const outside=ranks.filter(r=>!holdings[0].includes(r)&&!holdings[2].includes(r)&&!played[1].has(r)&&!played[3].has(r));
+ return '<div class="guide-table">'+panel(0,'north')+panel(3,'west')+guideDiagram(cards,number,j.finished?null:j.seat,true)+panel(1,'east')+panel(2,'south')+
+ '<div class="guide-outside"><b>Encore dehors :</b> <span class="guide-outside-ranks">'+(outside.length?chips(outside,new Set()):'<span class="guide-holding-note">Aucune</span>')+'</span></div></div>';
+}
 function guideHTML(g,j,message=''){
  let h='<div class="box"><div class="guide-heading"><h3>'+(g.safety?'Parcours de sécurité':'Parcours guidé')+(g.target?' · '+lev(g.target):'')+'</h3><button id="closeGuide" aria-label="Fermer le parcours guidé">Fermer ×</button></div><p class="muted">Rentrées extérieures supposées disponibles ; le départ peut changer de main à chaque pli.</p>';
  let past='';
  if(j){const tricks=[];for(let i=0;i<j.history.length;i+=4)tricks.push(j.history.slice(i,i+4));
  const latest=tricks.pop(),number=tricks.length+1;
  h+='<p class="guide-counter">'+lev(j.won)+' gagnée'+(j.won===1?'':'s')+(g.target?' · objectif : '+lev(g.target):'')+(g.safety?' · garantit '+lev(g.guaranteed):'')+'</p>';
- h+='<div class="guide-live">'+guideDiagram(latest||[],number,j.finished?null:j.seat,true)+'<div class="guide-live-actions">';
+ h+='<div class="guide-live">'+guideLiveTable(g,j,latest||[],number)+'<div class="guide-live-actions">';
  if(j.finished)h+='<b>Terminé : '+lev(j.won)+'.</b>';
  else h+='<span class="guide-choice-label">Carte fournie par '+esc(compass[j.seat])+'</span><div class="guide-choices">'+(j.legal||[]).map(c=>'<button type="button" class="observed-card" data-card="'+esc(c)+'" aria-label="'+esc(c==='chicane'?'Chicane':c)+'">'+esc(c==='chicane'?'Chicane':c)+'</button>').join('')+'</div><details class="suite"><summary>Saisie clavier</summary><label for="defcard">Carte fournie (– si chicane)</label><input id="defcard" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="width:7em"><button id="submitCard">Continuer</button></details>';
  h+='</div></div>';

@@ -239,3 +239,41 @@ td,th{padding:9px 11px;border-color:var(--line)}
 .guide-past .guide-diagram-center{font-size:.64rem}
 @media(max-width:850px){.guide-live{grid-template-columns:1fr;gap:6px}.guide-current{width:100%;box-sizing:border-box}.guide-live-actions .guide-choice-label{margin-top:4px}}
 @media(max-width:400px){.guide-past .guide-plays{grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr))}.guide-past .guide-card .guide-rank{width:30px;height:30px}.guide-past .guide-trick{padding:6px}.guide-past .guide-diagram-center{font-size:.58rem}}
+
+/* V52 — single stable table: all known cards, public defense history. */
+.guide-live{grid-template-columns:1fr;gap:12px}
+.guide-table{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.8fr) minmax(0,1fr);grid-template-areas:"north north north" "west trick east" "south south south" "outside outside outside";gap:9px;align-items:center;width:100%;max-width:640px;margin:auto;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--field);box-sizing:border-box}
+.guide-table .guide-current{grid-area:trick;border:0;background:transparent;padding:0;min-width:0;width:100%}
+.guide-table .guide-current>b{display:block;text-align:center}
+.guide-table .guide-current .guide-trick-cards{margin-top:5px}
+.guide-hand-north{grid-area:north;justify-self:center}
+.guide-hand-south{grid-area:south;justify-self:center}
+.guide-hand-west{grid-area:west}
+.guide-hand-east{grid-area:east}
+.guide-holding{min-width:0;max-width:100%;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);text-align:center;box-sizing:border-box}
+.guide-holding>b{display:block;color:var(--muted);font-size:.72rem;line-height:1.2;margin-bottom:3px}
+.guide-holding.active{border-color:var(--primary);background:var(--soft)}
+.guide-holding.active>b{color:var(--primary)}
+.guide-holding-cards,.guide-outside-ranks{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px 6px}
+.guide-holding-rank{min-width:1ch;color:var(--text);font-size:1.05rem;font-weight:720;line-height:1.25;font-variant-numeric:tabular-nums}
+.guide-holding-rank.is-played{color:#8596a5;font-weight:520}
+.guide-holding-note{font-size:.75rem;color:var(--muted);line-height:1.25}
+.guide-outside{grid-area:outside;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;justify-content:center;border-top:1px solid var(--line);padding:8px 0 0;text-align:center}
+.guide-outside>b{font-size:.76rem;color:var(--muted)}.guide-outside .guide-holding-rank{font-size:.9rem}
+.guide-live-actions .guide-choice-label{margin-top:0}
+@media(max-width:600px){
+ .guide-table{gap:4px;padding:7px;grid-template-columns:minmax(0,1fr) minmax(0,1.65fr) minmax(0,1fr)}
+ .guide-table .guide-current .guide-rank{width:32px;height:34px;font-size:1rem}
+ .guide-table .guide-current .guide-trick-cards{gap:2px}
+ .guide-table .guide-current .guide-card small{font-size:.6rem}
+ .guide-table .guide-diagram-center{font-size:.58rem}
+ .guide-holding{padding:4px 3px}.guide-holding>b{font-size:.62rem}.guide-holding-rank{font-size:.91rem}
+ .guide-holding-cards{gap:2px 3px}.guide-holding-note{font-size:.65rem}
+}
+@media(max-width:350px){
+ .guide-table{grid-template-columns:minmax(0,1fr) minmax(0,1.95fr) minmax(0,1fr);padding:5px;gap:3px}
+ .guide-table .guide-current .guide-rank{width:28px;height:30px;font-size:.92rem}
+ .guide-table .guide-current .guide-card small{font-size:.54rem}
+ .guide-table .guide-diagram-center{font-size:.53rem}
+ .guide-holding-rank{font-size:.82rem}
+}
