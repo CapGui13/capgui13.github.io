@@ -310,3 +310,6 @@ td,th{padding:9px 11px;border-color:var(--line)}
 .safety-card.preferred-safety{background:var(--advice-bg,#1d3938);margin:8px 0 12px}
 .alternate-optimal[open]>summary{margin-bottom:10px}
 .alternate-optimal .objective-advice{margin-top:8px}
+
+.safety-conditions .condition-reason{font-size:.82rem;margin:6px 0 8px}
+.safety-conditions .conditions-details{margin:6px 0 9px}
