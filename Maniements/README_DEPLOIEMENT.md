@@ -177,3 +177,7 @@ Les configurations gagnantes sont disposées en colonnes plus espacées, avec re
 ### Révision V49 : lisibilité des conseils et des premiers plis
 
 Les règles adjacentes qui prescrivent le même profil complet d'action peuvent être regroupées, sous contrôle exhaustif des masques d'observation et de leur ordre. Le deuxième tour indique explicitement que ses conditions décrivent le premier pli. Cette clarification à l'affichage s'applique également aux conseils déjà en cache. Les probabilités, preuves, conditions et parcours guidés sont conservés ; la version numérique et l'identifiant IndexedDB ne changent pas.
+
+### Révision V50 : parcours guidé au fil des cartes
+
+Le guide de la frontière exacte ne matérialise plus l'arbre complet avant le premier pli. Il reconstruit uniquement le chemin public observé, en conservant le vecteur de preuve et les préférences de réponse des premières branches. Les méthodes numériques, les autres modes de guide et le cache des résultats restent inchangés. Le cas V9 / A876, qui dépassait le plafond de 100 000 nœuds du témoin complet, est rejoué intégralement dans le navigateur, avec retour arrière, fermeture et réouverture après rechargement.
