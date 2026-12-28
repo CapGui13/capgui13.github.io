@@ -75,7 +75,8 @@ input[aria-invalid=true]{border-color:var(--error);outline-color:var(--error)}
 .conditions-details{border:1px solid var(--line);border-radius:8px;padding:8px 11px;margin:6px 0 12px;color:var(--muted);max-height:300px;overflow:auto}
 .conditions-details summary{font-size:.875rem;cursor:pointer}
 .conditions-details h4{margin:8px 0 3px;color:var(--text);font-size:.85rem}
-.condition-holdings{margin:0;padding:0 0 0 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:4px 12px;font-size:.81rem}
+.condition-holdings{margin:0;padding:0 0 0 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));column-gap:26px;row-gap:7px;font-size:.81rem;align-items:start}
+.condition-holdings>li{min-width:0;padding-right:6px;overflow-wrap:anywhere}
 .objective-goal .objective-advice{font-weight:500;overflow-wrap:anywhere}
 .objective-advice p{margin:0}
 .objective-advice .advice-round{margin-top:1.05em}

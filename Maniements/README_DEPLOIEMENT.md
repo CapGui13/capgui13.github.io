@@ -167,3 +167,9 @@ Recette : 23 combinaisons réelles comparées à V45, résultats complets identi
 ### Révision V47 : petites cartes décisives
 
 Les 1 128 couples famille-objectif certifiés (973 familles), dédoublonnés y compris les chicanes, sont embarqués dans `spot-alerts.js`. L'encart de probabilité ne montre une alerte que si deux témoins compatibles démontrent à la fois un écart de probabilité et une différence de stratégie. Les cartes 2 à 7 déjà précisées filtrent les témoins ; une main entièrement précisée n'affiche pas l'alerte. L'écart constaté est exprimé en points, pas comme une variation relative ni comme une borne maximale garantie. Les probabilités, conseils, comparateur détaillé, moteur et caches numériques restent inchangés. Le cache de service worker change de version.
+
+### Révision V48 : durée et navigation
+
+Le temps écoulé est mesuré réellement pour le calcul principal, la recherche d'objectifs, la moyenne, la comparaison et le guide. Le temps restant est une estimation à partir d'unités de travail réellement terminées, actualisée en cas de ralentissement. Sans progression mesurable, l'interface l'indique au lieu de prédire une durée ; la comparaison affiche sa fenêtre de recherche approximative si disponible. Les flèches précédent/suivant restaurent les combinaisons valides successives du même onglet ; les frappes intermédiaires non finalisées remplacent l'entrée en cours et la restauration n'ajoute pas d'entrée. Le calcul et les caches numériques restent inchangés.
+
+Les configurations gagnantes sont disposées en colonnes plus espacées, avec retour automatique à la ligne sur petit écran. La ligne des répartitions est masquée lorsqu'elle n'exclut aucune répartition ; sinon elle conserve la formulation « répartition …, selon les cartes adverses ». Le conseil du deuxième tour précise explicitement les cartes fournies au premier tour dans le cas signalé.
