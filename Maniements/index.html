@@ -196,7 +196,7 @@ html{scrollbar-gutter:stable}
 @media(max-width:600px){#scanresult .scan-summary{font-size:.77rem}#scanresult .scan-summary button{min-height:44px}}
 .rank-effects select{border:1px solid var(--line);border-radius:5px;background:#10212a;color:var(--text);padding:6px 12px;font:inherit}.rank-effects label{display:inline-block;margin:8px 8px 8px 0}.rank-effects .dist span{white-space:normal}.rank-effects .dist{gap:4px 12px}
 .ms-tag{font-size:.72em;opacity:.8;border:1px solid currentColor;border-radius:4px;padding:1px 3px;margin-left:4px}</style><link rel="stylesheet" href="design.css"></head><body><main><header class="design-header"><div class="design-brand"><h1 class="wordmark"><span class="wordmark-initial">M</span>aniements</h1></div></header><aside class="design-entry"><h2 class="entry-head">Saisissez les cartes des deux mains.</h2><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend"><span>X = 10 / x = petite carte du 2 au 7</span><span>- = chicane</span></p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div></aside><div id="results-column" class="results-column"><section id="central-work" class="box" hidden></section><section id="out"></section><section class="empty-guide"><h2>En attente de la saisie d'une combinaison</h2></section></div><script src="transport.js"></script><script src="spot-alerts.js"></script><script src="boundary-alerts.js"></script><script src="safety-conditions.js"></script><script src="ui-work.js"></script><script>
-const n=document.getElementById('n'),s=document.getElementById('s'),out=document.getElementById('out'),status=document.getElementById('status'),centralWork=document.getElementById('central-work'),resultsColumn=document.getElementById('results-column');let seq=0,timer,controller,comparisonBack=null,restoreComparison=null,scanView=null;
+const n=document.getElementById('n'),s=document.getElementById('s'),out=document.getElementById('out'),status=document.getElementById('status'),centralWork=document.getElementById('central-work'),resultsColumn=document.getElementById('results-column');let seq=0,timer,controller,scanView=null;
 const entryHint=()=>'';status.textContent=entryHint();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct=x=>Number(x).toFixed(2).replace('.',',')+' %';const dec=x=>Number(x).toFixed(3).replace('.',',');const frac=x=>{let a=String(x).split('/');return Number(a[0])/(a.length>1?Number(a[1]):1)};
@@ -588,8 +588,8 @@ function objectiveAdvice(d,j,target){
 }
 function advice(d,direct=false){const t=d.teaching;if(t&&Array.isArray(t.lines)&&t.lines.length)return (direct?'<p class="advice-step">1. Premier coup</p>':'')+'<div class="advice">'+esc(t.title)+'</div>'+(t.reason?'<p class="muted condition-reason">'+esc(t.reason)+'</p>':'')+(t.lines.length>1?'<p class="muted">'+(direct?'2. ':'')+'Après le premier tour, appliquer le premier cas qui convient :</p>':direct?'<p class="advice-step">2. Suite</p>':'')+'<ul class="suites-list">'+t.lines.map(line=>'<li>'+esc(clarifyFirstTrick(line))+'</li>').join('')+'</ul>'+(t.equivalent_follow?'<p class="muted">Le parcours guidé peut proposer une suite équivalente.</p>':t.target_policy?'<p class="muted">Le parcours guidé détaille les variantes.</p>':'')+(direct?goalTools(d,d.guide_target):suite(d,d.guide_target));return (direct?'<p class="advice-step">1. Premier coup</p>':'')+'<div class="advice">'+esc(d.title)+'</div>'+(d.continuation?'<p>'+esc(clarifyFirstTrick(d.continuation))+'</p>':'')+(direct?goalTools(d,d.guide_target):suite(d,d.guide_target))}
 function readableSuites(d){const x=d.suites||{};let h='';if(x.first?.length){h+='<h4>Premier pli : carte à fournir</h4><ul class="suites-list">';for(const r of x.first)h+='<li>'+esc(r.condition)+' <b>'+esc(r.action)+'</b></li>';h+='</ul>';}if(x.complex){h+='<p>Le deuxième pli dépend des cartes fournies. Le parcours guidé donne la suite exacte.</p>';}else if(x.second?.length){h+='<h4>Deuxième pli : carte à jouer</h4><ul class="suites-list">';for(const r of x.second){h+='<li><b>'+esc(r.action)+'</b><br>'+r.conditions.map(c=>esc(c.text)).join('<br>')+'</li>'}h+='</ul>';}return h;}
-function goalTools(d,target){return '<div class="goal-tools"><button class="guide" data-target="'+target+'">Jouer pli par pli</button><details class="suite"><summary>Voir les suites</summary>'+readableSuites(d)+'</details></div>'}
-function suite(d,target){return '<details class="suite"><summary>Voir les suites</summary>'+readableSuites(d)+(target!==undefined?'<button class="guide" data-target="'+target+'">Suivre pli par pli</button>':'')+'</details>'}
+function goalTools(d,target){return '<div class="goal-tools"><button class="guide" data-target="'+target+'">Jouer pli par pli</button></div>'}
+function suite(d,target){return goalTools(d,target??0)}
 const lev=x=>x+' levée'+(x===1?'':'s');
 // Each threshold has its own optimal strategy; never derive it from a MAX distribution.
 // Reference natural play: always lead the highest remaining allied card,
@@ -694,7 +694,7 @@ function objectiveHTML(j,progress=false,preferred=null){
  const boundaryText=row=>{if(!row)return '';const pp=v=>v===0?'0 %':v===100?'100 %':goalPct(v);return (row.complete?pp(row.min).replace(/ %$/,'')+' à '+pp(row.max):pp(row.min)+' et '+pp(row.max)+' constatés')+' selon les petites cartes.';};
  const boundaryBadge=t=>conditional(t)?(boundary[t.target].complete?'':'<span class="goal-meta boundary-notice">Valeurs constatées selon les petites cartes</span>'):boundary[t.target]?.min<boundary[t.target]?.max?'<span class="goal-meta boundary-notice">'+esc(boundaryText(boundary[t.target]))+'</span>':t.percent===100&&!guaranteed(t)&&!progress?'<span class="goal-meta">Exemple de calcul</span>':'';
  const value=t=>t.percent===null?(progress?'Calcul en cours…':'Calcul à poursuivre'):conditional(t)?(boundary[t.target].complete?formatRange(boundary[t.target].min,100):goalPct(boundary[t.target].min)+' et 100 %'):goalPct(t.percent);
- if(g.relevant.length)h+='<div class="goal-picker" role="group" aria-label="Choisir le nombre de levées">'+g.relevant.map(t=>'<button type="button" class="goal-choice" data-select-goal="'+t.target+'" aria-controls="goalpanel'+t.target+'" aria-pressed="'+(t.target===selected)+'"'+(progress||t.percent===null?' disabled':'')+'><span>'+(guaranteed(t)||conditional(t)?'<span class="ms-goal-number">'+t.target+'</span>'+lev(t.target).slice(String(t.target).length):lev(t.target))+(guaranteed(t)||conditional(t)?' <small class="ms-tag" title="Maniement de sécurité'+(conditional(t)?' conditionnel selon les petites cartes':'')+'">MS</small>':'')+'</span><span class="num'+(conditional(t)?' is-range':'')+'" id="pickgoal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span>'+boundaryBadge(t)+'</button>').join('')+'</div>';
+ if(g.relevant.length)h+='<div class="goal-picker" role="group" aria-label="Choisir le nombre de levées">'+g.relevant.map(t=>'<button type="button" class="goal-choice" data-select-goal="'+t.target+'" aria-controls="goalpanel'+t.target+'" aria-pressed="'+(t.target===selected)+'"'+(progress||t.percent===null?' disabled':'')+'><span>'+lev(t.target)+(guaranteed(t)||conditional(t)?' <small class="ms-tag" title="Maniement de sécurité'+(conditional(t)?' conditionnel selon les petites cartes':'')+'">MS</small>':'')+'</span><span class="num'+(conditional(t)?' is-range':'')+'" id="pickgoal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span>'+boundaryBadge(t)+'</button>').join('')+'</div>';
  // A non-trivial objective must not disappear silently solely because
  // the representative realization happens to be impossible/guaranteed.
  if(!progress){
@@ -769,32 +769,31 @@ function saveComparison(a,b,j){const key=comparisonKey(a,b);comparisonCache.dele
 function stopBackgroundComparison(){clearTimeout(backgroundTimer);backgroundTimer=null;const old=backgroundComparison;backgroundComparison=null;old?.controller.abort();}
 function scheduleBackgroundComparison(a=n.value.trim(),b=s.value.trim()){
  clearTimeout(backgroundTimer);backgroundTimer=null;
- if(!window.backgroundScan||!matchMedia('(min-width:601px)').matches||document.hidden||guideState||!out.querySelector('#scan')||comparisonCache.has(comparisonKey(a,b))||scanView||backgroundComparison)return;
- const generation=seq,key=comparisonKey(a,b);
+ const el=out.querySelector('#scanresult');if(!el||out.classList.contains('pending-input')||!selectedScanTarget())return;
+ const generation=seq,key=comparisonKey(a,b),cached=comparisonCache.get(key);
+ if(cached){displayScan(a,b,cached);return;}
+ if(document.hidden||guideState||backgroundComparison)return;
+ if(!window.backgroundScan){el.textContent='Comparaison indisponible.';return;}
  backgroundTimer=setTimeout(()=>{
-  backgroundTimer=null;if(generation!==seq||document.hidden||guideState||scanView||!out.querySelector('#scan')||backgroundComparison)return;
+  backgroundTimer=null;if(generation!==seq||document.hidden||guideState||!el.isConnected||backgroundComparison)return;
   const entry={key,a,b,controller:new AbortController(),progress:null};backgroundComparison=entry;
   entry.promise=window.backgroundScan(a,b,{signal:entry.controller.signal,onProgress:p=>{entry.progress=p}})
-   .then(async r=>{const result=await r.json();if(r.ok&&generation===seq&&!entry.controller.signal.aborted)saveComparison(a,b,result);return r;})
+   .then(async r=>{const result=await r.json();if(generation===seq&&el.isConnected&&!entry.controller.signal.aborted){if(r.ok)displayScan(a,b,result);else el.textContent='Comparaison non aboutie.';}return r;})
+   .catch(e=>{if(generation===seq&&el.isConnected&&!entry.controller.signal.aborted)el.textContent='Comparaison non aboutie.';})
    .finally(()=>{if(backgroundComparison===entry)backgroundComparison=null;});
-  // No visible update when the user has not opened the comparison.
-  entry.promise.catch(()=>{});
  },700);
 }
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!controller?.signal.aborted&&centralWork.hidden)scheduleBackgroundComparison()});
 function selectedScanTarget(){return Number(out.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal)||0;}
-function scanTargetComplete(j,target=selectedScanTarget()){return target>0&&j.curve_counts?.[target-1]===j.total;}
 function render(j){
  const my=seq;let h='';
- if(comparisonBack)h+='<div class="box"><button id="comparisonBack">Retour à '+esc(comparisonBack.a)+' / '+esc(comparisonBack.b)+'</button></div>';
 
  h+='<section class="box stats" id="objectives">'+objectiveHTML(j)+'</section>';
  h+='<dialog id="guidebox" hidden aria-labelledby="guide-title"></dialog>';
- if(j.pattern.generic&&!j.pattern.invariant)h+='<section class="box" id="patternbox"><p><b>Petites cartes non précisées</b> : '+esc(j.pattern.total)+' réalisations possibles.</p><button id="scan">Comparer les petites cartes</button><p class="muted" id="reference-hand">Exemple de calcul : <b>'+esc(j.north)+' / '+esc(j.south)+'</b>.</p><div id="scanresult" class="muted" aria-live="polite"></div></section>';
+ if(j.pattern.generic&&!j.pattern.invariant)h+='<section class="box" id="patternbox"><p><b>Petites cartes non précisées</b> : '+esc(j.pattern.total)+' réalisations possibles.</p><p class="muted" id="reference-hand">Exemple de calcul : <b>'+esc(j.north)+' / '+esc(j.south)+'</b>.</p><div id="scanresult" class="muted" aria-live="polite"></div></section>';
  h+='<details><summary>Détails avancés — moyenne et départs</summary>'+(j.partial?'<div id="pendingmax"><button id="calcmax">Calculer la meilleure ligne statistique</button></div><p class="muted">Rentrées extérieures illimitées ; aucune information préalable.</p>':fullAdvanced(j))+'</details>';
 
- out.innerHTML=h;thawResults();bindObjectives(out,j);bindGuides(out,j);markAdvanced();const back=out.querySelector('#comparisonBack');if(back)back.onclick=()=>{const saved=comparisonBack;comparisonBack=null;restoreComparison=saved;n.value=saved.a;s.value=saved.b;updateMissing();go()};
- const scan=out.querySelector('#scan');if(scan){scan.onclick=()=>scanX(n.value,s.value);if(restoreComparison){const saved=restoreComparison;restoreComparison=null;if(saved.a===n.value&&saved.b===s.value)displayScan(saved.a,saved.b,saved.result,true);}
- else if(!goalState(j.curve,j).unresolved)scheduleBackgroundComparison();}
+ out.innerHTML=h;thawResults();bindObjectives(out,j);bindGuides(out,j);markAdvanced();if(!goalState(j.curve,j).unresolved)scheduleBackgroundComparison();
 
  if(j.partial){const max=out.querySelector('#calcmax');max.onclick=()=>calculateMax(j,my);if(goalState(j.curve,j).unresolved)recoverTargets(j,my);}
  scheduleGuideWarm(j,my);
@@ -834,7 +833,7 @@ async function recoverTargets(j,my){
   const r=await apiFetch('/api/recover?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();
   if(my!==seq)return;if(!r.ok||!Array.isArray(x.curve))throw Error('recovery');
   j.curve=j.curve.map(t=>t.percent===null?(x.curve.find(row=>row.target===t.target&&row.percent!==null)||t):t);
-  const box=out.querySelector('#objectives');if(!box)return;const preferred=Number(box.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal);const focused=box.contains(document.activeElement)?document.activeElement?.dataset.selectGoal:null;const guidebox=out.querySelector('#guidebox');if(guidebox&&box.contains(guidebox))out.append(guidebox);box.innerHTML=objectiveHTML(j,false,preferred);bindObjectives(box,j);bindGuides(box,j);reconcileGuideOrigin();markAdvanced();if(scanView?.expanded)showScanRanges(scanView.result);if(focused)box.querySelector('[data-select-goal="'+focused+'"]')?.focus();
+  const box=out.querySelector('#objectives');if(!box)return;const preferred=Number(box.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal);const focused=box.contains(document.activeElement)?document.activeElement?.dataset.selectGoal:null;const guidebox=out.querySelector('#guidebox');if(guidebox&&box.contains(guidebox))out.append(guidebox);box.innerHTML=objectiveHTML(j,false,preferred);bindObjectives(box,j);bindGuides(box,j);reconcileGuideOrigin();markAdvanced();if(scanView?.expanded)displayScan(scanView.a,scanView.b,scanView.result);if(focused)box.querySelector('[data-select-goal="'+focused+'"]')?.focus();
   for(const t of goalState(j.curve,j).relevant.filter(t=>t.percent===null))setGoalStatus(t.target,'Non abouti dans le délai');
   if(goalState(j.curve,j).unresolved)retryStatus('Certains objectifs restent non conclus.',()=>recoverTargets(j,my));else{clearWork();rememberRecent(n.value.trim(),s.value.trim(),j);scheduleGuideWarm(j,my);scheduleBackgroundComparison();}
  }catch(e){if(my===seq){for(const t of pending)setGoalStatus(t.target,'Calcul interrompu');retryStatus('Recherche interrompue ; les probabilités prouvées restent disponibles.',()=>recoverTargets(j,my));}}finally{task.cleanup()}
@@ -896,14 +895,14 @@ async function go(deep=false,fromHistory=false){
  const a=n.value.trim(),b=s.value.trim(),my=++seq;if(controller)controller.abort();scanView=null;clearEntryError();updateMissing();
  if(!a||!b){status.textContent=entryHint();clearResults();return}
  const valid=validateHands(a,b);if(valid.error){clearResults();showEntryError(valid);return}
- if(!comparisonBack&&!restoreComparison){rememberEntry(a,b);if(!fromHistory)rememberCombinationHistory(a,b);}
+ rememberEntry(a,b);if(!fromHistory)rememberCombinationHistory(a,b);
  controller=new AbortController();const total=Math.max(handInfo(a).cards.length+handInfo(a).xs,handInfo(b).cards.length+handInfo(b).xs);
  // The front-end cache is available independently of WASM initialization.
  if(!deep){
   const cached=window.recentCombinations?await recentCombinations.get(recentKey(a,b)).catch(()=>null):null;
   if(my!==seq)return;
   if(cached&&!goalState(cached.curve,cached).unresolved){
-   status.textContent='';if(!comparisonBack&&!restoreComparison)confirmCombinationHistory(a,b);
+   status.textContent='';confirmCombinationHistory(a,b);
    clearWork();rememberRecent(a,b,cached);render(cached);return;
   }
  }
@@ -921,7 +920,7 @@ async function go(deep=false,fromHistory=false){
   const r=await apiFetch('/api/combination?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(deep?'&deep=1':''),{signal:controller.signal}),j=await r.json();
   complete=true;clearInterval(tick);if(my!==seq)return;
   if(!r.ok){thawResults();showWorkError(j,deep);return;}
-  status.textContent='';if(!comparisonBack&&!restoreComparison)confirmCombinationHistory(a,b);clearWork();rememberRecent(a,b,j);render(j)
+  status.textContent='';confirmCombinationHistory(a,b);clearWork();rememberRecent(a,b,j);render(j)
  }catch(e){if(my===seq&&e.name!=='AbortError'){thawResults();retryStatus(e.message||'Calcul interrompu.',()=>go(deep))}}
  finally{complete=true;clearInterval(tick)}
 }
@@ -1054,12 +1053,12 @@ function guideLiveTable(g,j,cards,number){
   const ours=seat%2===0,possible=new Set(j.possible?.[seat]||[]),initial=ours?holdings[seat]:unknown;
   const active=!j.finished&&(j.choices||[]).some(c=>c.seat===seat);
   // Slot geometry is determined by the INITIAL public holding, not the turn
-  // or the HTML element used to display a card. Invisible slots do not reveal
-  // a hidden distribution and prevent movement when a rank is ruled out.
+  // or the HTML element used to display a card. Ruled-out cards remain grey
+  // and non-interactive; their label distinguishes them from played cards.
   const spacer='<span class="guide-slot-placeholder" aria-hidden="true"></span>';
   const items=initial.map(rank=>{
    const seen=played[seat].has(rank),c=choices.get(seat+'|'+rank);
-   if(!ours&&!seen&&!possible.has(rank))return spacer;
+   if(!ours&&!seen&&!possible.has(rank))return '<span class="guide-holding-rank is-unavailable" data-rank="'+esc(rank)+'" aria-label="'+esc(rank+', impossible dans cette main')+'" title="Impossible dans cette main">'+esc(rank)+'</span>';
    return c&&!seen?cardButton(seat,rank,c):chip(rank,seen);
   });
   const discard=choices.get(seat+'|chicane'),reserveDiscard=!ours||holdings[seat].length<Math.max(holdings[0].length,holdings[2].length);
@@ -1068,8 +1067,16 @@ function guideLiveTable(g,j,cards,number){
   return '<section class="guide-holding guide-hand-'+position+(active?' active':'')+'" aria-label="'+esc(compass[seat])+'" data-hand="'+seat+'"><b>'+['Main haute','Est','Main basse','Ouest'][seat]+'</b><div class="guide-holding-cards">'+items.join('')+'</div></section>';
  };
  return '<div class="guide-table interactive-table">'+panel(0,'north')+panel(3,'west')+guideDiagram(cards,number,j.finished?null:j.seat,true)+panel(1,'east')+panel(2,'south')+
- '<div class="guide-undo-slot"><button id="undoGuide"'+(!g.observed.length?' disabled class="undo-unavailable"':'')+' aria-label="Revenir en arrière">Revenir<br>en arrière</button></div>'+
- '<div class="guide-outside interactive-instruction"><span class="guide-choice-label">'+(!j.finished?(j.phase==='declarer'?(j.seat==null?'Choisir le départ dans l’une des deux mains.':'Choisir la carte de '+esc(compass[j.seat])+'.'):'Carte fournie par '+esc(compass[j.seat])):'Terminé')+'</span><span class="guide-quality-legend'+(j.phase==='declarer'&&!j.finished?'':' legend-inactive')+'"'+(j.phase==='declarer'&&!j.finished?'':' aria-hidden="true"')+'><span>Blanc : optimal</span><span class="quality-worse-label">Rouge : moins bon</span><span class="quality-unknown-label">Gris : non déterminé</span></span></div></div>';
+ '<div class="guide-undo-slot"><button id="undoGuide"'+(!g.observed.length?' disabled class="undo-unavailable"':'')+' aria-label="Revenir en arrière">Revenir<br>en arrière</button><button id="resetGuide"'+(!g.observed.length?' disabled class="undo-unavailable"':'')+' aria-label="Effacer et recommencer">Effacer</button></div>'+
+ '</div>';
+}
+function guideHistoryTable(tricks){
+ const short=['H','E','B','O'],names=['Main haute','Est','Main basse','Ouest'];
+ const rows=tricks.map((cards,i)=>{
+  const winner=cards.length===4?cards.filter(([,r])=>r!=='chicane').reduce((best,c)=>!best||RANKS_UI.indexOf(c[1])<RANKS_UI.indexOf(best[1])?c:best,null):null;
+  return '<tr data-trick="'+(i+1)+'"><th scope="row">'+(i+1)+'. '+(cards.length?short[cards[0][0]]:'')+'</th>'+Array.from({length:4},(_,j)=>{const card=cards[j];return card?'<td class="'+(winner===card?'history-winner':'')+'" title="'+esc(names[card[0]]+(winner===card?' · gagne le pli':''))+'" data-seat="'+card[0]+'">'+esc(card[1]==='chicane'?'–':card[1])+'</td>':'<td></td>';}).join('')+'</tr>';
+ }).join('');
+ return '<table class="guide-history" aria-label="Historique des plis"><thead><tr><th>Pli</th><th>Départ</th><th>2e</th><th>3e</th><th>4e</th></tr></thead><tbody>'+rows+'</tbody></table>';
 }
 function guideHTML(g,j,message=''){
  const objective=Number(g.goalPanel)||g.target;
@@ -1079,19 +1086,19 @@ function guideHTML(g,j,message=''){
  if(j.objective_status==='impossible')outcome='<p class="guide-objective-impossible">L’objectif est hors d’atteinte dans cette situation.</p>';
  else if(j.objective_status==='achieved')outcome='<p class="guide-objective-achieved">Objectif atteint.</p>';
 for(let i=0;i<j.history.length;i+=4)tricks.push(j.history.slice(i,i+4));
- const latest=tricks.pop(),number=tricks.length+1;
+ const latest=tricks.at(-1),number=Math.max(1,tricks.length);
  h+='<p class="guide-counter">'+lev(j.won)+' gagnée'+(j.won===1?'':'s')+'</p>';
  h+='<div class="guide-live">'+guideLiveTable(g,j,latest||[],number)+'<div class="guide-live-actions">';
  if(j.finished)h+='<b>Terminé : '+lev(j.won)+'.</b>';
  else if(j.seat!=null)h+='<details class="suite guide-keyboard"><summary>Saisie clavier</summary><label for="defcard">Carte fournie (– si chicane)</label><input id="defcard" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="width:7em"><button id="submitCard">Continuer</button></details>';
  h+='</div></div>';
- if(tricks.length){past='<div class="guide-past"><h4>Plis précédents</h4><div class="guide-plays">'+tricks.map((cards,i)=>guideDiagram(cards,i+1)).join('')+'</div></div>';}
+ past=guideHistoryTable(tricks);
  }
  h+=outcome+'<p class="guide-state '+(message?'error':'muted')+'" aria-live="polite">'+esc(message)+'</p><div class="guide-controls">'+(!j&&message?'<button id="retryGuide">Réessayer</button>':j?.phase==='declarer'&&!j.complete?'<button id="retryGuide">Poursuivre l’évaluation</button>':'')+'</div>'+past+'</div>';return h
 }
 function bindGuideControls(box,g,busy=false){
- box.querySelector('#closeGuide').onclick=()=>closeGuide(g);const back=box.querySelector('#undoGuide');if(back)back.onclick=()=>{g.observed.pop();guideMove()};const retry=box.querySelector('#retryGuide');if(retry)retry.onclick=()=>guideMove();
- if(busy){for(const b of box.querySelectorAll('.observed-card,#defcard,#submitCard,#undoGuide,#retryGuide'))b.disabled=true;return}
+ box.querySelector('#closeGuide').onclick=()=>closeGuide(g);const back=box.querySelector('#undoGuide');if(back)back.onclick=()=>{g.observed.pop();guideMove()};const reset=box.querySelector('#resetGuide');if(reset)reset.onclick=()=>{g.observed=[];guideMove()};const retry=box.querySelector('#retryGuide');if(retry)retry.onclick=()=>guideMove();
+ if(busy){for(const b of box.querySelectorAll('.observed-card,#defcard,#submitCard,#undoGuide,#resetGuide,#retryGuide'))b.disabled=true;return}
  const next=(seat,card)=>{if(g===guideState&&Number.isInteger(seat)&&card){g.observed.push([seat,card]);guideMove()}};
  for(const btn of box.querySelectorAll('.observed-card'))btn.onclick=()=>next(Number(btn.dataset.seat),btn.dataset.card);
  const input=box.querySelector('#defcard');if(input){bindCardInput(input);box.querySelector('#submitCard').onclick=()=>next(g.last?.seat,input.value.trim());input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!composingInputs.has(input))next(g.last?.seat,input.value.trim())}}
@@ -1115,73 +1122,27 @@ async function guideMove(){
  }catch(e){if(g===guideState&&request===g.request&&box.isConnected){g.observed=[...g.confirmed];renderGuideModal(box,g,g.last,'Calcul interrompu.')}}
 }
 function scanHTML(j,target=selectedScanTarget()){
- if(!target||target>j.curve.length)return '<p>Aucun objectif sélectionné.</p>';
+ if(!target||target>j.curve.length)return '';
  const i=target-1,v=j.curve[i],exact=j.curve_counts[i]===j.total;
- let h='<div class="goal scan-objective" data-scan-goal="'+target+'"><div class="head"><b>'+lev(target)+'</b><span class="num">'+(!v?'Non abouti':(v[0]===v[1]?goalPct(v[0]):goalPct(v[0])+' à '+goalPct(v[1])))+'</span></div><p class="muted">'+(exact?(v&&v[0]===v[1]?'Identique dans toutes les réalisations':'Intervalle exact'):j.curve_counts[i]+' / '+j.total+' calculées ; valeurs observées seulement')+'</p>';
- const examples=j.curve_examples?.[i];
- if(v&&v[0]!==v[1]&&examples)for(const [idx,label] of ['Minimum','Maximum'].entries()){
-  const pair=examples[idx];if(!pair)continue;
-  h+='<p>'+label+' '+(exact?'':'observé ')+' : '+esc(pair[0])+' / '+esc(pair[1])+' <button class="scan-example" data-n="'+esc(pair[0])+'" data-s="'+esc(pair[1])+'">Voir le maniement</button></p>';
+ if(!v)return '<p>Comparaison non aboutie pour cet objectif.</p>';
+ const range=x=>x[0]===x[1]?goalPct(x[0]):goalPct(x[0])+' à '+goalPct(x[1]);
+ let h='<div class="scan-objective" data-scan-goal="'+target+'"><p><b>'+lev(target)+' :</b> '+(exact?(v[0]===v[1]?'aucune différence ('+range(v)+').':range(v)+'.'):'valeurs constatées : '+range(v)+' (comparaison partielle).')+'</p>';
+ if(v[0]!==v[1]){
+  const effects=(j.rank_effects||[]).filter(r=>r.targets?.some(t=>t.target===target));
+  const onlyOne=!!handInfo(n.value).xs!==!!handInfo(s.value).xs;
+  const labels=onlyOne?['possédé','possédé','absent']:['en haut','en bas','chez les adversaires'];
+  for(const row of effects){const t=row.targets.find(x=>x.target===target);h+='<p class="spot-effect"><b>'+esc(row.rank)+'</b> : '+t.locations.map((loc,k)=>loc?labels[k]+' '+range(loc.range):null).filter(Boolean).join(' ; ')+'.</p>';}
+  if(!effects.length&&j.curve_examples?.[i]){const examples=j.curve_examples[i];h+='<p class="spot-effect">'+(exact?'Exemples':'Exemples observés')+' : '+examples.map((pair,k)=>esc(pair.join(' / '))+' ('+goalPct(v[k])+')').join(' ; ')+'.</p>';}
  }
- h+='</div>';
- const effects=(j.rank_effects||[]).filter(r=>r.targets?.some(t=>t.target===target));
- if(effects.length&&v&&v[0]!==v[1])h+='<details class="rank-effects"><summary>Influence des petites cartes</summary><label for="rank-effect">Rang à examiner</label><select id="rank-effect">'+effects.map(x=>'<option value="'+esc(x.rank)+'">'+esc(x.rank)+'</option>').join('')+'</select><div id="rank-effect-results"></div></details>';
- return h;
+ return h+'</div>';
 }
-function scanComplete(j){return j.curve_counts.every(x=>x===j.total)}
-function invariantScan(j){return scanComplete(j)&&j.curve.every(v=>v&&v[0]===v[1])}
-function scanSummary(j){
- const done=scanComplete(j),same=invariantScan(j);
- return '<p class="scan-summary"><b>'+j.tested+' / '+j.total+' réalisations examinées.</b> '+(j.equivalence_groups&&j.equivalence_groups<j.total?'('+j.equivalence_groups+' classe'+(j.equivalence_groups===1?'':'s')+' de calcul) ':'')+(same?'<span class="complete">Les probabilités sont identiques pour toutes les petites cartes.</span>':done?'<span class="complete">Les petites cartes modifient certaines probabilités.</span>':'Comparaison partielle : seules les valeurs observées sont indiquées.')+'</p>'
-}
-function showScanRanges(j){
- const reference=out.querySelector('#reference-hand');
- if(reference&&invariantScan(j)){const concrete=reference.querySelector('b')?.textContent||'';reference.innerHTML='Probabilités identiques pour toutes les réalisations ; maniement de l’exemple <b>'+esc(concrete)+'</b>.'}
-
-}
-function bindRankEffects(el,j,targetGoal=selectedScanTarget()){
- const sel=el.querySelector('#rank-effect'),target=el.querySelector('#rank-effect-results');if(!sel||!target)return;
- if(j.rank_effects.length===1)sel.disabled=true;
- const draw=()=>{const row=j.rank_effects.find(r=>r.rank===sel.value);if(!row)return;
-  const labels=['Main haute','Main basse','Adversaires'];
-  target.innerHTML='<p class="muted">Intervalles exacts selon le côté qui détient le '+esc(row.rank)+', parmi les réalisations compatibles.</p>'+row.targets.filter(t=>t.target===targetGoal).map(t=>'<p><b>'+lev(t.target)+'</b></p><div class="dist">'+t.locations.map((v,i)=>v?'<span>'+labels[i]+' : <b>'+(v.range[0]===v.range[1]?goalPct(v.range[0]):goalPct(v.range[0])+' à '+goalPct(v.range[1]))+'</b> ('+v.count+')</span>':'').join('')+'</div>').join('');
- };sel.onchange=draw;draw()
-}
-function displayScan(a,b,j,expanded=true){
- const el=out.querySelector('#scanresult'),btn=out.querySelector('#scan');if(!el||!btn)return;
- saveComparison(a,b,j);scanView={a,b,result:j,expanded};const done=scanTargetComplete(j);
- el.innerHTML=expanded?scanHTML(j):'';if(expanded){showScanRanges(j);bindRankEffects(el,j);}
- for(const action of el.querySelectorAll('.scan-example'))action.onclick=()=>{
-  comparisonBack={a,b,result:j};restoreComparison=null;n.value=action.dataset.n;s.value=action.dataset.s;updateMissing();go();
- };
- btn.textContent=!expanded?'Voir la comparaison':done?'Masquer la comparaison':'Poursuivre la comparaison';
- btn.setAttribute('aria-expanded',String(expanded));
- btn.onclick=!expanded?()=>displayScan(a,b,j,true):done?()=>displayScan(a,b,j,false):()=>scanX(a,b)
-}
-async function scanX(a,b,quick=false,withMean=false){
- const el=out.querySelector('#scanresult'),btn=out.querySelector('#scan'),my=seq;if(!el||!btn||btn.disabled)return;
- const key=comparisonKey(a,b),cached=comparisonCache.get(key);
- if(!withMean&&!scanView&&cached){displayScan(a,b,cached,true);return;}
- const pending=!withMean&&backgroundComparison?.key===key?backgroundComparison:null;
- clearTimeout(backgroundTimer);backgroundTimer=null;
- btn.disabled=true;const task=childWork();
- if(pending)task.signal.addEventListener('abort',()=>{if(backgroundComparison===pending)stopBackgroundComparison();},{once:true});
- if(scanView){el.insertAdjacentHTML('beforeend','<p id="scanWorking">Comparaison en cours… <button class="work-cancel">Annuler</button></p>')}
- else el.innerHTML=(quick?'Comparaison rapide…':'Comparaison en cours… <button class="work-cancel">Annuler</button>');
- const stop=el.querySelector('.work-cancel');if(stop)stop.onclick=task.abort;
- const meter=document.createElement('span');meter.className='muted';el.append(meter);
- el.insertAdjacentHTML('beforeend',progressHTML('Comparaison en cours'));const bar=el.querySelector('.work-progress');el.setAttribute('aria-busy','true');
- const tick=setInterval(async()=>{if(my!==seq||!meter.isConnected)return;try{const p=pending?(pending.progress||{}):await (await apiFetch('/api/progress?client='+client+'&generation='+my)).json();if(p.kind==='scan'&&my===seq&&meter.isConnected){meter.textContent=' · '+p.groups_done+'/'+p.groups+' classes prouvées ('+p.tested+'/'+p.total+' réalisations examinées)';progressValue(bar,'Classes de calcul prouvées',p.groups_done,p.groups);}}catch(_){}},500);
-
- try{const r=pending?await pending.promise:await apiFetch('/api/scan?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(quick?'&quick=1':'')+(withMean?'':'&objectives_only=1'),{signal:task.signal}),j=await r.json();if(my!==seq||!el.isConnected)return;if(!r.ok){if(scanView){const saved=scanView;displayScan(saved.a,saved.b,saved.result,saved.expanded);el.insertAdjacentHTML('afterbegin','<p>'+esc(j.error)+'</p>')}else el.textContent=j.error;return;}if(withMean&&scanView&&scanView.a===a&&scanView.b===b){
-  const prev=scanView.result;
-  for(let i=0;i<prev.curve_counts.length;i++)if(prev.curve_counts[i]===prev.total&&j.curve_counts[i]<j.total){j.curve[i]=prev.curve[i];j.curve_counts[i]=prev.curve_counts[i];j.curve_examples[i]=prev.curve_examples[i]}
-  j.tested=Math.max(j.tested,prev.tested);j.rank_effects=prev.rank_effects;j.equivalence_groups=prev.equivalence_groups;
- }displayScan(a,b,j,!quick)}catch(e){if(my===seq&&el.isConnected){if(scanView){const saved=scanView;displayScan(saved.a,saved.b,saved.result,saved.expanded);el.insertAdjacentHTML('afterbegin','<p>Comparaison interrompue ; résultats précédents conservés.</p>')}else el.textContent='Comparaison interrompue.'}}finally{clearInterval(tick);task.cleanup();if(my===seq&&btn.isConnected){btn.disabled=false;el.removeAttribute('aria-busy')}}
+function displayScan(a,b,j){
+ const el=out.querySelector('#scanresult');if(!el||comparisonKey(a,b)!==comparisonKey(n.value,s.value))return;
+ saveComparison(a,b,j);scanView={a,b,result:j,expanded:true};el.innerHTML=scanHTML(j);
 }
 
 function invalidateInput(){stopBackgroundComparison();clearTimeout(guideWarmTimer);guideWarm=null;if(guideState)closeGuide(guideState,false);++seq;if(controller)controller.abort();apiFetch('/api/cancel?client='+client+'&generation='+seq).catch(()=>{});freezeResults();}
-function changed(event){comparisonBack=null;restoreComparison=null;scanView=null;clearEntryError();status.textContent='';clearWork();invalidateInput();if(event.target.value.includes('/')){let a=event.target.value.split('/',2);n.value=a[0].trim();s.value=a[1].trim()}updateMissing();clearTimeout(timer);timer=setTimeout(()=>{timer=null;go()},450)}// The French honor letters are uppercase; x (small card) and X (ten) differ.
+function changed(event){scanView=null;clearEntryError();status.textContent='';clearWork();invalidateInput();if(event.target.value.includes('/')){let a=event.target.value.split('/',2);n.value=a[0].trim();s.value=a[1].trim()}updateMissing();clearTimeout(timer);timer=setTimeout(()=>{timer=null;go()},450)}// The French honor letters are uppercase; x (small card) and X (ten) differ.
 const composingInputs=new WeakSet();
 function orderHandText(value){
  // Keep malformed or unfinished input visible for validation (including a
@@ -1220,7 +1181,7 @@ function bindCardInput(input,onChange=()=>{},onStart=()=>{},sortHands=false){
 }
 window.addEventListener('popstate',()=>{
  const entry=historyCombination();if(!entry||validateHands(entry[0],entry[1]).error)return;
- clearTimeout(timer);timer=null;comparisonBack=null;restoreComparison=null;scanView=null;clearWork();invalidateInput();
+ clearTimeout(timer);timer=null;scanView=null;clearWork();invalidateInput();
  n.value=entry[0];s.value=entry[1];historyResultReady=true;updateMissing();go(false,true);
 });
 window.matchMedia('(min-width:601px)').addEventListener('change',()=>{if(!n.value.trim()||!s.value.trim())status.textContent=entryHint();});
