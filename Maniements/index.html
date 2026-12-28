@@ -92,6 +92,8 @@ input[aria-invalid="true"]{border-color:#f3b2b2;outline-color:#f3b2b2}
 .goal-meta{display:block;color:var(--muted);font-size:.78rem;line-height:1.35;font-weight:500;overflow-wrap:anywhere}
 .objective-goal .head>.goal-meta{flex-basis:100%}
 .goal-picker .goal-meta:empty,.objective-goal .goal-meta:empty{display:none}
+.goal-picker .goal-meta.spot-warning,.objective-goal .goal-meta.spot-warning,.hidden-goal-warning{color:#f4cd83}
+.hidden-goal-warning{font-size:.85rem;line-height:1.4;margin:.65rem 0 0;}
 .goal-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:9px 0}
 .goal-tools .suite{margin:0!important}
 .goal-tools .guide{width:auto;margin:0}
@@ -192,7 +194,7 @@ html{scrollbar-gutter:stable}
 #scanresult .scan-summary button{margin-left:7px;min-height:34px}
 @media(max-width:600px){#scanresult .scan-summary{font-size:.77rem}#scanresult .scan-summary button{min-height:44px}}
 .rank-effects select{border:1px solid var(--line);border-radius:5px;background:#10212a;color:var(--text);padding:6px 12px;font:inherit}.rank-effects label{display:inline-block;margin:8px 8px 8px 0}.rank-effects .dist span{white-space:normal}.rank-effects .dist{gap:4px 12px}
-</style><link rel="stylesheet" href="design.css"></head><body><main><header class="design-header"><div class="design-brand"><h1 class="wordmark"><span class="wordmark-initial">M</span>aniements</h1></div></header><aside class="design-entry"><h2 class="entry-head">Saisissez les cartes des deux mains.</h2><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend"><span>X = 10 / x = petite carte du 2 au 7</span><span>- = chicane</span></p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div></aside><div id="results-column" class="results-column"><section id="central-work" class="box" hidden></section><section id="out"></section><section class="empty-guide"><h2>En attente de la saisie d'une combinaison</h2></section></div><script src="transport.js"></script><script>
+</style><link rel="stylesheet" href="design.css"></head><body><main><header class="design-header"><div class="design-brand"><h1 class="wordmark"><span class="wordmark-initial">M</span>aniements</h1></div></header><aside class="design-entry"><h2 class="entry-head">Saisissez les cartes des deux mains.</h2><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend"><span>X = 10 / x = petite carte du 2 au 7</span><span>- = chicane</span></p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div></aside><div id="results-column" class="results-column"><section id="central-work" class="box" hidden></section><section id="out"></section><section class="empty-guide"><h2>En attente de la saisie d'une combinaison</h2></section></div><script src="transport.js"></script><script src="spot-alerts.js"></script><script>
 const n=document.getElementById('n'),s=document.getElementById('s'),out=document.getElementById('out'),status=document.getElementById('status'),centralWork=document.getElementById('central-work'),resultsColumn=document.getElementById('results-column');let seq=0,timer,controller,comparisonBack=null,restoreComparison=null,scanView=null;
 const entryHint=()=>'';status.textContent=entryHint();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -374,16 +376,17 @@ function goalDetail(t,j){
  return h;
 }
 function objectiveHTML(j,progress=false,preferred=null){
- const g=goalState(j.curve);let h='<h2 class="objectives-title">Probabilités par objectif</h2>';
+ const g=goalState(j.curve),alerts=spotAlertRows(handInfo(n.value),handInfo(s.value));let h='<h2 class="objectives-title">Probabilités par objectif</h2>';
  if(g.maxUnresolved||progress){h+='<p class="muted">Maximum réalisable : '+(g.possible?'au moins '+lev(g.possible.target)+' ; maximum à confirmer.':'à confirmer.')+'</p>';}
  else if(!g.possible)h+='<p>Aucune levée réalisable contre une défense optimale.</p>';
- else if(!g.relevant.length)h+='<p>Maximum réalisable : '+lev(g.possible.target)+(g.possible.target===1?' garantie.':' garanties.')+' Aucun maniement à rechercher.</p>';
+ else if(!g.relevant.length)h+='<p>Maximum réalisable : '+lev(g.possible.target)+(Object.keys(alerts).length?' dans l’exemple de calcul.':(g.possible.target===1?' garantie.':' garanties.')+' Aucun maniement à rechercher.')+'</p>';
 
  const selectable=progress?[]:g.relevant.filter(t=>t.percent!==null);
  const selected=selectable.find(t=>t.target===preferred)?.target??selectable[0]?.target??null;
  const value=t=>t.percent===null?(progress?'Calcul en cours…':'Calcul à poursuivre'):goalPct(t.percent);
- if(g.relevant.length)h+='<div class="goal-picker" role="group" aria-label="Choisir le nombre de levées">'+g.relevant.map(t=>'<button type="button" class="goal-choice" data-select-goal="'+t.target+'" aria-controls="goalpanel'+t.target+'" aria-pressed="'+(t.target===selected)+'"'+(progress||t.percent===null?' disabled':'')+'><span>Au moins '+lev(t.target)+'</span><span class="num" id="pickgoal'+t.target+'">'+value(t)+'</span><span class="goal-meta" data-range="'+t.target+'"></span></button>').join('')+'</div>';
- for(const t of g.relevant){h+='<div class="goal objective-goal'+(t.target===selected?' selected':'')+'" id="goalpanel'+t.target+'" data-goal="'+t.target+'"><div class="head"><b>Pour faire '+lev(t.target)+'</b><span class="num" id="goal'+t.target+'">'+value(t)+'</span><span class="goal-meta" data-range="'+t.target+'"></span></div><div id="detailgoal'+t.target+'">'+(t.percent===null||progress?'':goalDetail(t,j))+'</div></div>';}
+ if(g.relevant.length)h+='<div class="goal-picker" role="group" aria-label="Choisir le nombre de levées">'+g.relevant.map(t=>'<button type="button" class="goal-choice" data-select-goal="'+t.target+'" aria-controls="goalpanel'+t.target+'" aria-pressed="'+(t.target===selected)+'"'+(progress||t.percent===null?' disabled':'')+'><span>Au moins '+lev(t.target)+'</span><span class="num" id="pickgoal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span></button>').join('')+'</div>';
+ if(!progress)for(const [target,gap] of Object.entries(alerts).sort((a,b)=>Number(b[0])-Number(a[0])))if(!g.relevant.some(t=>t.target===Number(target)))h+='<p class="spot-warning hidden-goal-warning"><b>Au moins '+lev(Number(target))+' :</b> '+esc(spotAlertText(gap))+'</p>';
+ for(const t of g.relevant){h+='<div class="goal objective-goal'+(t.target===selected?' selected':'')+'" id="goalpanel'+t.target+'" data-goal="'+t.target+'"><div class="head"><b>Pour faire '+lev(t.target)+'</b><span class="num" id="goal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span></div><div id="detailgoal'+t.target+'">'+(t.percent===null||progress?'':goalDetail(t,j))+'</div></div>';}
  return h;
 }
 function bindObjectives(container){
@@ -652,11 +655,7 @@ function scanSummary(j){
 function showScanRanges(j){
  const reference=out.querySelector('#reference-hand');
  if(reference&&invariantScan(j)){const concrete=reference.querySelector('b')?.textContent||'';reference.innerHTML='Probabilités identiques pour toutes les réalisations ; maniement de l’exemple <b>'+esc(concrete)+'</b>.'}
- for(const el of out.querySelectorAll('[data-range]')){
-  const index=Number(el.dataset.range)-1,v=j.curve[index],count=j.curve_counts[index];if(!v){el.textContent='';continue}
-  const text=v[0]===v[1]?goalPct(v[0]):goalPct(v[0])+' à '+goalPct(v[1]);
-  el.textContent=count===j.total&&v[0]===v[1]?'Identique pour toutes les réalisations':(count===j.total?'Toutes les réalisations : ':'Observé ('+count+'/'+j.total+') : ')+text;
- }
+
 }
 function bindRankEffects(el,j){
  const sel=el.querySelector('#rank-effect'),target=el.querySelector('#rank-effect-results');if(!sel||!target)return;
