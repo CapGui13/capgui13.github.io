@@ -195,7 +195,7 @@ html{scrollbar-gutter:stable}
 #scanresult .scan-summary button{margin-left:7px;min-height:34px}
 @media(max-width:600px){#scanresult .scan-summary{font-size:.77rem}#scanresult .scan-summary button{min-height:44px}}
 .rank-effects select{border:1px solid var(--line);border-radius:5px;background:#10212a;color:var(--text);padding:6px 12px;font:inherit}.rank-effects label{display:inline-block;margin:8px 8px 8px 0}.rank-effects .dist span{white-space:normal}.rank-effects .dist{gap:4px 12px}
-</style><link rel="stylesheet" href="design.css"></head><body><main><header class="design-header"><div class="design-brand"><h1 class="wordmark"><span class="wordmark-initial">M</span>aniements</h1></div></header><aside class="design-entry"><h2 class="entry-head">Saisissez les cartes des deux mains.</h2><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend"><span>X = 10 / x = petite carte du 2 au 7</span><span>- = chicane</span></p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div></aside><div id="results-column" class="results-column"><section id="central-work" class="box" hidden></section><section id="out"></section><section class="empty-guide"><h2>En attente de la saisie d'une combinaison</h2></section></div><script src="transport.js"></script><script src="spot-alerts.js"></script><script src="ui-work.js"></script><script>
+</style><link rel="stylesheet" href="design.css"></head><body><main><header class="design-header"><div class="design-brand"><h1 class="wordmark"><span class="wordmark-initial">M</span>aniements</h1></div></header><aside class="design-entry"><h2 class="entry-head">Saisissez les cartes des deux mains.</h2><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend"><span>X = 10 / x = petite carte du 2 au 7</span><span>- = chicane</span></p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div><div id="recentBox" hidden><label class="sr-only" for="recentCombos">Combinaisons récentes</label><select id="recentCombos" aria-label="Combinaisons récentes"><option value="">Combinaisons récentes</option></select></div></aside><div id="results-column" class="results-column"><section id="central-work" class="box" hidden></section><section id="out"></section><section class="empty-guide"><h2>En attente de la saisie d'une combinaison</h2></section></div><script src="transport.js"></script><script src="spot-alerts.js"></script><script src="ui-work.js"></script><script>
 const n=document.getElementById('n'),s=document.getElementById('s'),out=document.getElementById('out'),status=document.getElementById('status'),centralWork=document.getElementById('central-work'),resultsColumn=document.getElementById('results-column');let seq=0,timer,controller,comparisonBack=null,restoreComparison=null,scanView=null;
 const entryHint=()=>'';status.textContent=entryHint();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -606,7 +606,7 @@ async function recoverTargets(j,my){
   j.curve=j.curve.map(t=>t.percent===null?(x.curve.find(row=>row.target===t.target&&row.percent!==null)||t):t);
   const box=out.querySelector('#objectives');if(!box)return;const preferred=Number(box.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal);const focused=box.contains(document.activeElement)?document.activeElement?.dataset.selectGoal:null;const guidebox=out.querySelector('#guidebox');if(guidebox&&box.contains(guidebox))out.append(guidebox);box.innerHTML=objectiveHTML(j,false,preferred);bindObjectives(box,j);bindGuides(box,j);reconcileGuideOrigin();markAdvanced();if(scanView)showScanRanges(scanView.result);if(focused)box.querySelector('[data-select-goal="'+focused+'"]')?.focus();
   for(const t of goalState(j.curve).relevant.filter(t=>t.percent===null))setGoalStatus(t.target,'Non abouti dans le délai');
-  if(goalState(j.curve).unresolved)retryStatus('Certains objectifs restent non conclus.',()=>recoverTargets(j,my));else{clearWork();scheduleGuideWarm(j,my);}
+  if(goalState(j.curve).unresolved)retryStatus('Certains objectifs restent non conclus.',()=>recoverTargets(j,my));else{clearWork();rememberRecent(n.value.trim(),s.value.trim(),j);scheduleGuideWarm(j,my);}
  }catch(e){if(my===seq){for(const t of pending)setGoalStatus(t.target,'Calcul interrompu');retryStatus('Recherche interrompue ; les probabilités prouvées restent disponibles.',()=>recoverTargets(j,my));}}finally{task.cleanup()}
 }
 
@@ -649,6 +649,30 @@ function updateMissing(){
  if(count){const uncertain=document.createElement('span');uncertain.className='missing-uncertain';uncertain.textContent=count+' petite'+(count===1?'':'s')+' parmi : '+v.low.join(' ');box.append(uncertain);}
  box.hidden=false
 }
+// Cache the exact response for the entered pattern (not its representative
+// realization). Equivalent notation is normalized, but hand order and x/X
+// remain distinct. Only completed objective curves enter the recent list.
+function recentKey(a,b){return JSON.stringify([a,b].map(x=>{const h=handInfo(x);return [RANKS_UI.filter(r=>h.cards.includes(r)),h.xs]}));}
+const recentSelect=document.getElementById('recentCombos');
+async function refreshRecent(){
+ try{
+  const entries=await recentCombinations.list();
+  recentSelect.replaceChildren(new Option('Combinaisons récentes',''));
+  for(const e of entries){if(validateHands(...e.hands).error)continue;const option=new Option(e.hands.join(' / '),e.key);option.dataset.hands=JSON.stringify(e.hands);recentSelect.add(option);}
+  document.getElementById('recentBox').hidden=recentSelect.options.length<=1;
+ }catch(_){}
+}
+function rememberRecent(a,b,j){
+ if(!window.recentCombinations||!j.pattern||!Array.isArray(j.curve)||goalState(j.curve).unresolved)return;
+ recentCombinations.put(recentKey(a,b),[a,b],j).then(refreshRecent).catch(()=>{});
+}
+recentSelect.addEventListener('change',()=>{
+ const option=recentSelect.selectedOptions[0];if(!option?.dataset.hands)return;
+ const [a,b]=JSON.parse(option.dataset.hands);recentSelect.value='';
+ clearTimeout(timer);timer=null;comparisonBack=null;restoreComparison=null;scanView=null;
+ n.value=a;s.value=b;updateMissing();clearWork();go();
+});
+refreshRecent();
 function clearEntryError(){for(const el of [n,s]){el.removeAttribute('aria-invalid');el.removeAttribute('aria-describedby')}if(status.querySelector('.error'))status.textContent=entryHint();}
 function showEntryError(v){status.innerHTML='<span class="error">'+esc(v.error)+'</span>';for(const el of v.fields){el.setAttribute('aria-invalid','true');el.setAttribute('aria-describedby','status')}}
 const client=String(Math.random()).slice(2);
@@ -660,6 +684,15 @@ async function go(deep=false,fromHistory=false){
  const valid=validateHands(a,b);if(valid.error){clearResults();showEntryError(valid);return}
  if(!comparisonBack&&!restoreComparison){rememberEntry(a,b);if(!fromHistory)rememberCombinationHistory(a,b);}
  controller=new AbortController();const total=Math.max(handInfo(a).cards.length+handInfo(a).xs,handInfo(b).cards.length+handInfo(b).xs);
+ // The front-end cache is available independently of WASM initialization.
+ if(!deep){
+  const cached=window.recentCombinations?await recentCombinations.get(recentKey(a,b)).catch(()=>null):null;
+  if(my!==seq)return;
+  if(cached&&!goalState(cached.curve).unresolved){
+   status.textContent='';if(!comparisonBack&&!restoreComparison)confirmCombinationHistory(a,b);
+   clearWork();rememberRecent(a,b,cached);render(cached);return;
+  }
+ }
  freezeResults();out.innerHTML='';thawResults(true);let progressBusy=false,complete=false,hasProgress=false;
  const cancel=()=>{
   if(my!==seq||complete)return;++seq;controller.abort();apiFetch('/api/cancel?client='+client+'&generation='+seq).catch(()=>{});
@@ -682,7 +715,7 @@ async function go(deep=false,fromHistory=false){
   const r=await apiFetch('/api/combination?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(deep?'&deep=1':''),{signal:controller.signal}),j=await r.json();
   complete=true;clearInterval(tick);if(my!==seq)return;
   if(!r.ok){thawResults();showWorkError(j,deep);return;}
-  status.textContent='';if(!comparisonBack&&!restoreComparison)confirmCombinationHistory(a,b);clearWork();render(j)
+  status.textContent='';if(!comparisonBack&&!restoreComparison)confirmCombinationHistory(a,b);clearWork();rememberRecent(a,b,j);render(j)
  }catch(e){if(my===seq&&e.name!=='AbortError'){thawResults();retryStatus(e.message||'Calcul interrompu.',()=>go(deep))}}
  finally{complete=true;clearInterval(tick)}
 }
@@ -700,17 +733,21 @@ function scheduleGuideWarm(j,my){
  if(!btn)return;
  const g={n:j.north,s:j.south,target:Number(btn.dataset.target),safety:false,observed:[]},key=guideKey(g);
  if(guideWarm?.key===key)return;
- guideWarmTimer=setTimeout(async()=>{
+ const until=performance.now()+15000;
+ const prepare=async()=>{
   if(my!==seq||guideState||document.hidden||out.inert||!btn.isConnected||!btn.getClientRects().length)return;
   // Do not queue speculative work behind a calculation or a comparison.
   const info=await (await apiFetch('/api/status')).json();
-  if(my!==seq||guideState||!info.ready||info.busy)return;
+  if(my!==seq||guideState||info.busy)return;
+  // Cached results can be rendered before the local engine is initialized.
+  if(!info.ready){if(performance.now()<until)guideWarmTimer=setTimeout(prepare,300);return;}
   const entry={key,promise:null};
   entry.promise=requestGuide(g,true).then(r=>r.ok?r:null).catch(()=>null);
   guideWarm=entry;
   const result=await entry.promise;
   if(!result&&guideWarm===entry)guideWarm=null;
- },400);
+ };
+ guideWarmTimer=setTimeout(prepare,400);
 }
 async function getGuideResponse(g){
  // A speculative request is used only for the identical public initial state

@@ -7,6 +7,44 @@
  function db(){if(!('indexedDB'in window))return Promise.reject(Error('Cache indisponible'));if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{const r=indexedDB.open(CACHE_ID,1);r.onupgradeneeded=()=>r.result.createObjectStore('cache');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('Cache indisponible'));});return dbPromise;}
  const restored=(async()=>{try{const d=await db();await new Promise((resolve,reject)=>{const r=d.transaction('cache').objectStore('cache').get('snapshot');r.onsuccess=()=>{if(typeof r.result==='string'&&r.result.length<=LIMIT)stored=r.result;resolve();};r.onerror=()=>reject(r.error);});}catch(_){}return stored;})();
  function persist(value){if(typeof value!=='string'||value.length>LIMIT)return;stored=value;saveChain=saveChain.catch(()=>{}).then(async()=>{try{const d=await db();await new Promise((resolve,reject)=>{const tx=d.transaction('cache','readwrite');tx.objectStore('cache').put(value,'snapshot');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}catch(_){}});}
+ // Ready-to-render results are separate from the solver's internal snapshot.
+ // Keep a small, versioned MRU list; never evict numerical proofs here.
+ // Bump this key if the numerical or result-payload schema becomes incompatible.
+ const RECENT_KEY='recent-results:V9-trivial-20261223-16:1';
+ const RECENT_COUNT=10,RECENT_LIMIT=8_000_000;
+ let recent=[],recentSaves=Promise.resolve();
+ function boundedRecent(rows){
+  if(!Array.isArray(rows))return [];
+  const kept=[];let size=0;
+  for(const entry of rows){
+   if(!entry||typeof entry.key!=='string'||!Array.isArray(entry.hands)||entry.hands.length!==2||!entry.hands.every(x=>typeof x==='string'&&x.length<=40)||!entry.result||!Array.isArray(entry.result.curve)||!entry.result.pattern||kept.some(x=>x.key===entry.key))continue;
+   const length=JSON.stringify(entry).length;
+   if(length>RECENT_LIMIT-size)continue;
+   kept.push(entry);size+=length;if(kept.length===RECENT_COUNT)break;
+  }
+  return kept;
+ }
+ const recentReady=(async()=>{try{const d=await db();await new Promise((resolve,reject)=>{const r=d.transaction('cache').objectStore('cache').get(RECENT_KEY);r.onsuccess=()=>{recent=boundedRecent(r.result);resolve()};r.onerror=()=>reject(r.error);});}catch(_){}return recent;})();
+ window.recentCombinations={
+  async list(){await recentReady;return recent.map(({key,hands})=>({key,hands:[...hands]}));},
+  async get(key){await recentReady;const entry=recent.find(x=>x.key===key);return entry?JSON.parse(JSON.stringify(entry.result)):null;},
+  async put(key,hands,result){
+   await recentReady;
+   // Snapshot the response so later rendering/recovery cannot mutate it.
+   const entry={key,hands:[...hands],result:JSON.parse(JSON.stringify(result))};
+   if(JSON.stringify(entry).length>RECENT_LIMIT)return;
+   recent=boundedRecent([entry,...recent]);
+   // Merge with current disk state in a single transaction, including another
+   // open tab's entries; failures leave the in-memory history usable.
+   recentSaves=recentSaves.catch(()=>{}).then(async()=>{try{
+    const d=await db();await new Promise((resolve,reject)=>{
+     const tx=d.transaction('cache','readwrite'),store=tx.objectStore('cache'),r=store.get(RECENT_KEY);
+     r.onsuccess=()=>{store.put(boundedRecent([entry,...boundedRecent(r.result)]),RECENT_KEY)};
+     tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
+    });
+   }catch(_){}});
+  }
+ };
  let worker=null,ready=null,isReady=false,readyResolve,readyReject,next=0,pending=new Map(),progress=new Map(),workerEpoch=0;
  function abortError(){return new DOMException('Calcul annulé','AbortError');}
  function cancel(){if(!pending.size)return;if(worker)worker.terminate();worker=null;ready=null;isReady=false;workerEpoch++;for(const p of pending.values()){p.cleanup();p.reject(abortError());}pending.clear();progress.clear();}
