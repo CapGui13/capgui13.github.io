@@ -369,3 +369,7 @@ de sécurité contrôlés indépendamment.
 ## Révision V78 — distinguer la sécurité et comparer les départs
 
 Le parcours du maniement recommandé distingue les pertes de la garantie inférieure et les pertes de probabilité de l’objectif supérieur, preuves exactes à l'appui. Le guide ordinaire reste indépendant. Les détails avancés sont accessibles aussi après une réponse partielle : calcul exact et progressif à la demande, valeurs non prouvées explicites, priorité au parcours et cache de résultats séparé. 88 départs dangereux vérifiés dans les deux orientations, 136 cellules comparées sans divergence. [AUDIT_V78.md](AUDIT_V78.md).
+
+## Révision V79 — probabilité pendant le parcours et comparaison de maniements
+
+Probabilité exacte actualisée sans afficher de valeur périmée ; l'objectif seul et la garantie de sécurité restent distingués. Comparaison facultative de deux départs et de leurs suites optimales certifiées : répartitions gagnantes communes ou exclusives, échecs communs, poids et configurations détaillées. Calcul exact borné, sans nouvelle archive ni surcoût. [AUDIT_V79.md](AUDIT_V79.md).

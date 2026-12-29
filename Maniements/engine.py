@@ -2734,6 +2734,18 @@ class Dictionary:
   if not moves:return self.apply_interactive_safety(a,b,target,history,base,warm) if safety else base
   if base['phase']=='defender':
    base['choices']=[{'seat':seat,'card':frcard(r)} for seat,r,_,_ in moves]
+   # Current probability before the defender chooses a card; use the same
+   # exact public frontier and a small optional budget. Never delay a move
+   # waiting for a hard extra solve, and never report a partial value.
+   if target:
+    if base['objective_status'] in ('achieved','impossible'):
+     base['best_fraction']='1' if won>=target else '0'
+    else:
+     try:
+      e.deadline=min(e.deadline,perf_counter()+0.20);e.check_budget()
+      best=max(map(e.weight,e.tf(st,target-won)))
+      base['best_fraction']=str(Fraction(best,den))
+     except ComplexityLimit:pass
    return self.apply_interactive_safety(a,b,target,history,base,warm) if safety else base
   need=target-won
   values=[]
@@ -3016,6 +3028,59 @@ class Dictionary:
     c.execute('insert or replace into results values (?,?)',(key,json.dumps(ans)))
     c.execute('delete from results where rowid in (select rowid from results order by rowid desc limit -1 offset 500)')
   return ans
+ def compare_lines(self,n,s,target,actions,stale=lambda:False):
+  # One certified optimal continuation for each specified departure; fixed
+  # public-policy masks, not independent double-dummy success per layout.
+  a,b,flip=canonical(*materialize(n,s)[0][0]); base=TargetSolver(a,b,max_seconds=1)
+  if not 1<=target<=base.M:raise ValueError('Objectif inconnu.')
+  if len(actions)!=2 or actions[0]==actions[1]:raise ValueError('Choisir deux départs différents.')
+  canonical_actions=[flip_action(x) if flip else x for x in actions]
+  memo=getattr(self,'_line_masks',None)
+  if memo is None:self._line_masks=memo={}
+  masks=[]
+  for action in canonical_actions:
+   if not re.fullmatch(r'[NS]:[23456789TJQKA]',action):raise ValueError('Départ inconnu.')
+   seat=0 if action[0]=='N' else 2;r=RANKS.index(action[2]);hand=base.n if seat==0 else base.s
+   if not hand&(1<<r):raise ValueError('Départ absent de la main.')
+   key=(a,b,target,action)
+   if key not in memo:
+    deadline=perf_counter()+18
+    solver=TargetSolver(a,b,max_seconds=10,max_states=450000,max_frontier=16000,max_pairs=3500000,cancelled=stale)
+    child,gain=solver.advance(solver.root,seat,r);assert gain==0
+    try:
+     solver.deadline=min(deadline,perf_counter()+9)
+     frontier=solver.tf(child,target)
+     mask=max(frontier,key=lambda m:(solver.weight(m),m))
+    except ComplexityLimit:
+     if stale():raise Cancelled()
+     solver=FeasibleSolver(a,b,max_seconds=1,max_states=500000,cancelled=stale)
+     child,gain=solver.advance(solver.root,seat,r);assert gain==0
+     solver.root=child;solver.deadline=deadline
+     mask=solver.optimize(target)
+    if stale():raise Cancelled()
+    verify=FeasibleSolver(a,b,max_seconds=1,max_states=500000,cancelled=stale)
+    vc,gain=verify.advance(verify.root,seat,r);assert gain==0
+    verify.deadline=deadline
+    if not 0<=mask<=base.all or not verify.feasible(vc,target,mask):raise ValueError('Témoin non vérifié.')
+    if len(memo)>=32:memo.pop(next(iter(memo)))
+    memo[key]=mask
+   masks.append(memo[key])
+  x,y=masks
+  part=[x&y,x&~y,y&~x,base.all&~(x|y)]
+  categories=[]
+  for i,mask in enumerate(part):
+   groups={}
+   for world in rankbits(mask):
+    w=[r for k,r in enumerate(base.mr) if world&(1<<k)]
+    e=[r for k,r in enumerate(base.mr) if not world&(1<<k)]
+    if flip:w,e=e,w
+    k=(len(w),len(e));g=groups.setdefault(k,{'west':k[0],'east':k[1],'count':0,'weight':0,'layouts':[]});g['count']+=1;g['weight']+=base.weights[world]
+    if i in (1,2):g['layouts'].append([' '.join(frcard(r) for r in reversed(w)) or '–',' '.join(frcard(r) for r in reversed(e)) or '–'])
+   for g in groups.values():g['fraction']=str(Fraction(g.pop('weight'),base.denom))
+   categories.append({'count':mask.bit_count(),'fraction':str(Fraction(base.weight(mask),base.denom)),'groups':[groups[k] for k in sorted(groups)]})
+  assert sum(Fraction(c['fraction']) for c in categories)==1
+  return {'exact':True,'target':target,'actions':actions,'fractions':[str(Fraction(base.weight(m),base.denom)) for m in masks],'categories':categories}
+
  def departure_result(self,n,s,targets,stale,progress=lambda x:None):
   # Optional advanced comparison. Each cell comes from an independently
   # completed exact branch; a timed-out branch is not a bound or a zero.
@@ -3361,6 +3426,10 @@ def web_call(raw,emit=None):
   def progress(data):
    if emit:emit(json.dumps(data,ensure_ascii=False),cache_export())
   if action=='combination':out=_dict.query(n,s,bool(q.get('deep')),stale,progress)
+  elif action=='linecompare':
+   target=q.get('target');actions=q.get('actions')
+   if type(target) is not int or not isinstance(actions,list) or len(actions)!=2 or any(not isinstance(x,str) or not re.fullmatch(r'[NS]:[23456789TJQKA]',x) for x in actions):raise ValueError('Départs ou objectif inconnus.')
+   out=_dict.compare_lines(n,s,target,actions,stale)
   elif action=='departures':
    targets=q.get('targets',[])
    if not isinstance(targets,list) or len(targets)>13 or any(type(t) is not int or not 1<=t<=13 for t in targets):raise ValueError('Objectif inconnu.')
