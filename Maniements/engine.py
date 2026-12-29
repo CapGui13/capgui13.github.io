@@ -2605,7 +2605,91 @@ class Dictionary:
    st,gain=e.advance(st,seat,r);won+=gain;hist+=((seat,r),)
    if mode in ('joint','safety') and gain:need>>=e.N
 
- def playguide(self,n,s,target,history,warm=False):
+ def apply_interactive_safety(self,a,b,target,history,base,warm=False):
+  # The interactive exercise is free play. A recommended two-threshold
+  # certificate must not be confused with the unconstrained upper target.
+  # Work in the existing certificate's canonical orientation and restrict
+  # its masks to the very same public observations. No re-optimisation.
+  a,b,flip=canonical(a,b);security=None
+  for key in (VERSION+'|targets|'+a+'|'+b,VERSION+'|targets|'+a+'|'+b+'|partial',VERSION+'|'+a+'|'+b):
+   with self.connect() as c:saved=c.execute('select payload from results where key=?',(key,)).fetchone()
+   if not saved:continue
+   cached=json.loads(saved[0]);rows=cached if isinstance(cached,list) else cached.get('rows',cached.get('curve',[]))
+   security=next((x.get('safety') for x in rows if x.get('target')==target and x.get('safety')),None)
+   if security:break
+  def unknown():
+   base['safety_status']='missing'
+   if base['phase']=='declarer':
+    for c in base['choices']:c['quality']='unknown';c['safety_reason']='unproved'
+    base['complete']=True # absent proof is not an unfinished evaluation
+   return base
+  if not security or security.get('version')!=SAFETY_VERSION:return unknown()
+  sessions=getattr(self,'interactive_safety',None)
+  if sessions is None:self.interactive_safety=sessions={}
+  key=(a,b,target,security.get('need'))
+  try:
+   e=sessions.get(key)
+   if e is None or len(e.jc)>450000:
+    e=JointSolver(a,b,max_seconds=5,max_states=500000)
+    if len(sessions)>=2 and key not in sessions:sessions.pop(next(iter(sessions)))
+    sessions[key]=e
+   g=security['guaranteed'];need=int(security['need']);seat,r=security['lead']
+   if not intrinsic_master_tricks(e.n,e.s,e.m)<g<target<=e.M or security.get('target')!=target or need<=0 or need&e.width!=need or ((need>>((g-1)*e.N))&e.all)!=e.all or (seat,r) not in [(ss,rr) for ss,rr,_ in e.decl_moves(e.root)]:return unknown()
+  except (ValueError,TypeError,KeyError,ComplexityLimit):return unknown()
+  e.deadline=perf_counter()+(0.8 if warm else 5);e.pairs=0
+  st=e.root;won=0
+  for seat,card in history:
+   if flip:seat=(seat+2)%4
+   r=observed_rank(card)
+   if seat%2:
+    legal=next((m for pp,rr,m in e.defender_moves(st,e.belief(*st[2:6])) if pp==seat and rr==r),0)
+    if not legal:return unknown()
+    need&=legal*e.rep
+   st,gain=e.advance(st,seat,r);won+=gain
+   if gain:need>>=e.N
+  belief=e.belief(*st[2:6]);base['safety_guaranteed']=g
+  def feasible(state,mask):
+   try:e.check_budget();return e.joint(state,mask)
+   except ComplexityLimit:return None
+  lower=belief<<((g-won-1)*e.N) if g>won else 0
+  keep=feasible(st,lower)
+  base['safety_status']='achieved' if won>=g else 'lost' if keep is False else 'unknown' if keep is None else 'available'
+  if base['phase']!='declarer':return base
+  if keep is False or won>=g:
+   # The lower guarantee is irretrievably lost or already banked. The
+   # ordinary colours now describe ONLY the selected upper objective.
+   for c in base['choices']:c['safety_reason']='target-only'
+   return base
+  joint=feasible(st,need)
+  required=None
+  if joint is True:
+   mask=(need>>((target-won-1)*e.N))&belief if target>won else belief
+   required=Fraction(e.weight(mask),e.weight(belief));base['safety_required_fraction']=str(required)
+  if joint is False and keep is True and won<g:base['safety_status']='alternate'
+  complete=keep is not None and joint is not None
+  for c in base['choices']:
+   seat=(c['seat']+2)%4 if flip else c['seat'];r=observed_rank(c['card'])
+   ns,gain=e.advance(st,seat,r)
+   # A successful joint check proves this particular stored winning mask.
+   # Failure is NOT evidence that every equally optimal mask fails.
+   safe=feasible(ns,need>>e.N if gain else need) if joint is not False else False
+   if safe is True:
+    c['quality']='optimal';c['safety_reason']='certified'
+   else:
+    enough=feasible(ns,lower>>e.N if gain else lower)
+    if enough is False:
+     c['quality']='worse';c['safety_reason']='loses-guarantee'
+    elif required is not None and c.get('fraction') is not None and Fraction(c['fraction'])<required:
+     # Even the unrestricted optimal continuation after this card falls
+     # below the conditional probability of an already feasible witness.
+     c['quality']='worse';c['safety_reason']='loses-target'
+    else:
+     c['quality']='unknown';c['safety_reason']='unproved'
+     if enough is None or safe is None:complete=False
+  base['complete']=complete
+  return base
+
+ def playguide(self,n,s,target,history,warm=False,safety=False):
   # Interactive decisions use the exact public-state frontier, not a single
   # preselected witness or double-dummy result. No defender allocation is
   # sampled or revealed. New transient cache is independent of saved results.
@@ -2647,10 +2731,10 @@ class Dictionary:
         'objective_status':'achieved' if target and won>=target else 'impossible' if target and (not moves or target-won>max(st[0].bit_count(),st[1].bit_count())+bool(st[7])) else 'unknown',
         'phase':'finished' if not moves else 'declarer' if st[7]==0 or (st[6]+st[7])%2==0 else 'defender',
         'seat':None if not moves or st[7]==0 else (st[6]+st[7])%4}
-  if not moves:return base
+  if not moves:return self.apply_interactive_safety(a,b,target,history,base,warm) if safety else base
   if base['phase']=='defender':
    base['choices']=[{'seat':seat,'card':frcard(r)} for seat,r,_,_ in moves]
-   return base
+   return self.apply_interactive_safety(a,b,target,history,base,warm) if safety else base
   need=target-won
   values=[]
   for seat,r,grp,_ in moves:
@@ -2676,7 +2760,7 @@ class Dictionary:
    for r in grp:
     base['choices'].append({'seat':seat,'card':frcard(r),'quality':quality,
       'fraction':None if v is None else str(Fraction(v,den))})
-  return base
+  return self.apply_interactive_safety(a,b,target,history,base,warm) if safety else base
 
  def scan_objectives(self,n,s,stale=lambda:False,quick=False,progress=lambda x:None):
   # Only the requested target probabilities, never a potentially expensive
@@ -2932,6 +3016,87 @@ class Dictionary:
     c.execute('insert or replace into results values (?,?)',(key,json.dumps(ans)))
     c.execute('delete from results where rowid in (select rowid from results order by rowid desc limit -1 offset 500)')
   return ans
+ def departure_result(self,n,s,targets,stale,progress=lambda x:None):
+  # Optional advanced comparison. Each cell comes from an independently
+  # completed exact branch; a timed-out branch is not a bound or a zero.
+  a,b,flip=canonical(*materialize(n,s)[0][0])
+  key=VERSION+'|'+a+'|'+b
+  cachekey=VERSION+'|departures-v1|'+a+'|'+b
+  direct=trivial_result(a,b)
+  with self.connect() as c:
+   full=c.execute('select payload from results where key=?',(key,)).fetchone()
+   saved=c.execute('select payload from results where key=?',(cachekey,)).fetchone()
+  known=direct or (json.loads(full[0]) if full else {})
+  if known.get('root_actions'):
+   return rotated({'root_actions':known['root_actions'],'exact':True},flip)
+  deadline=perf_counter()+42
+  e=FrontierSolver(a,b,max_seconds=8,max_states=500000,max_frontier=12000,max_pairs=5000000,cancelled=stale)
+  moves=list(e.decl_moves(e.root));M=e.M;D=e.denom
+  targets=sorted(set(t for t in targets if 1<=t<=M))
+  prev=json.loads(saved[0]) if saved else {}
+  rows={}
+  for seat,r,group in moves:
+   k=[('N' if seat==0 else 'S')+':'+RANKS[rr] for rr in group]
+   old=prev.get(k[0],[])
+   row=list(old) if len(old)==M+1 else [None]*(M+1)
+   for label in k:rows[label]=row
+  # Publish only cells whose exact computations have finished. The progress
+  # callback persists the additive cache, so cancellation can be resumed.
+  def publish():
+   with self.connect() as c:c.execute('insert or replace into results values (?,?)',(cachekey,json.dumps(rows)))
+   progress(rotated({'root_actions':rows,'exact':True},flip))
+  publish()
+  # Continue previously unfinished cells, never recalculate a complete row.
+  for move_index,(seat,r,group) in enumerate(moves):
+   if stale():raise Cancelled()
+   if perf_counter()>=deadline:break
+   k=('N' if seat==0 else 'S')+':'+RANKS[group[0]];row=rows[k]
+   if all(row[t] is not None for t in [0,*targets]):continue
+   # Share the total time across openings; a single difficult first
+   # lead must not starve all later leads, including on a retry.
+   group_deadline=min(deadline,perf_counter()+max(.25,(deadline-perf_counter())/(len(moves)-move_index)))
+   slice_seconds=max(.2,(group_deadline-perf_counter())*.65)
+   e.deadline=min(group_deadline,perf_counter()+slice_seconds)
+   try:
+    f=e.branch(e.root,seat,r)
+    values=[str(Fraction(e.metric(f),D))]+[str(Fraction(e.metric(f,t),D)) for t in range(1,M+1)]
+    row[:]=values
+    publish()
+    continue
+   except ComplexityLimit:
+    # Failed joint frontier does not invalidate already proved cells.
+    e=FrontierSolver(a,b,max_seconds=8,max_states=500000,max_frontier=12000,max_pairs=5000000,cancelled=stale)
+   # A single-threshold frontier can be much smaller than the joint
+   # frontier. It yields the true optimum conditional on this first move.
+   te=TargetSolver(a,b,max_seconds=3,max_states=400000,max_frontier=12000,max_pairs=3000000,cancelled=stale)
+   for t in targets:
+    if row[t] is not None:continue
+    if perf_counter()>=group_deadline:break
+    # The feasibility optimiser is often quicker for 5-card holdings;
+    # optimise from the fixed public child, not from an unrestricted root.
+    fe=FeasibleSolver(a,b,max_seconds=1,max_states=500000,cancelled=stale)
+    child,gain=fe.advance(fe.root,seat,r);assert not gain
+    fe.root=child;fe.deadline=min(group_deadline,perf_counter()+2)
+    try:row[t]=str(Fraction(fe.weight(fe.optimize(t)),D))
+    except ComplexityLimit:
+     if perf_counter()>=group_deadline:break
+     te.deadline=min(group_deadline,perf_counter()+2)
+     try:row[t]=str(Fraction(max(map(te.weight,te.tbranch(te.root,seat,r,t))),D))
+     except ComplexityLimit:continue
+   # If time remains, solve the mean at the fixed initial card's
+   # public child directly using the exact joint feasibility optimiser.
+   # The first move is fixed, no immediate trick has yet been won.
+   if row[0] is None and perf_counter()<group_deadline:
+    je=JointSolver(a,b,max_seconds=1,max_states=500000,cancelled=stale)
+    child,gain=je.advance(je.root,seat,r);assert not gain
+    je.root=child;je.deadline=group_deadline
+    try:row[0]=str(Fraction(je.score(je.max_joint()),D))
+    except ComplexityLimit:pass
+   publish()
+  # A separate optional cache is additive; main exact probabilities,
+  # witnesses and old recent entries are not rewritten.
+  with self.connect() as c:c.execute('insert or replace into results values (?,?)',(cachekey,json.dumps(rows)))
+  return rotated({'root_actions':rows,'exact':True},flip)
  def joint_max_result(self,a,b,stale):
   a,b,_=canonical(a,b)
   if stale():raise Cancelled()
@@ -3196,6 +3361,10 @@ def web_call(raw,emit=None):
   def progress(data):
    if emit:emit(json.dumps(data,ensure_ascii=False),cache_export())
   if action=='combination':out=_dict.query(n,s,bool(q.get('deep')),stale,progress)
+  elif action=='departures':
+   targets=q.get('targets',[])
+   if not isinstance(targets,list) or len(targets)>13 or any(type(t) is not int or not 1<=t<=13 for t in targets):raise ValueError('Objectif inconnu.')
+   out=_dict.departure_result(n,s,targets,stale,progress)
   elif action=='joint':
    a,b=materialize(n,s)[0][0];out=_dict.joint_max_result(a,b,stale)
   elif action=='recover':
@@ -3207,7 +3376,7 @@ def web_call(raw,emit=None):
   elif action=='playguide':
    history=q.get('history',[]);target=q.get('target',0)
    if type(target) is not int or not 0<=target<=13 or not isinstance(history,list) or len(history)>52 or not all(isinstance(x,list) and len(x)==2 and type(x[0]) is int and 0<=x[0]<=3 and isinstance(x[1],str) and len(x[1])<=10 for x in history):raise ValueError('Observation invalide.')
-   out=_dict.playguide(n,s,target,history,q.get('warm') is True and not history)
+   out=_dict.playguide(n,s,target,history,q.get('warm') is True and not history,q.get('safety') is True)
   elif action=='guide':
    observed=q.get('observed',[]);target=q.get('target',0)
    if not isinstance(target,int) or not 0<=target<=13 or not isinstance(observed,list) or len(observed)>26 or not all(isinstance(x,str) and len(x)<=10 for x in observed):raise ValueError('Observation invalide.')

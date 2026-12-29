@@ -1612,6 +1612,44 @@ function markAdvanced(){
   const active=el.dataset.advancedTarget===target;el.classList.toggle('active-column',active);el.classList.toggle('best-match',active&&el.dataset.best==='true');
  }
 }
+function partialDepartureHTML(j,rows){
+ const targets=goalState(j.curve,j).relevant.filter(t=>t.percent!==null).sort((a,b)=>a.target-b.target);
+ const columns=[0,...targets.map(t=>t.target)],entries=Object.entries(rows||{});
+ if(!entries.length)return {html:'',pending:true};
+ const valid=v=>typeof v==='string'&&/^\d+(?:\/[1-9]\d*)?$/.test(v);
+ const best=new Map();
+ for(const t of targets)if(valid(t.fraction))best.set(t.target,t.fraction);
+ // Mean highlighting is permitted only with a complete mean column; no
+ // incomplete set of known values is described as the global optimum.
+ if(entries.every(([,v])=>valid(v[0])))for(const [,v] of entries)if(!best.has(0)||compareFraction(v[0],best.get(0))>0)best.set(0,v[0]);
+ const pending=entries.some(([,v])=>columns.some(k=>!valid(v[k])));
+ const cell=(v,k)=>'<td data-advanced-target="'+k+'" data-best="'+(valid(v[k])&&best.has(k)&&compareFraction(v[k],best.get(k))===0)+'">'+(valid(v[k])?(k===0?dec(frac(v[k])):goalPct(frac(v[k])*100)):'<span class="muted" title="Valeur exacte non prouvée">—</span>')+'</td>';
+ let h='<p class="advanced-note">Le meilleur départ prouvé pour l’objectif sélectionné est mis en évidence ; les ex æquo restent visibles.'+(pending?' « — » : valeur exacte non prouvée.':'')+'</p><div class="scroll"><table id="advancedTable"><tr><th>Premier coup</th><th data-advanced-target="0">Moyenne</th>'+targets.map(x=>'<th data-advanced-target="'+x.target+'">≥ '+x.target+'</th>').join('')+'</tr>';
+ for(const [a,vals] of entries)h+='<tr><td>'+esc(a[0]==='N'?'Haute':'Basse')+' — '+esc(a.slice(2).replace('K','R').replace('Q','D').replace('J','V').replace('T','10'))+'</td>'+columns.map(k=>cell(vals,k)).join('')+'</tr>';
+ return {html:h+'</table></div>',pending};
+}
+let activeDepartureWork=null;
+function stopDepartureWork(){activeDepartureWork?.abort();}
+async function calculateDepartures(j,my){
+ const box=out.querySelector('#pendingdepartures');if(!box||my!==seq||box.dataset.running==='true')return;
+ const targets=goalState(j.curve,j).relevant.filter(t=>t.percent!==null).map(t=>t.target);if(!targets.length)return;
+ stopRootMetadata();const task=childWork();activeDepartureWork=task;box.dataset.running='true';
+ let results=box.querySelector('.departure-results');if(!results){box.innerHTML='<div class="departure-results"></div><div class="departure-work"></div>';results=box.querySelector('.departure-results');}
+ const work=box.querySelector('.departure-work');
+ work.innerHTML='<p class="muted">Calcul exact des départs en cours… <button class="work-cancel">Annuler</button></p>'+progressHTML('Calcul en cours');
+ work.querySelector('button').onclick=task.abort;
+ let lastRows="";const display=rows=>{const rendered=partialDepartureHTML(j,rows),signature=JSON.stringify(rows);if(signature!==lastRows){results.innerHTML=rendered.html;lastRows=signature;markAdvanced();}return rendered;};
+ let progressBusy=false;const tick=setInterval(async()=>{if(my!==seq||!box.isConnected||progressBusy)return;progressBusy=true;try{const p=await (await apiFetch('/api/progress?client='+client+'&generation='+my)).json();if(my===seq&&box.isConnected&&box.dataset.running==='true'&&p.root_actions)display(p.root_actions);}catch(_){}finally{progressBusy=false;}},350);
+ const retry=text=>{work.innerHTML='<p class="muted">'+esc(text)+'</p><button id="calcdepartures">Poursuivre le calcul des départs</button>';work.querySelector('button').onclick=()=>calculateDepartures(j,my)};
+ try{
+  const r=await apiFetch('/api/departures?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&targets='+encodeURIComponent(JSON.stringify(targets))+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();
+  if(my!==seq||!box.isConnected)return;
+  if(!r.ok||!x.root_actions){retry('Comparaison non aboutie dans le délai.');return;}
+  const rendered=display(x.root_actions);
+  if(rendered.pending)retry('Certaines valeurs restent non prouvées.');else work.innerHTML='';
+ }catch(e){if(my===seq&&box.isConnected)retry(e.name==='AbortError'?'Comparaison interrompue.':'Calcul des départs interrompu.');}
+ finally{clearInterval(tick);delete box.dataset.running;if(activeDepartureWork===task)activeDepartureWork=null;task.cleanup();scheduleRootMetadata();}
+}
 function fullAdvanced(j){
  const targets=goalState(j.curve,j).relevant.filter(t=>t.percent!==null).sort((a,b)=>a.target-b.target);
  let h='<div id="pendingmax">'+maxHTML(j,true)+'</div><p class="muted">Rentrées extérieures illimitées, aucune information préalable, défense optimale. La moyenne favorise davantage de levées en cas d’égalité ; elle peut conduire à un maniement distinct de celui d’un objectif particulier.</p>';
@@ -1753,11 +1791,11 @@ function render(j){
  h+='<section class="box stats" id="objectives">'+objectiveHTML(j)+'</section>';
  h+='<dialog id="guidebox" hidden aria-labelledby="guide-title"></dialog>';
  if(j.pattern.generic&&!j.pattern.invariant)h+='<section class="box" id="patternbox"><p><b>Petites cartes non précisées</b> : '+esc(j.pattern.total)+' réalisations possibles.</p><p class="muted" id="reference-hand">Exemple de calcul : <b>'+esc(j.north)+' / '+esc(j.south)+'</b>.</p><div id="scanresult" class="muted" aria-live="polite"></div></section>';
- h+='<details><summary>Détails avancés — moyenne et départs</summary>'+(j.partial?'<div id="pendingmax"><button id="calcmax">Calculer la meilleure ligne statistique</button></div><p class="muted">Rentrées extérieures illimitées ; aucune information préalable.</p>':fullAdvanced(j))+'</details>';
+ h+='<details><summary>Détails avancés — moyenne et départs</summary>'+(j.partial?'<div id="pendingmax"><button id="calcmax">Calculer la meilleure ligne statistique</button></div><p class="muted">Rentrées extérieures illimitées ; aucune information préalable.</p>'+(goalState(j.curve,j).relevant.length?'<div id="pendingdepartures"><button id="calcdepartures">Comparer les départs</button></div>':''):fullAdvanced(j))+'</details>';
 
  out.innerHTML=h;thawResults();bindObjectives(out,j);bindGuides(out,j);markAdvanced();if(!goalState(j.curve,j).unresolved)scheduleBackgroundComparison();
 
- if(j.partial){const max=out.querySelector('#calcmax');max.onclick=()=>calculateMax(j,my);if(goalState(j.curve,j).unresolved)recoverTargets(j,my);}
+ if(j.partial){const max=out.querySelector('#calcmax');max.onclick=()=>calculateMax(j,my);const dep=out.querySelector('#calcdepartures');if(dep)dep.onclick=()=>calculateDepartures(j,my);if(goalState(j.curve,j).unresolved)recoverTargets(j,my);}
  scheduleGuideWarm(j,my);prepareRootMetadata(j,my);
 }
 function childWork(){
@@ -1786,7 +1824,7 @@ async function calculateMax(j,my){
  const box=out.querySelector('#pendingmax');if(!box||my!==seq)return;stopRootMetadata();const task=childWork();
  box.innerHTML='<p class="muted">Calcul exact de la moyenne en cours… <button class="work-cancel">Annuler</button></p>'+progressHTML('Calcul en cours');box.querySelector('button').onclick=task.abort;
  const retry=label=>{box.innerHTML='<p class="muted">'+esc(label)+'</p><button id="calcmax">Calculer la meilleure ligne statistique</button>';box.querySelector('button').onclick=()=>calculateMax(j,my)};
- try{const r=await apiFetch('/api/joint?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();if(my!==seq||!box.isConnected)return;if(!r.ok){retry('Moyenne non aboutie dans le délai. Les objectifs prouvés restent exacts.');return;}box.innerHTML=maxHTML(x);bindGuides(box,j);}catch(e){if(my===seq&&box.isConnected)retry(e.name==='AbortError'?'Moyenne interrompue ; les objectifs prouvés restent exacts.':'Calcul de la moyenne interrompu.');}finally{task.cleanup();scheduleRootMetadata()}
+ try{const r=await apiFetch('/api/joint?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();if(my!==seq||!box.isConnected)return;if(!r.ok){retry('Moyenne non aboutie dans le délai. Les objectifs prouvés restent exacts.');return;}box.innerHTML=maxHTML(x);bindGuides(box,j);if(out.querySelector('#pendingdepartures')&&!out.querySelector('#advancedTable'))calculateDepartures(j,my);}catch(e){if(my===seq&&box.isConnected)retry(e.name==='AbortError'?'Moyenne interrompue ; les objectifs prouvés restent exacts.':'Calcul de la moyenne interrompu.');}finally{task.cleanup();scheduleRootMetadata()}
 }
 async function recoverTargets(j,my){
  const pending=goalState(j.curve,j).relevant.filter(t=>t.percent===null);if(!pending.length)return;const task=childWork();
@@ -1889,8 +1927,8 @@ async function go(deep=false,fromHistory=false){
 const compass=['Main haute','Est','Main basse','Ouest'],compassShort=['Haut','Est','Bas','Ouest'];let guideState=null;const guideResumes=new Map();
 let guideWarm=null,guideWarmTimer=null;
 function actualGuideTarget(origin,target){return Number(origin?.closest('.objective-goal')?.dataset.goal)||target;}
-function guideKey(g){return JSON.stringify([seq,g.n,g.s,g.target]);}
-function guideURL(g,warm=false){return '/api/playguide?n='+encodeURIComponent(g.n)+'&s='+encodeURIComponent(g.s)+'&target='+g.target+(warm?'&warm=1':'')+'&history='+encodeURIComponent(JSON.stringify(g.observed));}
+function guideKey(g){return JSON.stringify([seq,g.n,g.s,g.target,!!g.safety]);}
+function guideURL(g,warm=false){return '/api/playguide?n='+encodeURIComponent(g.n)+'&s='+encodeURIComponent(g.s)+'&target='+g.target+(g.safety?'&safety=1':'')+(warm?'&warm=1':'')+'&history='+encodeURIComponent(JSON.stringify(g.observed));}
 async function requestGuide(g,warm=false){
  const r=await apiFetch(guideURL(g,warm),{signal:controller?.signal});return {ok:r.ok,j:await r.json()};
 }
@@ -1979,7 +2017,7 @@ async function beginGuide(j,target,origin){
  const safety=origin.dataset.safety==='true',guaranteed=Number(origin.dataset.guaranteed)||0;
  if(guideState&&guideState.n===j.north&&guideState.s===j.south&&guideState.target===target&&!!guideState.safety===safety&&guideState.origin===origin){closeGuide(guideState,false);return;}
  if(guideState)closeGuide(guideState,false);
- stopRootMetadata();stopBackgroundComparison();clearTimeout(guideWarmTimer);
+ stopDepartureWork();stopRootMetadata();stopBackgroundComparison();clearTimeout(guideWarmTimer);
  const g={n:j.north,s:j.south,target,safety,guaranteed,observed:[],confirmed:[],origin,goalPanel:origin.closest('.objective-goal')?.dataset.goal,request:0,last:null};
  const saved=guideResumes.get(resumeGuideKey(g));if(saved){g.observed=saved.observed.map(x=>[...x]);g.confirmed=saved.confirmed.map(x=>[...x]);g.last=saved.last;g.resumeScroll=saved.scrollTop;}
  guideState=g;if(guideWarm?.key!==guideKey(g))guideWarm=null;const box=placeGuideBox(origin);syncGuideButtons();
@@ -2023,7 +2061,7 @@ function guideLiveTable(g,j,cards,number){
  const chip=(rank,seen)=>'<span class="guide-holding-rank'+(seen?' is-played':'')+'" data-rank="'+esc(rank)+'" aria-label="'+esc(rank+(seen?', joué':', possible'))+'">'+esc(rank)+'</span>';
  const labels={optimal:'Conserve l’optimum',worse:'Dégrade l’optimum',unknown:'Non déterminé'};
  const cardButton=(seat,rank,c)=>{
-  const quality=c.quality||'defender',loss=guideProbabilityLoss(g,j,c),description=compass[seat]+' : '+(rank==='chicane'?'chicane':rank)+(labels[quality]?' · '+labels[quality]:'')+(loss?' · '+loss:'');
+  const quality=c.quality||'defender',reason=({certified:'Conserve le maniement recommandé', 'loses-guarantee':'Perd la garantie de '+lev(j.safety_guaranteed),'loses-target':'Dégrade la probabilité du maniement recommandé',unproved:'Maniement recommandé non déterminé'})[c.safety_reason],loss=c.safety_reason==='loses-guarantee'?'':guideProbabilityLoss(g,c.safety_reason==='loses-target'?{...j,best_fraction:j.safety_required_fraction}:j,c),description=compass[seat]+' : '+(rank==='chicane'?'chicane':rank)+((reason||labels[quality])?' · '+(reason||labels[quality]):'')+(loss?' · '+loss:'');
   return '<button type="button" class="observed-card guide-card-choice quality-'+esc(quality)+'" data-seat="'+seat+'" data-card="'+esc(rank)+'" data-rank="'+esc(rank)+'" title="'+esc(description)+'" aria-label="'+esc(description)+'">'+esc(rank==='chicane'?'–':rank)+'</button>';
  };
  const panel=(seat,position)=>{
@@ -2071,6 +2109,7 @@ for(let i=0;i<j.history.length;i+=4)tricks.push(j.history.slice(i,i+4));
  h+='</div></div>';
  past=guideHistoryTable(tricks);
  }
+ if(g.safety&&j?.safety_status){const status={available:'Garantie de '+lev(j.safety_guaranteed)+' encore possible.',achieved:'Garantie de '+lev(j.safety_guaranteed)+' atteinte ; les couleurs indiquent uniquement l’objectif de '+lev(g.target)+'.',lost:'La garantie de '+lev(j.safety_guaranteed)+' est perdue ; les couleurs indiquent uniquement l’objectif de '+lev(g.target)+'.',alternate:'La garantie de '+lev(j.safety_guaranteed)+' reste possible, mais la preuve du maniement recommandé n’est plus conservée.',unknown:'Garantie non déterminée.',missing:'Preuve du maniement recommandé indisponible.'}[j.safety_status];if(status)h+='<p class="muted">'+esc(status)+'</p>';}
  h+=outcome+'<p class="guide-state '+(message?'error':'muted')+'" aria-live="polite">'+esc(message)+'</p><div class="guide-controls">'+(!j&&message?'<button id="retryGuide">Réessayer</button>':j?.phase==='declarer'&&!j.complete?'<button id="retryGuide">Poursuivre l’évaluation</button>':'')+'</div>'+past+'</div>';return h
 }
 function bindGuideControls(box,g,busy=false){
