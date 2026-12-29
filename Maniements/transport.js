@@ -66,9 +66,10 @@
   if(action==='progress')return reply(progress.get(generation)||{});
   if(action==='status')return reply({ready:isReady,busy:pending.size>0});
   if(action==='cancel'){cancel();return reply({});}
-  if(!['combination','joint','recover','guide','playguide','scan','departures','linecompare','vacancies'].includes(action))return reply({error:'Opération inconnue.'},404);
+  if(!['combination','hybrid-seed','hybrid-reject','joint','recover','guide','playguide','scan','departures','linecompare','vacancies'].includes(action))return reply({error:'Opération inconnue.'},404);
   if(signal?.aborted)throw abortError();await start();if(signal?.aborted)throw abortError();
   const payload={action,n:p.get('n')||'',s:p.get('s')||'',deep:p.get('deep')==='1'};
+  if(action==='hybrid-seed'){payload.seed=options.seed;}
   if(action==='vacancies'){payload.target=Number(p.get('target'));try{payload.vacancies=JSON.parse(p.get('vacancies')||'[]')}catch(_){return reply({error:'Places vacantes invalides.'},400);}}
   if(action==='linecompare'){payload.target=Number(p.get('target'));try{payload.actions=JSON.parse(p.get('actions')||'[]')}catch(_){return reply({error:'Départs inconnus.'},400);}}
   if(action==='departures'){try{payload.targets=JSON.parse(p.get('targets')||'[]')}catch(_){return reply({error:'Objectif inconnu.'},400);}}

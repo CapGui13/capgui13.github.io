@@ -10,7 +10,7 @@ Dernière révision : 28 décembre 2026.
 - Les quatre mains appartiennent à une seule couleur de 13 cartes. Les deux mains du déclarant sont connues ; les cartes adverses sont inconnues jusqu'à leur observation. Les communications extérieures sont supposées disponibles : au départ d'un nouveau pli le déclarant peut repartir de l'une ou l'autre main.
 - Les résultats sont des probabilités exactes, contre une défense optimale, pondérées par les répartitions compatibles. Chaque seuil a sa propre optimisation : la meilleure probabilité d'atteindre un nombre de levées n'est pas nécessairement issue du maniement maximisant la moyenne. Ne jamais substituer du double-mort, une moyenne, un échantillonnage ou une politique choisie pour un autre seuil.
 - La moyenne et les valeurs des départs restent accessibles dans les détails avancés. Distinguer une borne, un résultat non abouti et une valeur prouvée.
-- Les calculs s'effectuent localement sur le navigateur, via Worker et Python/WASM. Éviter les surcoûts, services payants et dépendances externes. Préserver les données de calcul, les preuves et les caches compatibles lors d'une modification graphique ou rédactionnelle.
+- Les calculs s'effectuent localement sur le navigateur, via Workers locaux, Rust/WASM pour les probabilités et Python/WASM pour la certification, les explications et le repli exact. Éviter les surcoûts, services payants et dépendances externes. Préserver les données de calcul, les preuves et les caches compatibles lors d'une modification graphique ou rédactionnelle.
 
 ## 2. Objectifs et maniement de sécurité — décision du 28 décembre au soir
 
