@@ -408,3 +408,7 @@ Intégration de la bêta 3 validée ; mêmes conventions du moteur, stockage nor
 ## Révision V84 — ouverture instantanée du pli par pli
 
 Pour un objectif ordinaire et sans observation, réutiliser toutes les probabilités exactes par départ déjà calculées, si elles constituent une table complète et cohérente. Aucun nouveau calcul initial ; le solveur historique intervient dès le choix d'une carte. Les parcours à deux seuils et aux places vacantes ainsi que la moyenne gardent leurs propres preuves. Voir AUDIT_V84.md.
+
+## Révision V85 — maniements courts et honneurs secs
+
+Préférence pédagogique pour un départ naturel et un honneur sec maître uniquement à obligation certifiée identique. Correction des clauses fondées sur la carte effectivement jouée ; première fourchette avec exception nécessaire si chicane. 980 objectifs V84/V85 identiques numériquement, et témoins modifiés contrôlés par l'ancien solveur de faisabilité. Stockage et caches numériques compatibles ; le cache historique conserve ses propres preuves. Voir `AUDIT_V85_CANDIDAT.md` (historique de recherche puis recette finale).

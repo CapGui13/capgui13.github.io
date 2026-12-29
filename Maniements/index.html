@@ -1041,7 +1041,7 @@ function legacySecondPlan(d,j,w){
  };
  if(rows?.length===1)return {single:phrase(rows[0])||'Jouer '+educationalName(rows[0].lead[1])+'.',rules:null,groups:null};
  const winning=legacyWinningPairs(d,w);
- const plan=certifiedSecondPlan(d,j,w.observations,winning);
+ const plan=certifiedSecondPlan(d,j,w.observations,winning,true);
  if(!plan)return null;
  const replacement=new Map();
  rows.forEach((row,i)=>{const label=phrase(row);if(label&&plan.actions.filter(x=>x===plan.actions[i]).length===1)replacement.set(plan.actions[i],label);});
@@ -1276,6 +1276,10 @@ function teachingPredicate(label){
   m=s.match(/^le (premier|dernier) adversaire (défausse|fournit petit|fournit (?:une carte parmi )?(?:[ARDV2-9]|10)(?: (?:ou|\/) (?:[ARDV2-9]|10))*)$/);if(m){const i=m[1]==='premier'?0:1,rs=m[2]==='défausse'?[-1]:m[2]==='fournit petit'?[0,1,2,3,4,5]:cards(m[2].replace(/^fournit (?:une carte parmi )?/,''));return x=>rs.includes(x.cards[i]);}
   if(s==='le premier pli est gagné')return x=>x.won;if(s==='le premier pli est perdu')return x=>!x.won;if(s==='les deux adversaires fournissent')return x=>x.cards.every(r=>r>=0);
   m=s.match(/^(l’As|le Roi|la Dame|le Valet|le 10|le [2-9]) gagne le premier pli$/);if(m){const r=educationalNames.indexOf(m[1]);return x=>x.won&&x.winner===r;}
+  m=s.match(/^(l’As|le Roi|la Dame|le Valet|le 10|le [2-9]) a été joué(?:e)?$/);if(m){const r=educationalNames.indexOf(m[1]);return x=>Array.isArray(x.played)&&x.played.includes(r);}
+  // A list of alternative cards can itself contain « ou ». Preserve that
+  // as one atom, e.g. « 8 tombe ou D ou V tombe ».
+  m=s.match(/^((?:[ARDV2-9]|10)(?: ou (?:[ARDV2-9]|10))* tombe)(?: ou )((?:[ARDV2-9]|10)(?: ou (?:[ARDV2-9]|10))* tombe)$/);if(m){const a=p(m[1]),b=p(m[2]);return x=>a(x)||b(x);}
   for(const [op,and] of [[' ou ',false],[' et ',true]]){const parts=split(s,op);if(parts){const sub=parts.map(p);if(sub.every(Boolean))return x=>and?sub.every(f=>f(x)):sub.some(f=>f(x));}}
   return null;
  }
@@ -1283,6 +1287,9 @@ function teachingPredicate(label){
 }
 function compactTeachingRules(rules,publicObservations=null){
  if(rules.length<2||rules.at(-1).condition.toLowerCase()!=='sinon')return rules;
+ // A condition on a card we played needs complete public evidence. The
+ // abstract fallback has no such information and must not simplify it.
+ if(!publicObservations&&rules.some(r=>/ a été joué/i.test(r.condition)))return rules;
  const parsed=rules.map(r=>({...r,predicate:r.condition.toLowerCase()==='sinon'?()=>true:teachingPredicate(r.condition)}));if(parsed.some(r=>!r.predicate))return rules;
  let observations=publicObservations||[];if(!publicObservations)for(let a=-1;a<=12;a++)for(let b=-1;b<=12;b++)if(a!==b||a===-1){observations.push({cards:[a,b],won:false,winner:-1});for(let r=0;r<=12;r++)observations.push({cards:[a,b],won:true,winner:r});}
  const decide=(rs,x)=>rs.find(r=>r.predicate(x))?.action,truth=observations.map(x=>decide(parsed,x));
@@ -1303,6 +1310,9 @@ function compactTeachingRules(rules,publicObservations=null){
  // reachable first trick. The default may absorb pure impossible branches.
  if(publicObservations){
   const pool=['Si le premier pli est gagné','Si le premier pli est perdu','Si les deux adversaires fournissent','Si le premier adversaire défausse','Si le dernier adversaire défausse','Si le premier adversaire fournit petit','Si le dernier adversaire fournit petit'];
+  if(observations.every(x=>x.played?.length===2&&x.played.every(Number.isInteger))){
+   for(const r of [...new Set(observations.flatMap(x=>x.played))].filter(r=>r>=0))pool.push('Si '+educationalName(r)+' a été joué'+(r===10?'e':''));
+  }
   const ranks=[...new Set(observations.flatMap(x=>x.cards).filter(r=>r>=0))].sort((a,b)=>b-a);
   for(const r of ranks){const card=educationalRanks[r];pool.push('Si '+card+' tombe','Si le premier adversaire fournit '+card,'Si le dernier adversaire fournit '+card);}
   for(let i=0;i<ranks.length;i++)for(let k=i+1;k<ranks.length;k++){const a=educationalRanks[ranks[i]],b=educationalRanks[ranks[k]];pool.push('Si '+a+' ou '+b+' tombe','Si le premier adversaire fournit '+a+' ou '+b,'Si le dernier adversaire fournit '+a+' ou '+b);}
@@ -1504,7 +1514,20 @@ function objectiveAdvice(d,j,target){
    else lines=[];
   }
  }
+ const unsimplifiedFirst=first;
  if(!naturalCash&&!special&&!legacyFirst){first=simplifyForcingLead(simplifyDoubleFork(simplifyForkLead(omitRoutineFollower(first,d,j),d,j),d,j),d,j);first=simplifyCertifiedTwoCardFork(first,d,j);first=simplifyExactForkResponse(first,d,j,observations);if(!lines.length){const fallback=secondRoundFallback(d,j);if(fallback==='La suite dépend du premier pli : suivre le parcours guidé.')certifiedPlan=certifiedSecondPlan(d,j);if(fallback&&!certifiedPlan)lines=[remainingTeachingSource(fallback,d,j,firstRoundTeachingObservations(d,j))];}}
+ // The modern teaching list may describe a fork obliquely. The public
+ // first-trick witness independently proves each exact response. Prefer its
+ // shorter bridge-language plan, but KEEP the modern later-turn instructions.
+ let modernFirst=null;
+ if(!special&&!naturalCash&&!legacyFirst&&t?.target_policy===true&&observations){
+  const w=legacyPublicWitness(d,j);
+  if(w?.observations&&w.rootCandidates.length===1){
+   const proposal=legacyFirstPlan(d,j,w);
+   if(proposal&&!proposal.ambiguous&&proposal.forks?.length===2&&
+      w.holdings[1-w.owner].length===2&&!/fourchette/i.test(unsimplifiedFirst)&&proposal.score<unsimplifiedFirst.length){modernFirst=proposal;first=proposal.title;}
+  }
+ }
  if(!special&&!naturalCash&&!legacyFirst)lines=omitRoutineSingletonContinuation(first,lines,d,j);
  const common=!special&&!naturalCash&&!legacyFirst?commonCashRound(d,lines):null;
  const lowerFirst=x=>x.charAt(0).toLowerCase()+x.slice(1);
@@ -1513,7 +1536,7 @@ function objectiveAdvice(d,j,target){
  let h=arNineExample?'<p class="condition-reason"><b>Échec uniquement si :</b> D et V ensemble en '+behind+' (au moins 4 cartes), ou D et V séparés avec '+behind+' doubleton.</p>':forkSafetyExample?(forkRank==='V'?'':'<p class="condition-reason"><b>Échec uniquement si :</b> '+(forkRank==='9'?'R sec mal placé.':'R sec derrière la Dame, ou R, V, 10 et 9 tous derrière la Dame.')+'</p>'):special||!d.success_conditions?reason.length?'<p class="condition-reason"><b>Conditions :</b> '+esc(reason.join(' + '))+'</p>':'':conditionHTML(d.success_conditions);
  if(!h&&d.percent!==100)h='<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>';
  h+='<div class="advice objective-advice"><p>'+esc(t?.target_policy===true?conciseTeachingAction(firstLine):firstLine)+'</p>';
- if(legacyFirst?.rules.length)h+='<ul class="suites-list">'+legacyFirst.rules.map(r=>'<li>'+esc(r.condition+' : '+r.action+'.')+'</li>').join('')+'</ul>';
+ if((legacyFirst||modernFirst)?.rules.length)h+='<ul class="suites-list">'+(legacyFirst||modernFirst).rules.map(r=>'<li>'+esc(r.condition+' : '+r.action+'.')+'</li>').join('')+'</ul>';
  if(legacySingle)h+='<p class="advice-round">Au deuxième tour, '+esc(lowerFirst(legacySingle))+'</p><p>Le pli par pli détaille ensuite la carte à fournir.</p>';
  else if(certifiedPlan){
   const replies=legacyFirst?[]:certifiedFirstReplies(d,j,first,certifiedPlan);
