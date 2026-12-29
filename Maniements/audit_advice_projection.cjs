@@ -10,6 +10,7 @@ function firstCondition(text,card){assert(text.startsWith('Si le premier adversa
 function split(s,sep){let level=0,start=0,out=[];for(let i=0;i<s.length;i++){if(s[i]==='(')level++;else if(s[i]===')')level--;if(level===0&&s.slice(i,i+sep.length)===sep){out.push(s.slice(start,i));start=i+sep.length;i=start-1;}}return out.length?[...out,s.slice(start)]:null;}
 function predicate(s){
  if(s==='Sinon')return ()=>true;
+ const played=s.match(/^(.*) a été joué(?:e)?$/);if(played&&names.includes(played[1]))return o=>o.played.includes(names.indexOf(played[1]));
  if(s.startsWith('(')&&s.endsWith(')')){let n=0,i=0;for(;i<s.length;i++){if(s[i]==='(')n++;if(s[i]===')'&&!--n)break;}if(i===s.length-1)return predicate(s.slice(1,-1));}
  let m;
  if(s==='le premier pli a été gagné')return o=>o.won===true;

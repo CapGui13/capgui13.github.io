@@ -1056,7 +1056,7 @@ class JointSolver(FeasibleSolver):
    if winner%2==0:return sorted(moves,key=lambda x:x[1])
    return sorted(moves,key=lambda x:(0 if x[1]>high else 1,x[1]))
   return sorted(moves,key=lambda x:-x[1])
- def witness_joint(self,need,max_depth=None):
+ def witness_joint(self,need,max_depth=None,prefer_short_master=False):
   policy={};count=0
   def visit(st,need,h):
    nonlocal count
@@ -1066,7 +1066,33 @@ class JointSolver(FeasibleSolver):
    if count>150000:raise ComplexityLimit("témoin trop grand")
    if st[7]==0 and not(st[0]|st[1]):return
    if st[7]==0 or (st[6]+st[7])%2==0:
-    for seat,r,_ in self.witness_order(st):
+    moves=self.witness_order(st)
+    # At a guaranteed non-natural threshold, test the familiar low start
+    # toward a doubleton fork before leading an intermediate. The same
+    # all-world obligation must be feasible; ordinary probabilistic
+    # objectives and the root of existing certificates are untouched.
+    if prefer_short_master and not h and need.bit_count()==self.N and need.bit_length()%self.N==0 and (need>>(need.bit_length()-self.N))==self.all:
+     for source,short in ((0,1),(1,0)):
+      hand=(self.n,self.s)[short];long=(self.n,self.s)[source]
+      if hand.bit_count()!=2 or long.bit_count()<=2:continue
+      lo,hi=tuple(rankbits(hand))
+      if lo<6 or hi<9 or self.m>>(hi+1) or not any(lo<r<hi for r in self.mr):continue
+      # Never displace a natural top-honour cash that already
+      # guarantees the objective. Only test the short fork before a
+      # non-master intermediate/other opening.
+      moves=sorted(moves,key=lambda x:0 if x[1]>=9 and not self.m>>(x[1]+1) else 1 if x[0]==source*2 and x[1]<lo and x[1]<=5 else 2)
+      break
+    # After the first trick, prefer cashing a surviving honour in an
+    # originally doubleton receiving hand rather than wasting it under
+    # a higher honour. This is only a presentation tie-break: the exact
+    # SAME obligation is checked by joint() before the move is chosen.
+    if prefer_short_master and len(h)==4 and st[7]==0:
+     short=1-h[0][0]//2;initial=(self.n,self.s)[short];left=st[short]
+     if initial.bit_count()==2 and left.bit_count()==1:
+      rank=left.bit_length()-1
+      if rank>=9 and not ((self.m&~(st[2]|st[3]))>>(rank+1)):
+       moves=sorted(moves,key=lambda x:x[:2]!=(2*short,rank))
+    for seat,r,_ in moves:
      ns,g=self.advance(st,seat,r);sub=need>>self.N if g else need
      if self.joint(ns,sub):policy[h]=(seat,r);visit(ns,sub,h+((seat,r),));return
     raise AssertionError('no witness')
@@ -3104,7 +3130,7 @@ class Dictionary:
     masks[str(t)]=str(m);row={'target':t,'percent':100*e.weight(m)/e.denom,'fraction':str(Fraction(e.weight(m),e.denom))};out.append(row)
     if m and (row['percent']<100 or t>natural_cash_guarantee(e.n,e.s)):
      try:
-      w=e.witness_joint(m<<((t-1)*e.N),max_depth=12);contexts[t]=condition_context(w,e,t);d=describe_joint(w,e,t);row['advice']=d['title'];row['continuation']=d['continuation'];row['detail_title']=d['detail_title'];row['detail_continuation']=d['detail_continuation'];row['first_replies']=d['first_replies'];row['suites']=d['suites'];row['teaching']=d.get('teaching')
+      w=e.witness_joint(m<<((t-1)*e.N),max_depth=12,prefer_short_master=True);contexts[t]=condition_context(w,e,t);d=describe_joint(w,e,t);row['advice']=d['title'];row['continuation']=d['continuation'];row['detail_title']=d['detail_title'];row['detail_continuation']=d['detail_continuation'];row['first_replies']=d['first_replies'];row['suites']=d['suites'];row['teaching']=d.get('teaching')
       if valid_witness_first_action(d.get('first_action')):row['witness_first_action']=d['first_action']
      except ComplexityLimit:pass
    except ComplexityLimit:out.append({'target':t,'percent':None})
@@ -3749,7 +3775,7 @@ def _rust_seed_query(dictionary,n,s,seed,stale=lambda:False):
   if not p or (p==1 and t<=natural):continue
   need=mask<<((t-1)*e.N)
   if not e.joint(e.root,need):raise ValueError('Témoin non réalisable.')
-  w=e.witness_joint(need,max_depth=12);d=describe_joint(w,e,t)
+  w=e.witness_joint(need,max_depth=12,prefer_short_master=True);d=describe_joint(w,e,t)
   if not d.get('title') or not valid_witness_first_action(d.get('first_action')):raise ValueError('Conseil non abouti.')
   row.update(advice=d['title'],continuation=d['continuation'],detail_title=d['detail_title'],detail_continuation=d['detail_continuation'],first_replies=d['first_replies'],suites=d['suites'],teaching=d.get('teaching'),witness_first_action=d['first_action'])
   if 0<p<1:

@@ -1041,7 +1041,7 @@ function legacySecondPlan(d,j,w){
  };
  if(rows?.length===1)return {single:phrase(rows[0])||'Jouer '+educationalName(rows[0].lead[1])+'.',rules:null,groups:null};
  const winning=legacyWinningPairs(d,w);
- const plan=certifiedSecondPlan(d,j,w.observations,winning);
+ const plan=certifiedSecondPlan(d,j,w.observations,winning,true);
  if(!plan)return null;
  const replacement=new Map();
  rows.forEach((row,i)=>{const label=phrase(row);if(label&&plan.actions.filter(x=>x===plan.actions[i]).length===1)replacement.set(plan.actions[i],label);});
