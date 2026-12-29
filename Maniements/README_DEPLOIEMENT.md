@@ -352,3 +352,16 @@ Preuves indépendantes de la rédaction, des certificats groupés et du
 plancher naturel, scripts reproductibles conservés. [AUDIT_V76.md](AUDIT_V76.md)
 détaille les résultats et les sept cas où un ancien payload partiel ne
 détermine pas une carte de départ précise. Calculs, archive et caches inchangés.
+
+## Révision V77 — transmission du départ exact des témoins
+
+La métadonnée de départ déjà calculée par le témoin est transmise dans
+`witness_first_action`, distincte du champ utilisé par le départage
+mathématique de sécurité. Les anciens résultats récents peuvent récupérer
+cette seule métadonnée depuis une preuve existante dans un Worker
+borné et indépendant, uniquement si les tableaux et conditions
+correspondent. Pas de nouveau calcul de combinaison ni de changement
+de stratégie, de probabilité ou de format de cache ; aucune fausse
+précision si la preuve manque. [AUDIT_V77.md](AUDIT_V77.md) contient
+les vérifications, incl. 924 expressions de conditions et 659 certificats
+de sécurité contrôlés indépendamment.
