@@ -390,3 +390,8 @@ Les x utilisent les plus petites cartes disponibles ; cache générique versionn
 ## Bêta hybride isolée (29/12/2026)
 
 Copie de test du prototype V82 : `/Maniements-beta/`. Stockage local, IndexedDB et service worker isolés de la version publique. Aucun changement de moteur ni de règles de jeu.
+
+
+## Bêta hybride 2 (29/12/2026)
+
+Réutilisation des masques Rust pour la rédaction exacte, sans refaire toute l’optimisation. Voir `AUDIT_HYBRIDE_V2.md`. La V82 normale est intacte.

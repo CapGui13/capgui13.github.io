@@ -195,7 +195,7 @@ html{scrollbar-gutter:stable}
 #scanresult .scan-summary button{margin-left:7px;min-height:34px}
 @media(max-width:600px){#scanresult .scan-summary{font-size:.77rem}#scanresult .scan-summary button{min-height:44px}}
 .rank-effects select{border:1px solid var(--line);border-radius:5px;background:#10212a;color:var(--text);padding:6px 12px;font:inherit}.rank-effects label{display:inline-block;margin:8px 8px 8px 0}.rank-effects .dist span{white-space:normal}.rank-effects .dist{gap:4px 12px}
-.ms-tag{font-size:.72em;opacity:.8;border:1px solid currentColor;border-radius:4px;padding:1px 3px;margin-left:4px}</style><link rel="stylesheet" href="design.css"></head><body><main><header class="design-header"><div class="design-brand"><h1 class="wordmark"><span class="wordmark-initial">M</span>aniements</h1><span style="font-size:.72rem;letter-spacing:.08em;color:var(--muted)">BÊTA HYBRIDE</span></div></header><aside class="design-entry"><h2 class="entry-head">Saisissez les cartes des deux mains.</h2><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend"><span>X = 10 / x = petite carte du 2 au 7</span><span>- = chicane</span></p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div></aside><div id="results-column" class="results-column"><section id="central-work" class="box" hidden></section><section id="out"></section><section class="empty-guide"><h2>En attente de la saisie d'une combinaison</h2></section></div><script src="transport.js"></script><script src="rust-fast/preview.js"></script><script src="rank-scan.js"></script><script src="spot-alerts.js"></script><script src="boundary-alerts.js"></script><script src="safety-conditions.js"></script><script src="ui-work.js"></script><script>
+.ms-tag{font-size:.72em;opacity:.8;border:1px solid currentColor;border-radius:4px;padding:1px 3px;margin-left:4px}</style><link rel="stylesheet" href="design.css"></head><body><main><header class="design-header"><div class="design-brand"><h1 class="wordmark"><span class="wordmark-initial">M</span>aniements</h1><span style="font-size:.72rem;letter-spacing:.08em;color:var(--muted)">BÊTA HYBRIDE 2</span></div></header><aside class="design-entry"><h2 class="entry-head">Saisissez les cartes des deux mains.</h2><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend"><span>X = 10 / x = petite carte du 2 au 7</span><span>- = chicane</span></p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div></aside><div id="results-column" class="results-column"><section id="central-work" class="box" hidden></section><section id="out"></section><section class="empty-guide"><h2>En attente de la saisie d'une combinaison</h2></section></div><script src="transport.js"></script><script src="rust-fast/preview.js"></script><script src="rank-scan.js"></script><script src="spot-alerts.js"></script><script src="boundary-alerts.js"></script><script src="safety-conditions.js"></script><script src="ui-work.js"></script><script>
 const n=document.getElementById('n'),s=document.getElementById('s'),out=document.getElementById('out'),status=document.getElementById('status'),centralWork=document.getElementById('central-work'),resultsColumn=document.getElementById('results-column');let seq=0,timer,controller,scanView=null;
 const entryHint=()=>'';status.textContent=entryHint();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -2211,14 +2211,16 @@ async function go(deep=false,fromHistory=false){
  workStatus();
  const fastController=new AbortController(),started=performance.now();
  let metrics={a,b,generation:my};window.hybridMetrics?.push(metrics);if(window.hybridMetrics?.length>50)window.hybridMetrics.shift();
+ let fastResult=null;
  const parentSignal=controller.signal,stopFast=()=>fastController.abort();parentSignal.addEventListener('abort',stopFast,{once:true});
  if(!deep&&typeof fastRustObjectives==='function'&&!window.hybridDisabled){
   const ref=hybridReference(a,b);
-  fastRustObjectives(ref.a,ref.b,fastController.signal).then(result=>{
+  const known=ref.a+ref.b,trivial=known.length===1||'AKQJT98765432'.slice(0,known.length).split('').every(c=>known.includes(c));
+  if(!trivial)fastResult=fastRustObjectives(ref.a,ref.b,fastController.signal).then(result=>{
    if(complete||my!==seq||fastController.signal.aborted)return;
    preview=certifiedFastCurve(result,ref);if(!preview){metrics.fast='unavailable';return;}
-   showHybridPreview(preview);metrics.fast='shown';metrics.previewMs=performance.now()-started;metrics.rustMs=result.elapsed;
-  }).catch(()=>{});
+   showHybridPreview(preview);metrics.fast='shown';metrics.previewMs=performance.now()-started;metrics.rustMs=result.elapsed;return result;
+  }).catch(()=>null);
  }
 
  const tick=setInterval(async()=>{
@@ -2230,10 +2232,25 @@ async function go(deep=false,fromHistory=false){
   }catch(e){}finally{progressBusy=false}
  },350);
  try{
-  const r=await apiFetch('/api/combination?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(deep?'&deep=1':''),{signal:controller.signal}),j=await r.json();
+  const seed=fastResult?await fastResult:null;
+  if(my!==seq||parentSignal.aborted)return;
+  const query='?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my;
+  let r=null,j=null;
+  if(seed&&!deep){
+   let rejectSeed=false;
+   try{
+    const candidate=await apiFetch('/api/hybrid-seed'+query,{signal:parentSignal,seed});
+    if(my!==seq)return;
+    const value=await candidate.json();
+    if(candidate.ok&&value.hybrid_seed&&preview&&checkHybridReference(preview,value)){r=candidate;j=value;metrics.verifiedProof=true;}
+    else{metrics.seedFallback=true;rejectSeed=candidate.ok;}
+   }catch(error){if(error.name==='AbortError'||my!==seq)throw error;metrics.seedFallback=true;}
+   if(rejectSeed){window.hybridDisabled=true;const clean=await apiFetch('/api/hybrid-reject'+query,{signal:parentSignal});if(!clean.ok)throw Error('Preuve rapide incompatible, recharger la page.');}
+  }
+  if(!r){r=await apiFetch('/api/combination'+query+(deep?'&deep=1':''),{signal:parentSignal});j=await r.json();}
   complete=true;stopFast();clearInterval(tick);if(my!==seq)return;
   if(!r.ok){if(preview){out.querySelectorAll('.hybrid-wait').forEach(el=>{el.textContent='Explications non disponibles.';});}thawResults();showWorkError(j,deep);return;}
-  if(preview){
+  if(preview&&!metrics.verifiedProof){
    metrics.match=checkHybridReference(preview,j);
    // Do not replace exact fast numbers by a partial legacy curve. Keep
    // them visible while the normal bounded recovery proves its witnesses.
