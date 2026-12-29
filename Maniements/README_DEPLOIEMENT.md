@@ -412,3 +412,7 @@ Pour un objectif ordinaire et sans observation, réutiliser toutes les probabili
 ## Révision V85 — maniements courts et honneurs secs
 
 Préférence pédagogique pour un départ naturel et un honneur sec maître uniquement à obligation certifiée identique. Correction des clauses fondées sur la carte effectivement jouée ; première fourchette avec exception nécessaire si chicane. 980 objectifs V84/V85 identiques numériquement, et témoins modifiés contrôlés par l'ancien solveur de faisabilité. Stockage et caches numériques compatibles ; le cache historique conserve ses propres preuves. Voir `AUDIT_V85_CANDIDAT.md` (historique de recherche puis recette finale).
+
+## Révision V86 — départ précis quand une petite carte change les chances
+
+Le conseil principal précise désormais la petite carte certifiée lorsqu'une autre petite carte de la même main est moins bonne selon la table exacte des départs, avec indication concise des chances perdues ou de l'impossibilité. Aucun changement mathématique, aucun recalcul imposé et aucun avertissement spécifique à une réalisation générique x. Voir `AUDIT_V86.md`.

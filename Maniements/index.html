@@ -1410,6 +1410,31 @@ function spotTacticalNote(j,target,firstLine){
  const qualifier=holds7||!j.pattern?.generic?'':' et que vous possédez le 7';
  return 'Si le 8 tombe accompagné d’une petite carte au premier tour'+qualifier+', le départ du 10 est également optimal au deuxième tour.';
 }
+// A little card need not be equivalent to the others. If the complete
+// exact departure table proves otherwise, name the actual certified spot
+// and warn about the worse small leads, without changing the witness.
+// A wildcard result describes a concrete representative only; do not
+// present its rank-specific advice as a rule for every realisation.
+function preciseSpotDeparture(first,d,j,target){
+ if(j.pattern?.generic||!/^Jouer (?:petit\b|vers la (?:double )?fourchette\b|le [2-7]\b)/.test(first))return null;
+ if(d.first_action&&d.witness_first_action&&d.first_action!==d.witness_first_action)return null;
+ const action=String(d.first_action||d.witness_first_action||'').match(/^([NS]):([2-7])$/);
+ if(!action)return null;
+ const root=initialGuideFromRoot(j,{n:j.north,s:j.south,target,observed:[]});if(!root)return null;
+ const seat=action[1]==='N'?0:2,chosen=root.choices.find(c=>c.seat===seat&&c.card===action[2]),named=first.match(/^Jouer le ([2-7])\b/);
+ if(named&&named[1]!==action[2])return null;
+ if(!chosen||chosen.quality!=='optimal')return null;
+ const worse=root.choices.filter(c=>c.seat===seat&&/^[2-7]$/.test(c.card)&&c.quality==='worse');if(!worse.length)return null;
+ const groups=[];for(const c of worse){let g=groups.find(g=>compareFraction(g.fraction,c.fraction)===0);if(!g){g={fraction:c.fraction,cards:[]};groups.push(g);}g.cards.push(c.card);}
+ groups.sort((a,b)=>compareFraction(b.fraction,a.fraction));
+ const title=named?first:first.startsWith('Jouer petit')?first.replace(/^Jouer petit/,'Jouer le '+chosen.card):first.replace(/^Jouer /,'Jouer le '+chosen.card+' ');
+ return {title,card:chosen.card,groups};
+}
+function preciseSpotNotice(p){
+ if(!p)return '';
+ const format=cards=>cards.length===1?'du '+cards[0]:cards.slice(0,-1).map(c=>'du '+c).join(', ')+' ou du '+cards.at(-1);
+ return p.groups.map(g=>'Partir '+format(g.cards)+(compareFraction(g.fraction,'0')===0?' rend cet objectif impossible.':' réduit la probabilité à '+goalPct(100*frac(g.fraction))+'.')).join(' ');
+}
 function objectiveAdvice(d,j,target){
  // The richer teaching format can also arrive on a partial curve without
  // first_action. Recover it only if the legacy public proof identifies
@@ -1530,6 +1555,8 @@ function objectiveAdvice(d,j,target){
  }
  if(!special&&!naturalCash&&!legacyFirst)lines=omitRoutineSingletonContinuation(first,lines,d,j);
  const common=!special&&!naturalCash&&!legacyFirst?commonCashRound(d,lines):null;
+ const spotDeparture=!special&&!naturalCash?preciseSpotDeparture(first,d,j,target):null;
+ if(spotDeparture)first=spotDeparture.title;
  const lowerFirst=x=>x.charAt(0).toLowerCase()+x.slice(1);
  const firstLine=cashExample||naturalCash||/^(?:Au premier tour\b|Faire la double impasse\b)/i.test(first)?first:'Au premier tour, '+lowerFirst(first);
  const behind=pair[0].startsWith('AR9')?'Est':'Ouest';
@@ -1537,6 +1564,7 @@ function objectiveAdvice(d,j,target){
  if(!h&&d.percent!==100)h='<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>';
  h+='<div class="advice objective-advice"><p>'+esc(t?.target_policy===true?conciseTeachingAction(firstLine):firstLine)+'</p>';
  if((legacyFirst||modernFirst)?.rules.length)h+='<ul class="suites-list">'+(legacyFirst||modernFirst).rules.map(r=>'<li>'+esc(r.condition+' : '+r.action+'.')+'</li>').join('')+'</ul>';
+ if(spotDeparture)h+='<p class="muted spot-effect">'+esc(preciseSpotNotice(spotDeparture))+'</p>';
  if(legacySingle)h+='<p class="advice-round">Au deuxième tour, '+esc(lowerFirst(legacySingle))+'</p><p>Le pli par pli détaille ensuite la carte à fournir.</p>';
  else if(certifiedPlan){
   const replies=legacyFirst?[]:certifiedFirstReplies(d,j,first,certifiedPlan);
