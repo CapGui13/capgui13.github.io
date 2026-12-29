@@ -195,7 +195,7 @@ html{scrollbar-gutter:stable}
 #scanresult .scan-summary button{margin-left:7px;min-height:34px}
 @media(max-width:600px){#scanresult .scan-summary{font-size:.77rem}#scanresult .scan-summary button{min-height:44px}}
 .rank-effects select{border:1px solid var(--line);border-radius:5px;background:#10212a;color:var(--text);padding:6px 12px;font:inherit}.rank-effects label{display:inline-block;margin:8px 8px 8px 0}.rank-effects .dist span{white-space:normal}.rank-effects .dist{gap:4px 12px}
-.ms-tag{font-size:.72em;opacity:.8;border:1px solid currentColor;border-radius:4px;padding:1px 3px;margin-left:4px}</style><link rel="stylesheet" href="design.css"></head><body><main><header class="design-header"><div class="design-brand"><h1 class="wordmark"><span class="wordmark-initial">M</span>aniements</h1></div></header><aside class="design-entry"><h2 class="entry-head">Saisissez les cartes des deux mains.</h2><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend"><span>X = 10 / x = petite carte du 2 au 7</span><span>- = chicane</span></p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div></aside><div id="results-column" class="results-column"><section id="central-work" class="box" hidden></section><section id="out"></section><section class="empty-guide"><h2>En attente de la saisie d'une combinaison</h2></section></div><script src="transport.js"></script><script src="rank-scan.js"></script><script src="spot-alerts.js"></script><script src="boundary-alerts.js"></script><script src="safety-conditions.js"></script><script src="ui-work.js"></script><script>
+.ms-tag{font-size:.72em;opacity:.8;border:1px solid currentColor;border-radius:4px;padding:1px 3px;margin-left:4px}</style><link rel="stylesheet" href="design.css"></head><body><main><header class="design-header"><div class="design-brand"><h1 class="wordmark"><span class="wordmark-initial">M</span>aniements</h1></div></header><aside class="design-entry"><h2 class="entry-head">Saisissez les cartes des deux mains.</h2><div class="box inputs"><div><label for="n">Main haute</label><input id="n" placeholder="ARX97" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div><div><label for="s">Main basse</label><input id="s" placeholder="654" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div></div><p class="muted desktop-only legend"><span>X = 10 / x = petite carte du 2 au 7</span><span>- = chicane</span></p><p id="missing" class="missing" hidden></p><div id="status" class="muted" aria-live="polite"></div></aside><div id="results-column" class="results-column"><section id="central-work" class="box" hidden></section><section id="out"></section><section class="empty-guide"><h2>En attente de la saisie d'une combinaison</h2></section></div><script src="transport.js"></script><script src="rust-fast/preview.js"></script><script src="rank-scan.js"></script><script src="spot-alerts.js"></script><script src="boundary-alerts.js"></script><script src="safety-conditions.js"></script><script src="ui-work.js"></script><script>
 const n=document.getElementById('n'),s=document.getElementById('s'),out=document.getElementById('out'),status=document.getElementById('status'),centralWork=document.getElementById('central-work'),resultsColumn=document.getElementById('results-column');let seq=0,timer,controller,scanView=null;
 const entryHint=()=>'';status.textContent=entryHint();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1711,7 +1711,7 @@ function goalDetail(t,j,guarantee={certified:t.percent===100}){
  if(r?.alternative&&Number.isFinite(r.alternative.percent)&&Math.abs(r.alternative.percent-t.percent)<1e-8)h+='<div class="alt">Autre départ pour '+lev(t.target)+' : '+esc(simplifyAlternativeDeparture(r.alternative.title,j))+' — '+goalPct(r.alternative.percent)+(r.alternative.continuation?'<p>'+esc(clarifyFirstTrick(r.alternative.continuation))+'</p>':'')+'</div>';
  return h;
 }
-function objectiveHTML(j,progress=false,preferred=null){
+function objectiveHTML(j,progress=false,preferred=null,preview=false){
  const g=goalState(j.curve,j),a=handInfo(n.value),b=handInfo(s.value),alerts=spotAlertRows(a,b);
  const genericUnknown=!!j.pattern?.generic&&!j.pattern?.invariant;
  const analysis=!progress&&j.pattern?.generic&&typeof boundaryAnalysis==='function'?boundaryAnalysis(a,b,j.curve,j.pattern.total):{rows:{},guaranteed:0};
@@ -1761,7 +1761,7 @@ function objectiveHTML(j,progress=false,preferred=null){
   const hasNotice=boundary[target]&&boundary[target].min!==boundary[target].max;
   h+='<p class="spot-warning hidden-goal-warning">'+(hasNotice?'':'<b>Au moins '+lev(Number(target))+' :</b> ')+esc(hasNotice?'Le maniement optimal peut changer (écart constaté entre deux réalisations : '+Number(gap).toFixed(2).replace('.',',')+' points).':spotAlertText(gap))+'</p>';
  }
- for(const t of g.relevant){h+='<div class="goal objective-goal'+(t.target===selected?' selected':'')+'" id="goalpanel'+t.target+'" data-goal="'+t.target+'"><div class="head"><b>Pour faire '+lev(t.target)+'</b><span class="num" id="goal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span>'+boundaryBadge(t)+'</div><div id="detailgoal'+t.target+'">'+(t.percent===null||progress?'':goalDetail(t,j,guaranteeDetail(t)))+'</div></div>';}
+ for(const t of g.relevant){h+='<div class="goal objective-goal'+(t.target===selected?' selected':'')+'" id="goalpanel'+t.target+'" data-goal="'+t.target+'"><div class="head"><b>Pour faire '+lev(t.target)+'</b><span class="num" id="goal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span>'+boundaryBadge(t)+'</div><div id="detailgoal'+t.target+'">'+(t.percent===null||progress?'':preview?'<div class="calc-status hybrid-wait" aria-live="polite"><span>Calcul en cours</span>'+progressHTML('Calcul en cours')+'</div>':goalDetail(t,j,guaranteeDetail(t)))+'</div></div>';}
  return h;
 }
 function bindObjectives(container,j){
@@ -2053,10 +2053,10 @@ function prepareRootMetadata(j,my){
  if(rootMetadataTargets(j).length||safetyMetadataRequests(j).length){rootMetadataContext={j,my,attempted:false,waitAttempts:0};scheduleRootMetadata();}
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopRootMetadata();else scheduleRootMetadata();});
-function render(j){
+function render(j,preferred=null){
  const my=seq;let h='';
 
- h+='<section class="box stats" id="objectives">'+objectiveHTML(j)+'</section>';
+ h+='<section class="box stats" id="objectives">'+objectiveHTML(j,false,preferred)+'</section>';
  h+='<dialog id="guidebox" hidden aria-labelledby="guide-title"></dialog>';
  if(j.pattern.generic&&!j.pattern.invariant)h+='<section class="box" id="patternbox"><p><b>Petites cartes non précisées</b> : '+esc(j.pattern.total)+' réalisations possibles.</p><p class="muted" id="reference-hand">Exemple de calcul : <b>'+esc(j.north)+' / '+esc(j.south)+'</b>.</p><div id="scanresult" class="muted" aria-live="polite"></div></section>';
  h+='<details><summary>Détails avancés — moyenne et départs</summary>'+(j.partial?'<div id="pendingmax"><button id="calcmax">Calculer la meilleure ligne statistique</button></div><p class="muted">Rentrées extérieures illimitées ; aucune information préalable.</p>'+(goalState(j.curve,j).relevant.length?'<div id="pendingdepartures"><button id="calcdepartures">Comparer les départs</button></div>':''):fullAdvanced(j))+lineComparisonHTML(j)+vacancyFormHTML(j)+'</details>';
@@ -2161,6 +2161,34 @@ function rememberRecent(a,b,j){
 }
 function clearEntryError(){for(const el of [n,s]){el.removeAttribute('aria-invalid');el.removeAttribute('aria-describedby')}if(status.querySelector('.error'))status.textContent=entryHint();}
 function showEntryError(v){status.innerHTML='<span class="error">'+esc(v.error)+'</span>';for(const el of v.fields){el.setAttribute('aria-invalid','true');el.setAttribute('aria-describedby','status')}}
+function hybridReference(a,b){
+ const hands=[handInfo(a),handInfo(b)],free=RANKS_UI.slice(7).reverse().filter(r=>!hands.some(h=>h.cards.includes(r)));
+ const counts=hands.map(h=>h.xs),concrete=[...hands[0].cards,...free.slice(0,counts[0])],other=[...hands[1].cards,...free.slice(counts[0],counts[0]+counts[1])];
+ const ordered=h=>RANKS_UI.filter(r=>h.includes(r)).join('');
+ const north=ordered(concrete),south=ordered(other),wire=x=>x.replace(/10/g,'T').replace(/R/g,'K').replace(/D/g,'Q').replace(/V/g,'J');
+ return {north,south,a:wire(north),b:wire(south),total:safetyChoose(free.length,counts[0])*safetyChoose(free.length-counts[0],counts[1]),generic:counts.some(Boolean)};
+}
+function certifiedFastCurve(value,ref){
+ const rows=value?.result,M=Math.max(ref.a.length,ref.b.length),DEN=10400600;
+ if(!Array.isArray(rows)||rows.length!==M)return null;
+ let previous=DEN;
+ const curve=[];
+ for(let i=0;i<rows.length;i++){
+  const r=rows[i];if(!r||r.interrupted||r.target!==i+1||r.total!==DEN||!Number.isSafeInteger(r.score)||r.score<0||r.score>previous||r.north!==ref.a||r.south!==ref.b)return null;
+  previous=r.score;curve.push({target:i+1,percent:100*r.score/DEN,fraction:String(r.score)+'/'+DEN});
+ }
+ return {north:ref.north,south:ref.south,curve,pattern:{generic:ref.generic,total:ref.total,invariant:ref.total===1},hybridPreview:true};
+}
+function showHybridPreview(j){
+ centralWork.hidden=true;
+ out.innerHTML='<section class="box stats" id="objectives" data-hybrid-preview="true">'+objectiveHTML(j,false,null,true)+(!goalState(j.curve,j).relevant.length?'<div class="calc-status hybrid-wait"><span>Calcul en cours</span>'+progressHTML('Calcul en cours')+'</div>':'')+'</section>';
+ thawResults(true);out.setAttribute('aria-busy','true');
+ for(const btn of out.querySelectorAll('.goal-choice'))btn.onclick=()=>{for(const b of out.querySelectorAll('.goal-choice'))b.setAttribute('aria-pressed',String(b===btn));for(const panel of out.querySelectorAll('.objective-goal'))panel.classList.toggle('selected',panel.dataset.goal===btn.dataset.selectGoal)};
+}
+function checkHybridReference(preview,j){
+ if(preview.north!==j.north||preview.south!==j.south)return false;
+ return j.curve.every(t=>t.percent===null||preview.curve.some(r=>r.target===t.target&&compareFraction(r.fraction,t.fraction)===0));
+}
 const client=String(Math.random()).slice(2);
 async function go(deep=false,fromHistory=false){
  stopRootMetadata(true);stopBackgroundComparison();clearTimeout(guideWarmTimer);guideWarm=null;
@@ -2179,8 +2207,20 @@ async function go(deep=false,fromHistory=false){
    clearWork();rememberRecent(a,b,cached);render(cached);return;
   }
  }
- freezeResults();out.innerHTML='';thawResults(true);let progressBusy=false,complete=false;
+ freezeResults();out.innerHTML='';thawResults(true);let progressBusy=false,complete=false,preview=null;
  workStatus();
+ const fastController=new AbortController(),started=performance.now();
+ let metrics={a,b,generation:my};window.hybridMetrics?.push(metrics);if(window.hybridMetrics?.length>50)window.hybridMetrics.shift();
+ const parentSignal=controller.signal,stopFast=()=>fastController.abort();parentSignal.addEventListener('abort',stopFast,{once:true});
+ if(!deep&&typeof fastRustObjectives==='function'&&!window.hybridDisabled){
+  const ref=hybridReference(a,b);
+  fastRustObjectives(ref.a,ref.b,fastController.signal).then(result=>{
+   if(complete||my!==seq||fastController.signal.aborted)return;
+   preview=certifiedFastCurve(result,ref);if(!preview){metrics.fast='unavailable';return;}
+   showHybridPreview(preview);metrics.fast='shown';metrics.previewMs=performance.now()-started;metrics.rustMs=result.elapsed;
+  }).catch(()=>{});
+ }
+
  const tick=setInterval(async()=>{
   if(my!==seq||progressBusy)return;progressBusy=true;
   try{
@@ -2191,11 +2231,30 @@ async function go(deep=false,fromHistory=false){
  },350);
  try{
   const r=await apiFetch('/api/combination?n='+encodeURIComponent(a)+'&s='+encodeURIComponent(b)+'&client='+client+'&generation='+my+(deep?'&deep=1':''),{signal:controller.signal}),j=await r.json();
-  complete=true;clearInterval(tick);if(my!==seq)return;
-  if(!r.ok){thawResults();showWorkError(j,deep);return;}
-  status.textContent='';confirmCombinationHistory(a,b);clearWork();rememberRecent(a,b,j);render(j)
- }catch(e){if(my===seq&&e.name!=='AbortError'){thawResults();retryStatus(e.message||'Calcul interrompu.',()=>go(deep))}}
- finally{complete=true;clearInterval(tick)}
+  complete=true;stopFast();clearInterval(tick);if(my!==seq)return;
+  if(!r.ok){if(preview){out.querySelectorAll('.hybrid-wait').forEach(el=>{el.textContent='Explications non disponibles.';});}thawResults();showWorkError(j,deep);return;}
+  if(preview){
+   metrics.match=checkHybridReference(preview,j);
+   // Do not replace exact fast numbers by a partial legacy curve. Keep
+   // them visible while the normal bounded recovery proves its witnesses.
+   if(metrics.match&&goalState(j.curve,j).unresolved){
+    metrics.recovery=true;
+    const recovery=await apiFetch('/api/recover?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:parentSignal}),x=await recovery.json();
+    if(my!==seq)return;
+    if(recovery.ok&&Array.isArray(x.curve))j.curve=j.curve.map(t=>t.percent===null?(x.curve.find(row=>row.target===t.target&&row.percent!==null)||t):t);
+    metrics.match=checkHybridReference(preview,j);
+    if(metrics.match&&goalState(j.curve,j).unresolved){
+     metrics.referencePending=true;out.querySelectorAll('.hybrid-wait').forEach(el=>{el.textContent='Explications non disponibles.';});
+     retryStatus('Recherche des maniements non aboutie.',()=>go(true));return;
+    }
+   }
+   if(!metrics.match){window.hybridDisabled=true;console.warn('Comparaison numérique : retour au moteur de référence.');}
+  }
+  const preferred=preview?Number(out.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal):null;
+  metrics.fullMs=performance.now()-started;
+  status.textContent='';confirmCombinationHistory(a,b);clearWork();rememberRecent(a,b,j);render(j,preferred)
+ }catch(e){if(my===seq&&e.name!=='AbortError'){if(preview)out.querySelectorAll('.hybrid-wait').forEach(el=>{el.textContent='Explications non disponibles.';});thawResults();retryStatus(e.message||'Calcul interrompu.',()=>go(deep))}}
+ finally{complete=true;stopFast();parentSignal.removeEventListener('abort',stopFast);clearInterval(tick)}
 }
 const compass=['Main haute','Est','Main basse','Ouest'],compassShort=['Haut','Est','Bas','Ouest'];let guideState=null;const guideResumes=new Map();
 let guideWarm=null,guideWarmTimer=null;
