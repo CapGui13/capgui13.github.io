@@ -66,13 +66,14 @@
   if(action==='progress')return reply(progress.get(generation)||{});
   if(action==='status')return reply({ready:isReady,busy:pending.size>0});
   if(action==='cancel'){cancel();return reply({});}
-  if(!['combination','joint','recover','guide','playguide','scan','departures','linecompare'].includes(action))return reply({error:'Opération inconnue.'},404);
+  if(!['combination','joint','recover','guide','playguide','scan','departures','linecompare','vacancies'].includes(action))return reply({error:'Opération inconnue.'},404);
   if(signal?.aborted)throw abortError();await start();if(signal?.aborted)throw abortError();
   const payload={action,n:p.get('n')||'',s:p.get('s')||'',deep:p.get('deep')==='1'};
+  if(action==='vacancies'){payload.target=Number(p.get('target'));try{payload.vacancies=JSON.parse(p.get('vacancies')||'[]')}catch(_){return reply({error:'Places vacantes invalides.'},400);}}
   if(action==='linecompare'){payload.target=Number(p.get('target'));try{payload.actions=JSON.parse(p.get('actions')||'[]')}catch(_){return reply({error:'Départs inconnus.'},400);}}
   if(action==='departures'){try{payload.targets=JSON.parse(p.get('targets')||'[]')}catch(_){return reply({error:'Objectif inconnu.'},400);}}
   if(action==='scan'){payload.quick=p.get('quick')==='1';payload.objectives_only=p.get('objectives_only')==='1';}
-  if(action==='playguide'){payload.target=Number(p.get('target')||0);payload.safety=p.get('safety')==='1';payload.warm=p.get('warm')==='1';try{payload.history=JSON.parse(p.get('history')||'[]');}catch(_){return reply({error:'Observation invalide.'},400);}}
+  if(action==='playguide'){payload.target=Number(p.get('target')||0);payload.safety=p.get('safety')==='1';if(p.has('vacant_w')||p.has('vacant_e')){if(!p.has('vacant_w')||!p.has('vacant_e')||![p.get('vacant_w'),p.get('vacant_e')].every(v=>/^([0-9]|1[0-3])$/.test(v)))return reply({error:'Places vacantes invalides.'},400);payload.vacancies=[Number(p.get('vacant_w')),Number(p.get('vacant_e'))];}payload.warm=p.get('warm')==='1';try{payload.history=JSON.parse(p.get('history')||'[]');}catch(_){return reply({error:'Observation invalide.'},400);}}
   if(action==='guide'){payload.target=Number(p.get('target')||0);payload.safety=p.get('safety')==='1';payload.warm=p.get('warm')==='1';try{payload.observed=JSON.parse(p.get('observed')||'[]');}catch(_){return reply({error:'Observation invalide.'},400);}}
   return new Promise((resolve,reject)=>{const id=++next;const onAbort=()=>{if(pending.has(id))cancel();};const cleanup=()=>signal?.removeEventListener('abort',onAbort);pending.set(id,{resolve,reject,cleanup});signal?.addEventListener('abort',onAbort,{once:true});if(signal?.aborted){onAbort();return;}worker.postMessage({type:'request',id,generation,payload});});
  };
