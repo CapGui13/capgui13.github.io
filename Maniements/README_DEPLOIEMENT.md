@@ -404,3 +404,7 @@ Accélération de la rédaction exacte, recherche conjointe bornée de masques a
 ## Révision V83 — moteur hybride en production (29/12/2026)
 
 Intégration de la bêta 3 validée ; mêmes conventions du moteur, stockage normal conservé, repli intégral sur le solveur historique si certificat incomplet. Voir AUDIT_V83.md.
+
+## Révision V84 — ouverture instantanée du pli par pli
+
+Pour un objectif ordinaire et sans observation, réutiliser toutes les probabilités exactes par départ déjà calculées, si elles constituent une table complète et cohérente. Aucun nouveau calcul initial ; le solveur historique intervient dès le choix d'une carte. Les parcours à deux seuils et aux places vacantes ainsi que la moyenne gardent leurs propres preuves. Voir AUDIT_V84.md.

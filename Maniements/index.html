@@ -2285,6 +2285,33 @@ function actualGuideTarget(origin,target){return Number(origin?.closest('.object
 function guideVacancies(btn){return btn?.dataset.vacW!=null&&btn?.dataset.vacE!=null?[Number(btn.dataset.vacW),Number(btn.dataset.vacE)]:null;}
 function guideKey(g){return JSON.stringify([seq,g.n,g.s,g.target,!!g.safety,g.vacancies||null]);}
 function guideURL(g,warm=false){return '/api/playguide?n='+encodeURIComponent(g.n)+'&s='+encodeURIComponent(g.s)+'&target='+g.target+(g.safety?'&safety=1':'')+(g.vacancies?'&vacant_w='+g.vacancies[0]+'&vacant_e='+g.vacancies[1]:'')+(warm?'&warm=1':'')+'&history='+encodeURIComponent(JSON.stringify(g.observed));}
+// At an empty public history, each legal lead already has its exact
+// probability in the certified root table. Do not solve that same state
+// again, or warm a worker that would compete with subsequent user actions.
+// Never apply individual target values to a two-threshold safety guide,
+// vacant-place analysis, the mean, or a state containing observations.
+function initialGuideFromRoot(j,g){
+ if(!j?.exact||g.safety||g.vacancies||!Array.isArray(g.observed)||g.observed.length||!Number.isInteger(g.target)||g.target<=0||g.n!==j.north||g.s!==j.south||!j.root_actions||!Array.isArray(j.curve))return null;
+ const parse=h=>h==='-'?[]:typeof h==='string'&&/^(?:10|[ARDV2-9])+$/.test(h)?h.match(/10|[ARDV2-9]/g):null;
+ const hands=[parse(g.n),parse(g.s)];if(hands.some(h=>!h))return null;
+ const known=hands.flat();if(!known.length||known.length!==new Set(known).size||g.target>Math.max(...hands.map(h=>h.length)))return null;
+ const target=j.curve.find(t=>t.target===g.target),valid=f=>{if(typeof f!=='string'||!/^\d{1,20}(?:\/\d{1,20})?$/.test(f))return false;const [n,d=1n]=f.split('/').map(BigInt);return d>0n&&n<=d&&10400600n*n%d===0n;};
+ if(!target||target.percent===null||!valid(target.fraction)||!Number.isFinite(target.percent)||Math.abs(100*frac(target.fraction)-target.percent)>1e-8)return null;
+ const rows=j.root_actions,keys=Object.keys(rows),choices=[];
+ if(keys.length!==known.length)return null;
+ let best='0';
+ for(let i=0;i<2;i++)for(const card of hands[i]){
+  const wire=({R:'K',D:'Q',V:'J','10':'T'})[card]||card,key=(i?'S:':'N:')+wire;
+  const row=rows[key],v=Array.isArray(row)?row[g.target]:null;
+  if(!valid(v))return null;
+  if(compareFraction(v,best)>0)best=v;
+  choices.push({seat:i*2,card,fraction:v});
+ }
+ if(compareFraction(best,target.fraction)!==0)return null;
+ for(const c of choices)c.quality=compareFraction(c.fraction,best)===0?'optimal':'worse';
+ const missing=RANKS_UI.filter(c=>!known.includes(c));
+ return {interactive:true,history:[],won:0,finished:false,possible:{1:missing,3:[...missing]},choices,voids:[],objective_status:compareFraction(best,'0')===0?'impossible':'possible',phase:'declarer',seat:null,complete:true,best_fraction:target.fraction};
+}
 async function requestGuide(g,warm=false){
  const r=await apiFetch(guideURL(g,warm),{signal:controller?.signal});return {ok:r.ok,j:await r.json()};
 }
@@ -2294,6 +2321,7 @@ function scheduleGuideWarm(j,my){
  const btn=out.querySelector('.objective-goal.selected .preferred-safety .safety-guide')||out.querySelector('.objective-goal.selected .guide:not(.safety-guide)');
  if(!btn)return;
  const g={n:j.north,s:j.south,target:actualGuideTarget(btn,Number(btn.dataset.target)),safety:btn.dataset.safety==='true',vacancies:guideVacancies(btn),observed:[]},key=guideKey(g);
+ if(initialGuideFromRoot(j,g)){guideWarm=null;return;}
  if(guideWarm?.key===key)return;
  const until=performance.now()+15000;
  const prepare=async()=>{
@@ -2312,6 +2340,7 @@ function scheduleGuideWarm(j,my){
  guideWarmTimer=setTimeout(prepare,400);
 }
 async function getGuideResponse(g){
+ if(!g.observed.length&&g.rootResult)return {ok:true,j:g.rootResult};
  // A speculative request is used only for the identical public initial state
  // and generation. On timeout, retry with the ordinary exact budget.
  if(!g.observed.length&&guideWarm?.key===guideKey(g)){
@@ -2375,6 +2404,7 @@ async function beginGuide(j,target,origin){
  if(guideState)closeGuide(guideState,false);
  stopDepartureWork();stopRootMetadata();stopBackgroundComparison();clearTimeout(guideWarmTimer);
  const g={n:j.north,s:j.south,target,safety,guaranteed,vacancies,observed:[],confirmed:[],origin,goalPanel:origin.closest('.objective-goal')?.dataset.goal,request:0,last:null};
+ g.rootResult=initialGuideFromRoot(j,g);
  const saved=guideResumes.get(resumeGuideKey(g));if(saved){g.observed=saved.observed.map(x=>[...x]);g.confirmed=saved.confirmed.map(x=>[...x]);g.last=saved.last;g.resumeScroll=saved.scrollTop;}
  guideState=g;if(guideWarm?.key!==guideKey(g))guideWarm=null;const box=placeGuideBox(origin);syncGuideButtons();
  if(box&&g.last&&JSON.stringify(g.observed)===JSON.stringify(g.confirmed)){renderGuideModal(box,g,g.last);return;}
@@ -2496,6 +2526,7 @@ function guidePreview(g){
 }
 async function guideMove(){
  const box=out.querySelector('#guidebox'),g=guideState;if(!box||!g)return;const request=++g.request;
+ if(!g.observed.length&&g.rootResult){g.last=g.rootResult;g.confirmed=[];renderGuideModal(box,g,g.last);(box.querySelector('.observed-card:not(:disabled)')||box.querySelector('#closeGuide'))?.focus({preventScroll:true});return;}
  renderGuideModal(box,g,guidePreview(g),'',true);
  try{
   const {ok,j}=await getGuideResponse(g);if(g!==guideState||request!==g.request||!box.isConnected)return;if(!ok){g.observed=[...g.confirmed];renderGuideModal(box,g,g.last,j.error);return;}
