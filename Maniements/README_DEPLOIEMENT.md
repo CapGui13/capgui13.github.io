@@ -340,3 +340,15 @@ restent disponibles. [AUDIT_V75.md](AUDIT_V75.md) donne les preuves
 et les limites de la recette 71 combinaisons / 123 objectifs, dont
 72 anciennes lignes et 42 occurrences de certificats groupés.
 Aucun moteur ni archive de calcul modifié.
+
+## Révision V76 — recette nocturne et conditions lisibles
+
+961 entrées distinctes calculées et rejouées en navigateur, 1 375
+objectifs affichés (228 MS). Les conditions exactes à plusieurs branches
+s'affichent sur des lignes distinctes lorsqu'elles tiennent raisonnablement ;
+les dix anciens compteurs de cas seuls sont remplacés par leurs conditions
+complètes dans les corpus testés. Accords « D sèche », « D placée » corrigés.
+Preuves indépendantes de la rédaction, des certificats groupés et du
+plancher naturel, scripts reproductibles conservés. [AUDIT_V76.md](AUDIT_V76.md)
+détaille les résultats et les sept cas où un ancien payload partiel ne
+détermine pas une carte de départ précise. Calculs, archive et caches inchangés.
