@@ -276,6 +276,196 @@ function condFormula(c){
  }
  return result.join(' ; ou ');
 }
+// The grouped success certificate is exact, not merely a list of allowed
+// split sizes. Reconstruct the individual assignments before saying anything
+// about honor positions. This works unchanged on old numerical cache rows.
+const groupedConditionMemo=new WeakMap();
+function groupedConditionWorlds(c){
+ if(!c||!Array.isArray(c.missing)||!Array.isArray(c.groups)||!c.groups.length||![1,3].includes(c.front_seat))return null;
+ const ranks=[...c.missing],m=ranks.length;
+ if(!m||m>13||new Set(ranks).size!==m||ranks.some(r=>!Number.isInteger(r)||r<0||r>12))return null;
+ const hi=ranks.filter(r=>r>=6),lo=ranks.filter(r=>r<=5),full=(1<<m)-1;
+ const bits=rs=>rs.reduce((n,r)=>n|(1<<ranks.indexOf(r)),0);
+ const sets=new Set(),rows=[];
+ for(const g of c.groups){
+  if(!Array.isArray(g.high)||new Set(g.high).size!==g.high.length||g.high.some(r=>!hi.includes(r))||!Number.isInteger(g.low_count)||g.low_count<0||g.low_count>lo.length||g.count!==g.high.length+g.low_count||typeof g.all_low!=='boolean')return null;
+  let opts=[];
+  if(g.all_low){
+   for(let z=0;z<(1<<lo.length);z++){const choice=lo.filter((_,i)=>z&(1<<i));if(choice.length===g.low_count)opts.push(choice);}
+  }else if(Array.isArray(g.low_options)&&g.low_options.length){
+   opts=g.low_options;
+   if(opts.some(rs=>!Array.isArray(rs)||rs.length!==g.low_count||new Set(rs).size!==rs.length||rs.some(r=>!lo.includes(r))))return null;
+  }else return null;
+  const worlds=opts.map(rs=>bits([...g.high,...rs]));
+  for(const w of worlds){if(sets.has(w))return null;sets.add(w);}
+  rows.push({g,opts,worlds});
+ }
+ if(sets.size!==c.world_count||!sets.size||sets.size===full+1)return null;
+ return {ranks,hi,lo,full,sets,rows};
+}
+function groupedConditionSummary(c){
+ if(groupedConditionMemo.has(c))return groupedConditionMemo.get(c);
+ const result=groupedConditionSummaryRaw(c);groupedConditionMemo.set(c,result);return result;
+}
+function groupedConditionSummaryRaw(c){
+ const o=groupedConditionWorlds(c);if(!o)return null;
+ const {ranks,hi,lo,full,sets,rows}=o,m=ranks.length;
+ const sideName=s=>'en '+(condSide(c,s)===3?'Ouest':'Est');
+ const list=(rs,join='et')=>{const a=[...rs].sort((a,b)=>b-a).map(condRank);return a.length>1?a.slice(0,-1).join(', ')+' '+join+' '+a.at(-1):a[0]||'';};
+ const exactHand=(rs,side)=>rs.length===0?'chicane '+sideName(side):rs.length<=3&&rs.every(r=>r>=6)?list(rs)+' '+(rs.length===1?'sec':'secs')+' '+sideName(side):list(rs)+' exactement '+sideName(side);
+ const exactGrouped=(high,n,side)=>{
+  if(n===0)return exactHand(high,side);
+  const petites=n===1?'une petite carte':n+' petites cartes';
+  return high.length?list(high)+' avec '+petites+' seulement '+sideName(side):petites+' seulement '+sideName(side);
+ };
+ const inverseRs=rs=>ranks.filter(r=>!rs.includes(r));
+ const short=(a,b)=>a.length<=b.length?a:b;
+ // Single exact holding (or a handful of equivalent grouped holdings) is
+ // often much clearer than a split. The unlabelled opposite hand is forced.
+ const direct=[];
+ for(const {g,opts} of rows){
+  if(g.all_low)direct.push(short(exactGrouped(g.high,g.low_count,'front'),exactGrouped(hi.filter(r=>!g.high.includes(r)),lo.length-g.low_count,'back')));
+  else for(const rs of opts){
+   const h=[...g.high,...rs];direct.push(short(exactHand(h,'front'),exactHand(inverseRs(h),'back')));
+  }
+ }
+ if(direct.length<=3&&direct.join(' ; ou ').length<=170)
+  return {kind:'exact',text:direct.join(' ; ou '),worlds:[...sets]};
+ // Limit only the editorial search (not the bridge calculation). The exact
+ // holdings remain available below if no compact formula can be certified.
+ if(m>10)return null;
+ const words=Array.from({length:full+1},(_,w)=>1n<<BigInt(w)),univ=(1n<<BigInt(full+1))-1n;
+ let success=0n;for(const w of sets)success|=words[w];
+ const fail=univ^success;
+ const pop=w=>{let n=0;for(;w;w&=w-1)n++;return n;};
+ const countMask=Array(m+1).fill(0n),positions=ranks.map(()=>0n);
+ for(let w=0;w<=full;w++){countMask[pop(w)]|=words[w];for(let i=0;i<m;i++)if(w&(1<<i))positions[i]|=words[w];}
+ const pool=new Map(),add=(mask,text,specific=false)=>{
+  if(!mask||mask===univ||text.length>140)return;
+  const old=pool.get(mask);if(!old||text.length<old.text.length)pool.set(mask,{mask,text,specific});
+ };
+ const sideCount=(k,s)=>countMask[s==='front'?k:m-k];
+ const pos=(r,s)=>s==='front'?positions[ranks.indexOf(r)]:(univ^positions[ranks.indexOf(r)]);
+ // Position of individual cards, exact/split count, meaningful rank groups,
+ // including facts that several named honors must be together.
+ for(const s of ['front','back']){
+  for(const r of ranks)add(pos(r,s),condRank(r)+' '+sideName(s),true);
+  for(let k=0;k<=m;k++){
+   add(sideCount(k,s),k===0?'chicane '+sideName(s):k+' carte'+(k>1?'s':'')+' '+sideName(s));
+   if(k>0&&k<m){
+    let mask=0n;for(let i=k;i<=m;i++)mask|=sideCount(i,s);
+    add(mask,'au moins '+k+' carte'+(k>1?'s':'')+' '+sideName(s));
+    add(univ^mask,'au plus '+(k-1)+' carte'+(k===2?'':'s')+' '+sideName(s));
+   }
+  }
+  // All subsets of significant ranks up to three, plus the whole group.
+  for(let h=1;h<(1<<hi.length);h++){
+   const rs=hi.filter((_,i)=>h&(1<<i)),k=rs.length;
+   if(k<2||(k>3&&k!==hi.length))continue;
+   let union=0n,inter=univ;for(const r of rs){union|=pos(r,s);inter&=pos(r,s);}
+   add(union,list(rs,'ou')+' '+sideName(s),true);
+   add(inter,list(rs)+' '+sideName(s),true);
+   // Multi-card threshold, useful when no single honor is necessarily present.
+   if(k===hi.length&&k>=3){
+    for(let n=2;n<k;n++){
+     let hmask=0n;for(let w=0;w<=full;w++)if(rs.filter(r=>!!(w&(1<<ranks.indexOf(r)))===(s==='front')).length>=n)hmask|=words[w];
+     add(hmask,'au moins '+n+' des cartes '+list(rs)+' '+sideName(s),true);
+    }
+   }
+   if(k<=m){const mask=inter&sideCount(k,s);add(mask,exactHand(rs,s),true);}
+  }
+ }
+ for(let k=0;k<=Math.floor(m/2);k++)add(countMask[k]|countMask[m-k],'répartition '+(m-k)+'/'+k);
+ // Generate only useful two-term conjunctions. The masks define the exact
+ // meaning; parentheses keep the natural-language disjunction unambiguous.
+ const base=[...pool.values()],wrap=t=>/ ou /.test(t)?'('+t+')':t;
+ // Same-side predicates share a single reference. Express the opposing
+ // length as its exact complement when it improves comprehension.
+ const joined=terms=>{
+  const parts=terms.map(t=>t.match(/^(.*?) en (Ouest|Est)$/));
+  const nonLength=parts.filter(p=>p&&!/^(?:(?:au moins|au plus) )?\d+ cartes?$/.test(p[1])&&p[1]!=='chicane');
+  const sides=new Set(nonLength.map(p=>p[2]));
+  if(parts.every(Boolean)&&sides.size===1){
+   const side=[...sides][0],heads=[];
+   for(const p of parts){
+    if(p[2]===side){heads.push(p[1]);continue;}
+    const match=p[1].match(/^(?:(au moins|au plus) )?(\d+) cartes?$/);
+    if(!match){if(p[1]==='chicane'){heads.push(m+' cartes');continue;}return terms.map(wrap).join(' + ');}
+    const n=m-Number(match[2]),op=match[1]==='au moins'?'au plus ':match[1]==='au plus'?'au moins ':'';
+    heads.push(n===0&&!op?'chicane':op+n+' carte'+(n>1?'s':''));
+   }
+   const isLength=t=>/^(?:(?:au moins|au plus) )?\d+ cartes?$/.test(t)||t==='chicane';
+   const rankHeads=heads.filter(t=>!isLength(t)),lengths=heads.filter(isLength),rankText=rankHeads.map(wrap).join(' et ');
+   if(rankText&&lengths.length===1&&lengths[0]!=='chicane')
+    return lengths[0]+' en '+side+' dont '+rankText;
+   return [rankText,...lengths].filter(Boolean).join(' + ')+' en '+side;
+  }
+  return terms.map(wrap).join(' + ');
+ };
+ for(let i=0;i<base.length;i++)for(let j=i+1;j<base.length;j++){
+  const a=base[i],b=base[j],mask=a.mask&b.mask;
+  if(!mask||mask===a.mask||mask===b.mask)continue;
+  if((mask&success)!==mask&&(mask&fail)!==mask&&(mask&success)!==success)continue;
+  add(mask,joined([a.text,b.text]),a.specific||b.specific);
+ }
+ // Three-part formulas are often a rank in front, a second rank chosen
+ // from a group, and a short holding. Search that family exhaustively
+ // only for the smaller problems; the exact table remains the fallback.
+ if(m<=8){
+  const rankAtoms=base.filter(x=>x.specific),lengthAtoms=base.filter(x=>!x.specific);
+  const mixed=new Map();
+  for(let i=0;i<rankAtoms.length;i++)for(let j=i+1;j<rankAtoms.length;j++){
+   const a=rankAtoms[i],b=rankAtoms[j],mask=a.mask&b.mask;
+   if(!mask||mask===a.mask||mask===b.mask||(mask&success)===mask||(mask&fail)===mask)continue;
+   const terms=[a.text,b.text],text=joined(terms),old=mixed.get(mask);
+   if(!old||text.length<old.text.length)mixed.set(mask,{terms,text});
+  }
+  for(const [mask,prefix] of mixed)for(const a of lengthAtoms){
+   const hit=mask&a.mask;
+   if(!hit||hit===mask||hit===a.mask)continue;
+   if((hit&success)!==hit&&(hit&fail)!==hit&&(hit&success)!==success)continue;
+   add(hit,joined([...prefix.terms,a.text]),true);
+  }
+ }
+ const atom=[...pool.values()];
+ const count=x=>{let n=0;for(;x;x&=x-1n)n++;return n;};
+ const cover=target=>{
+  const usable=atom.filter(a=>(a.mask&target)===a.mask).map(a=>({...a,size:count(a.mask)}));
+  if(!usable.length)return null;
+  usable.sort((a,b)=>b.size-a.size||a.text.length-b.text.length);
+  const exact=usable.filter(x=>x.mask===target).sort((a,b)=>a.text.length-b.text.length)[0];
+  if(exact)return {text:exact.text,mask:target};
+  let best=null;for(const initial of [null,...usable.slice(0,8)]){
+   let left=target;const chosen=[];
+   if(initial){chosen.push(initial);left&=~initial.mask;}
+   while(left&&chosen.length<3){
+    let top=null,n=0;
+    for(const a of usable){const hit=count(a.mask&left);if(hit&&(hit>n||hit===n&&a.text.length<top.text.length)){n=hit;top=a;}}
+    if(!top)break;chosen.push(top);left&=~top.mask;
+   }
+   if(left)continue;
+   const text=chosen.map(x=>wrap(x.text)).join(' ; ou '),union=chosen.reduce((mask,x)=>mask|x.mask,0n);
+   if(union===target&&text.length<=170&&(!best||text.length<best.text.length))best={text,mask:union};
+  }
+  return best;
+ };
+ const yes=cover(success),no=cover(fail);
+ const worlds=mask=>words.flatMap((bit,i)=>mask&bit?[i]:[]);
+ if(yes&&(!no||yes.text.length<=no.text.length+20))return {kind:'exact',text:yes.text,worlds:worlds(yes.mask)};
+ if(no)return {kind:'failure',text:no.text,worlds:worlds(no.mask)};
+ // A compact necessary or sufficient statement is a genuine explanation,
+ // but it does not replace the exact configurations. Prefer a rank-specific
+ // statement over a vague split, and explicitly flag its logical direction.
+ const necessary=atom.filter(a=>a.specific&&(a.mask&success)===success)
+  .sort((a,b)=>count(a.mask)-count(b.mask)||a.text.length-b.text.length)[0];
+ const sufficient=atom.filter(a=>a.specific&&(a.mask&success)===a.mask)
+  .sort((a,b)=>count(b.mask)-count(a.mask)||a.text.length-b.text.length)[0];
+ if(necessary&&(!sufficient||count(univ^necessary.mask)/count(fail)>=count(sufficient.mask)/sets.size))
+  return {kind:'necessary',text:necessary.text,worlds:worlds(necessary.mask)};
+ if(sufficient)return {kind:'sufficient',text:sufficient.text,worlds:worlds(sufficient.mask)};
+ return null;
+}
+
 function conditionHTML(c){
  if(!c||!c.missing||!Array.isArray(c.missing))return '';
  if(c.clauses?.length){
@@ -295,9 +485,21 @@ function conditionHTML(c){
   }
   sequences.get(row.count).push(holding||'chicane');
  }
- const splits=[...new Set([...sequences.keys()].map(k=>[Math.max(k,m-k),Math.min(k,m-k)].join('/')))].sort((a,b)=>parseInt(a)-parseInt(b));
- // A condition listing every possible split is tautological; the exact cases remain available.
- let h=splits.length<Math.floor(m/2)+1?'<p class="condition-reason"><b>Conditions :</b> répartition '+esc(splits.join(' ou '))+', selon les cartes adverses.</p>':'';
+ // Never mistake a restriction on split sizes for a sufficient condition.
+ // The certificate may select only one honor layout within a given split.
+ const summary=groupedConditionSummary(c);
+ const labels={exact:'Conditions :',failure:'Échec uniquement si :',necessary:'Condition nécessaire (non suffisante) :',sufficient:'Condition suffisante (parmi d’autres) :'};
+ // Do not abbreviate a mixed rank/length clause into 'placé'. A pure
+ // honor-position condition can use the established bridge vocabulary.
+ const relative=t=>{
+  const p=t.match(/^((?:[ARDV2-9]|10)(?:(?:, | et | ou )(?:[ARDV2-9]|10))*) en (Ouest|Est)$/);
+  if(!p)return t;
+  const rs=p[1].match(/10|[ARDV2-9]/g).map(r=>['2','3','4','5','6','7','8','9','10','V','D','R','A'].indexOf(r));
+  if(!condCanPlace(c,rs))return t;
+  return p[1]+' '+(p[2]===(c.front_seat===3?'Ouest':'Est')?'':'mal ')+'placé'+(rs.length>1&&!p[1].includes(' ou ')?'s':rs.length===1&&rs[0]===10?'e':'');
+ };
+ const compact=summary?summary.text.split(' ; ou ').map(relative):[];
+ let h=summary?'<p class="condition-reason"><b>'+labels[summary.kind]+'</b> '+compact.map(esc).join(summary.text.length>95?'<br>ou ':' ; ou ')+'.</p>':'';
  h+='<details class="conditions-details"><summary>Configurations gagnantes ('+esc(c.world_count)+')</summary><p>Cartes détenues par '+side+' ; l’autre adversaire détient les restantes.</p>';
  for(const [count,holdings] of sequences)h+='<h4>'+count+' carte'+(count===1?'':'s')+' en '+side+'</h4><ul class="condition-holdings">'+holdings.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';
  return h+'</details>';
@@ -458,8 +660,8 @@ function certifiedNaturalCash(d,j,target){
 // previous trick. Compile a readable, short decision list only when every
 // reachable observation resolves to the same exact lead as in the witness.
 // No second-round response is inferred from the departure alone.
-function certifiedSecondPlan(d,j){
- const rows=cachedSecondRows(d),obs=firstRoundTeachingObservations(d,j);if(!rows||!obs||rows.length<2)return null;
+function certifiedSecondPlan(d,j,publicObservations=null,preferredPairs=null){
+ const rows=cachedSecondRows(d),obs=publicObservations||firstRoundTeachingObservations(d,j);if(!rows||!obs||rows.length<2)return null;
  const assignment=new Map();rows.forEach((row,i)=>row.pairs.forEach(p=>assignment.set(p.join('/'),i)));
  const cls=obs.map(o=>assignment.get(o.cards.join('/')));if(cls.some(i=>i===undefined))return null;
  const classes=rows.map((_,i)=>obs.reduce((m,o,k)=>cls[k]===i?m|(1n<<BigInt(k)):m,0n)),all=(1n<<BigInt(obs.length))-1n;
@@ -469,7 +671,8 @@ function certifiedSecondPlan(d,j){
  const add=(label,fn)=>{const mask=maskFor(fn);if(!mask||mask===all)return;const old=base.get(mask);if(!old||label.length<old.length)base.set(mask,label);};
  const rankName=r=>educationalName(r),who=['le premier adversaire','le dernier adversaire'];
  const ranks=[...new Set(obs.flatMap(o=>o.cards).filter(r=>r>=0))].sort((a,b)=>b-a);
- add('le premier pli a été gagné',o=>o.won);add('le premier pli a été perdu',o=>!o.won);
+ const knownWinners=obs.every(o=>typeof o.won==='boolean'&&Number.isInteger(o.winner));
+ if(knownWinners){add('le premier pli a été gagné',o=>o.won);add('le premier pli a été perdu',o=>!o.won);}
  add('les deux adversaires ont fourni',o=>o.cards.every(r=>r>=0));
  add('les deux adversaires ont fourni petit',o=>o.cards.every(r=>r>=0&&r<=5));
  for(let k=0;k<2;k++){
@@ -480,7 +683,7 @@ function certifiedSecondPlan(d,j){
  const groups=[ranks.filter(r=>r>=9),ranks.filter(r=>r>=6&&r<=8),ranks.filter(r=>r<=5)];
  for(let i=0;i<ranks.length;i++){const r=ranks[i];
   add(rankName(r)+' est tombé'+(r===10?'e':''),o=>o.cards.includes(r));
-  add(rankName(r)+' a gagné le pli',o=>o.won&&o.winner===r);
+  if(knownWinners)add(rankName(r)+' a gagné le pli',o=>o.won&&o.winner===r);
   for(let k=0;k<2;k++)add(who[k]+' a fourni '+rankName(r),o=>o.cards[k]===r);
   for(let l=i+1;l<ranks.length;l++)groups.push([r,ranks[l]]);
  }
@@ -542,6 +745,7 @@ function certifiedSecondPlan(d,j){
   const known=[j.north,j.south].flatMap(h=>(h.match(/10|[ARDV2-9]/g)||[]).map(r=>educationalRanks.indexOf(r))),missing=educationalRanks.map((_,r)=>r).filter(r=>!known.includes(r));
   const side=source===j.north?0:1,other=(String(side===0?j.south:j.north).match(/10|[ARDV2-9]/g)||[]).map(r=>educationalRanks.indexOf(r));
   if(rank>=6&&associated.every(o=>{
+   if(o.played[1-side]===null)return false;
    const left=other.filter(r=>r!==o.played[1-side]);
    return missing.filter(r=>r>rank).every(r=>o.cards.includes(r))&&(!left.length||left.some(r=>r<rank));
   }))return 'Tirer '+name+'.';
@@ -549,7 +753,7 @@ function certifiedSecondPlan(d,j){
   const low=holding.filter(r=>r<=5).sort((a,b)=>a-b);
   if(low.length&&low.at(-1)-low[0]+1===low.length){
    const side=source===j.north?0:1,played=associated[0].played[side];
-   if(associated.every(o=>o.played[side]===played)){
+   if(played!==null&&associated.every(o=>o.played[side]===played)){
     const left=holding.filter(r=>r!==played).map(r=>educationalRanks[r]).join('');
     if(left)return 'Jouer petit depuis '+left+'.';
    }
@@ -562,8 +766,9 @@ function certifiedSecondPlan(d,j){
  // one simple proved case up front; the complete departures remain in a
  // collapsed detail, explicitly distinguished from this single example.
  const previews=[];
- for(const [mask,label] of base){const idx=classes.findIndex(m=>(mask&m)===mask);if(idx>=0)previews.push({condition:label,action:actions[idx],size:countMask(mask)});}
- previews.sort((a,b)=>b.size-a.size||a.condition.length-b.condition.length);
+ const preferredMask=preferredPairs?maskFor(o=>preferredPairs.has(o.cards.join('/'))):0n;
+ for(const [mask,label] of base){const idx=classes.findIndex(m=>(mask&m)===mask);if(idx>=0)previews.push({condition:label,action:actions[idx],size:countMask(mask),preferred:countMask(mask&preferredMask)});}
+ previews.sort((a,b)=>b.preferred-a.preferred||b.size-a.size||a.condition.length-b.condition.length);
  const preview=previews[0]||null;
  // The engine's complete observation pairs are authoritative. Recreate
  // exact rectangles of actual cards, not an incomplete selection of
@@ -574,6 +779,238 @@ function certifiedSecondPlan(d,j){
   const rect=new Map();for(const [a,bs] of byFirst){const k=[...bs].sort((a,b)=>a-b).join(',');if(!rect.has(k))rect.set(k,{first:[],last:bs});rect.get(k).first.push(a);}
   return {action:actions[i],conditions:[...rect.values()].map(({first,last})=>'1er adversaire : '+cardSet(first)+' ; dernier : '+cardSet(last))};
  }),preview,actions,assignment:cls};
+}
+// Legacy partial curves contain the exact reply/departure tables but omit
+// first_action. Recover only what the public witness actually establishes:
+// the destination from the reply cards, the source by complement, and a
+// rank (if unique) from the literal lead and cards still used at round two.
+// No assumed rank is used to classify first-trick observations.
+function legacyPublicWitness(d,j){
+ const hands=[j.north,j.south],holdings=hands.map(h=>(String(h).match(/10|[ARDV2-9]/g)||[]).map(r=>educationalRanks.indexOf(r)).sort((a,b)=>a-b)),own=holdings.flat();
+ if(hands.some(h=>typeof h!=='string'||(h!==''&&h!=='-'&&(h.match(/10|[ARDV2-9]/g)||[]).join('')!==h))||own.length!==new Set(own).size||!d.suites?.first?.length)return null;
+ const missing=educationalRanks.map((_,r)=>r).filter(r=>!own.includes(r)),defensive=new Set([-1,...missing]),replies=new Map();
+ for(const row of d.suites.first){
+  if(!Array.isArray(row.cards)||!row.cards.length||!Number.isInteger(row.reply)||row.reply< -1||row.reply>12)return null;
+  for(const card of row.cards){if(!defensive.has(card)||replies.has(card))return null;replies.set(card,row.reply);}
+ }
+ if(replies.size!==defensive.size)return null;
+ if(Array.isArray(d.first_replies)){
+  const read=r=>r==='chicane'?-1:typeof r==='string'?educationalRanks.indexOf(r):-2;
+  const duplicate=new Map();
+  for(const pair of d.first_replies){
+   if(!Array.isArray(pair)||pair.length!==2||pair.some(r=>r!=='chicane'&&!educationalRanks.includes(r)))return null;
+   const a=read(pair[0]),b=read(pair[1]);if(duplicate.has(a)||replies.get(a)!==b)return null;duplicate.set(a,b);
+  }
+  if(duplicate.size!==replies.size)return null;
+ }
+ const candidates=holdings.map((h,i)=>h.length>0&&[...replies.values()].every(r=>holdings[1-i].includes(r)||r===-1&&!holdings[1-i].length)?i:-1).filter(i=>i>=0);
+ if(candidates.length!==1)return null;
+ const owner=candidates[0],source=holdings[owner],destination=holdings[1-owner];
+ if(d.success_conditions?.relative===true&&[1,3].includes(d.success_conditions.front_seat)&&d.success_conditions.front_seat!==(2*owner+1)%4)return null;
+ const title=String(d.advice||d.title||d.teaching?.title||'');
+ let rootCandidates=[];
+ const action=String(d.first_action||'').match(/^([NS]):([AKQJT2-9])$/);
+ if(action){
+  const rank=educationalRanks.indexOf(({K:'R',Q:'D',J:'V',T:'10'})[action[2]]||action[2]);
+  if(!source.includes(rank)||(action[1]==='N'?0:1)!==owner)return null;
+  rootCandidates=[rank];
+ }else{
+  const literal=String(d.detail_title||title);
+  const low=/^(?:Partir d’un petit de|Jouer petit (?:depuis|de|vers)|Faire la double impasse en commençant petit vers)\b/i.test(literal)||/^(?:Partir d’un petit de|Jouer petit (?:depuis|de|vers))\b/i.test(title);
+  if(low)rootCandidates=source.filter(r=>r<=5);
+  else{
+   const high=(literal.match(/^(?:Présenter|Tirer|Jouer) (l’As|le Roi|la Dame|le Valet|le 10|le [2-9])(?=\s|[.;,]|$)/i)||[])[1];
+   // Avoid treating an unrecognized editorial prose sentence as a rank.
+   if(high){const rank=educationalNames.indexOf(high);if(source.includes(rank))rootCandidates=[rank];}
+  }
+ }
+ if(!rootCandidates.length)return null;
+ // A complete second-lead table proves the initial card cannot be any
+ // card used again as a lead. If the observations are incomplete, keep
+ // the first-table proof but do not claim a complete second-round plan.
+ const rows=cachedSecondRows(d),expected=new Set();
+ for(const a of defensive)for(const b of defensive)if(a!==b||a===-1&&!missing.length)expected.add(a+'/'+b);
+ let observations=null;
+ if(rows?.length){
+  const pairs=[];
+  let valid=true;
+  for(const row of rows)for(const [a,b] of row.pairs){
+   const reply=replies.get(a);
+   if(!expected.delete(a+'/'+b)||reply===undefined||!own.includes(row.lead[1])||reply===row.lead[1])valid=false;
+   pairs.push({cards:[a,b],reply,lead:row.lead[1]});
+  }
+  if(valid&&!expected.size){
+   const possible=rootCandidates.filter(r=>!pairs.some(p=>p.lead===r));
+   if(!possible.length)return null;
+   rootCandidates=possible;
+   observations=pairs.map(p=>{
+    const winners=[...new Set(rootCandidates.map(r=>Math.max(r,p.cards[0],p.reply,p.cards[1])))];
+    const won=[...new Set(rootCandidates.map(r=>Math.max(r,p.reply)>Math.max(...p.cards)))];
+    const played=rootCandidates.length===1?rootCandidates[0]:null;
+    return {cards:p.cards,winner:winners.length===1?winners[0]:null,won:won.length===1?won[0]:null,played:owner===0?[played,p.reply]:[p.reply,played]};
+   });
+  }
+ }
+ return {owner,holdings,missing,replies,rootCandidates,observations};
+}
+function legacyDefencePhrase(cards,missing){
+ const bits=[];
+ const allSmall=missing.filter(r=>r<=5),small=cards.filter(r=>r>=0&&r<=5);
+ if(cards.includes(-1))bits.push('défausse');
+ const useSmall=small.length>0&&small.length===allSmall.length;
+ const remaining=cards.filter(r=>r>=0&&!(useSmall&&r<=5)).sort((a,b)=>b-a);
+ if(useSmall)bits.push('fournit petit');
+ if(remaining.length)bits.push('fournit '+remaining.map(r=>educationalRanks[r]).join(' ou '));
+ return 'Si le premier adversaire '+bits.join(' ou ');
+}
+function legacyFirstPlan(d,j,w){
+ const source=w.holdings[w.owner],other=w.holdings[1-w.owner],roots=w.rootCandidates,smallest=other[0]??-1,sourceName=[j.north,j.south][w.owner];
+ const low=roots.every(r=>r<=5),root=roots.length===1?roots[0]:null;
+ if(!low&&root===null)return null;
+ // 'Petit' is safe for contiguous source cards; otherwise state the
+ // precise certified rank when known, not all the little cards.
+ const small=source.filter(r=>r<=5),smallEquivalent=small.length&&small.at(-1)-small[0]+1===small.length;
+ const lowLead=root!==null&&!smallEquivalent?'Jouer '+educationalName(root):'Jouer petit';
+ const ambiguous=low&&root===null&&!smallEquivalent;
+ const replyAction=r=>r===-1?'défausser de l’autre main':r===smallest&&r<=5?'fournir la plus petite carte':'mettre '+educationalName(r);
+ const choices=[...new Set(w.replies.values())].sort((a,b)=>a-b);
+ const possibilities=[];
+ function propose(lead,rule,forks=[]){
+  const exceptions=new Map();
+  for(const [card,reply] of w.replies){if(rule(card)===reply)continue;if(!exceptions.has(reply))exceptions.set(reply,[]);exceptions.get(reply).push(card);}
+  const rules=[...exceptions].map(([reply,cards])=>({condition:legacyDefencePhrase(cards,w.missing),action:replyAction(reply),cards,reply}));
+  rules.sort((a,b)=>Math.max(...b.cards)-Math.max(...a.cards));
+  if(![...w.replies].every(([card,reply])=>(rules.find(r=>r.cards.includes(card))?.reply??rule(card))===reply))return;
+  const exact=lead+'.';
+  const score=exact.length+rules.reduce((n,r)=>n+r.condition.length+r.action.length+10,0);
+  possibilities.push({title:exact,rules,score,forks,expected:[...w.replies],ambiguous});
+ }
+ if(low){
+  // A true fork must have a missing rank in each gap. Fourchette means
+  // economical coverage; exceptional responses (including a chicane)
+  // are always spelled out. The fallback is smallest when none can take.
+  const highs=choices.filter(r=>r>=6&&r>Math.max(...roots));
+  for(let i=0;i<highs.length;i++)for(let k=i+1;k<highs.length;k++){
+   const sets=[[highs[i],highs[k]]];
+   for(let h=k+1;h<highs.length;h++)sets.push([highs[i],highs[k],highs[h]]);
+   for(const fork of sets)if(fork.slice(1).every((r,x)=>w.missing.some(m=>m>fork[x]&&m<r))){
+    const name=lowLead+' vers la '+(fork.length===3?'double ':'')+'fourchette '+fork.slice().reverse().map(r=>educationalRanks[r]).join('-')+(fork.length===3?' et couvrir à l’économie':'');
+    propose(name,card=>fork.find(r=>r>card)??smallest,fork);
+   }
+  }
+  for(const r of choices){
+   if(r<6||r<=Math.max(...roots))continue;
+   propose(lowLead+' vers '+educationalName(r),a=>a<r?r:smallest);
+  }
+  // An explicit economic rule is clearer than enumerating every honour
+  // when there is no conventional fork (or the chosen policy is unusual).
+  propose(lowLead+' depuis '+sourceName+(other.length>1?' et fournir la plus petite carte de l’autre main':''),a=>smallest);
+ }else{
+  const canCash=root>=9&&!w.missing.some(r=>r>root)&&(!other.length||other.some(r=>r<root));
+  propose((canCash?'Tirer ':'Présenter ')+educationalName(root)+(smallest>=root?' en fournissant '+educationalName(smallest)+' de l’autre main':''),a=>smallest);
+ }
+ possibilities.sort((a,b)=>a.score-b.score||b.forks.length-a.forks.length);
+ if(!possibilities.length)return null;
+ const chosen=possibilities[0];
+ // A hand which is not rank-equivalent and has an ambiguous root keeps
+ // the legacy broad lead, with the exact reply table visible. Do not
+ // invent a rank or present the ordinary choice as fully specified.
+ if(chosen.ambiguous)chosen.title+=' La carte de départ précise n’est pas détaillée.';
+ return chosen;
+}
+// For a rare objective, prefer the next departure covering the public
+// histories of its winning *certificate* over a frequent but losing
+// illustration. A group certificate is expanded exactly and its total
+// weight, count and orientation are checked before using it. The selected
+// preview is still a predicate solely on the cards already seen.
+function legacyWinningPairs(d,w){
+ const c=d.success_conditions;
+ if(!c||![1,3].includes(c.front_seat)||(!c.groups?.length&&!c.clauses?.length)||!Array.isArray(c.missing)||typeof d.fraction!=='string')return null;
+ const missing=w.missing,m=missing.length;
+ if([...c.missing].sort((a,b)=>a-b).join()!==missing.join()||new Set(c.missing).size!==m||m>10)return null;
+ const low=missing.filter(r=>r<=5),high=missing.filter(r=>r>=6),same=(a,b)=>[...a].sort((x,y)=>x-y).join() === [...b].sort((x,y)=>x-y).join();
+ for(const g of c.groups||[]){
+  if(!Array.isArray(g.high)||new Set(g.high).size!==g.high.length||!g.high.every(r=>high.includes(r))||!Number.isInteger(g.low_count)||g.low_count<0||g.low_count>low.length||g.count!==g.high.length+g.low_count||typeof g.all_low!=='boolean')return null;
+  if(!g.all_low&&(!Array.isArray(g.low_options)||!g.low_options.length||g.low_options.some(x=>!Array.isArray(x)||x.length!==g.low_count||new Set(x).size!==x.length||!x.every(r=>low.includes(r)))))return null;
+ }
+ const validAtom=a=>{
+  if(!a||typeof a.kind!=='string')return false;
+  if(a.kind==='split')return Array.isArray(a.counts)&&a.counts.length===2&&a.counts.every(x=>Number.isInteger(x)&&x>=0)&&a.counts[0]+a.counts[1]===m;
+  if(!['front','back'].includes(a.side))return false;
+  if(a.kind==='position')return missing.includes(a.rank);
+  if(a.kind==='count')return Number.isInteger(a.count)&&a.count>=0&&a.count<=m;
+  if(a.kind==='short')return Array.isArray(a.ranks)&&new Set(a.ranks).size===a.ranks.length&&a.ranks.every(r=>missing.includes(r));
+  return false;
+ };
+ const clauseMode=!!c.clauses?.length;
+ if(clauseMode&&c.clauses.some(x=>!Array.isArray(x)||!x.length||!x.every(validAtom)))return null;
+ if(!clauseMode&&!Number.isInteger(c.world_count))return null;
+ let count=0,weight=0;const pairs=new Set();
+ for(let mask=0;mask<1<<m;mask++){
+  const front=missing.filter((r,i)=>mask>>i&1),back=missing.filter((r,i)=>!(mask>>i&1)),hi=front.filter(r=>r>=6),lo=front.filter(r=>r<=5);
+  const atom=a=>{const h=a.side==='back'?back:front;
+   if(a.kind==='split')return same(a.counts,[front.length,back.length]);
+   if(a.kind==='position')return h.includes(a.rank);
+   if(a.kind==='count')return h.length===a.count;
+   return same(h,a.ranks);
+  };
+  if(clauseMode){if(!c.clauses.some(x=>x.every(atom)))continue;}
+  else{
+   const hits=c.groups.filter(g=>g.count===front.length&&same(hi,g.high)&&lo.length===g.low_count&&(g.all_low||g.low_options.some(x=>same(x,lo))));
+   if(hits.length>1)return null;if(!hits.length)continue;
+  }
+  count++;weight+=safetyChoose(26-m,13-front.length);
+  const [first,last]=c.front_seat===(2*w.owner+1)%4?[front,back]:[back,front];
+  for(const a of first.length?first:[-1])for(const b of last.length?last:[-1])pairs.add(a+'/'+b);
+ }
+ const frac=d.fraction.match(/^(\d+)(?:\/(\d+))?$/);if(!frac||(!clauseMode&&count!==c.world_count)||!count||BigInt(weight)*BigInt(frac[2]||1)!==BigInt(frac[1])*10400600n)return null;
+ return pairs;
+}
+function legacySecondPlan(d,j,w){
+ if(!w.observations?.length)return null;
+ const rows=cachedSecondRows(d);
+ const phrase=(row)=>{
+  const rank=row.lead[1],side=w.holdings.findIndex(h=>h.includes(rank)),associated=w.observations.filter(o=>row.pairs.some(x=>x[0]===o.cards[0]&&x[1]===o.cards[1]));
+  if(side===w.owner&&rank<=5&&w.holdings[side].length===2&&associated.every(o=>o.played[side]!==null&&o.played[side]!==rank))return 'Repartir de la petite carte restante.';
+  return null;
+ };
+ if(rows?.length===1)return {single:phrase(rows[0])||'Jouer '+educationalName(rows[0].lead[1])+'.',rules:null,groups:null};
+ const winning=legacyWinningPairs(d,w);
+ const plan=certifiedSecondPlan(d,j,w.observations,winning);
+ if(!plan)return null;
+ const replacement=new Map();
+ rows.forEach((row,i)=>{const label=phrase(row);if(label&&plan.actions.filter(x=>x===plan.actions[i]).length===1)replacement.set(plan.actions[i],label);});
+ const render=action=>replacement.get(action)||action;
+ if(plan.rules)plan.rules=plan.rules.map(r=>({...r,action:render(r.action)}));
+ if(plan.groups)plan.groups=plan.groups.map(g=>({...g,action:render(g.action)}));
+ if(plan.preview)plan.preview={...plan.preview,action:render(plan.preview.action)};
+ if(plan.groups&&winning?.size){
+  const matches=rows.map((row,i)=>({i,won:row.pairs.filter(p=>winning.has(p.join('/'))).length})).filter(x=>x.won);
+  if(matches.length===1&&matches[0].won===winning.size){
+   // A continuation which serves every winning public history is more
+   // useful than an arbitrary branch. Label it under the stated winning
+   // conditions; do not pretend it applies outside those configurations.
+   plan.preview={condition:'',action:render(plan.actions[matches[0].i]),winningAll:true,preferred:winning.size};
+  }else{
+   const parse=s=>s.split(' / ').map(r=>r==='chicane'?-1:educationalRanks.indexOf(r));
+   for(const g of plan.groups)for(const text of g.conditions){
+    const match=text.match(/^1er adversaire : (.*) ; dernier : (.*)$/);if(!match)continue;
+    const a=parse(match[1]),b=parse(match[2]);
+    const covered=[...winning].filter(p=>{const [x,y]=p.split('/').map(Number);return a.includes(x)&&b.includes(y);}).length;
+    if(!covered||covered<=(plan.preview?.preferred||0))continue;
+    const part=(rs,who)=>{
+     const values=rs.filter(r=>r>=0),small=w.missing.filter(r=>r<=5),showSmall=small.length&&small.every(r=>values.includes(r));
+     const names=[...(showSmall?['petit']:[]),...values.filter(r=>!showSmall||r>5).sort((a,b)=>b-a).map(r=>educationalRanks[r])];
+     const supplied=names.length?'a fourni '+names.join(' / '):'';
+     const alternatives=[rs.includes(-1)?'a défaussé':'',supplied].filter(Boolean);const text=who+' '+alternatives.join(' ou ');return alternatives.length>1?'('+text+')':text;
+    };
+    const condition=part(a,'le premier adversaire')+' et '+part(b,'le dernier');
+    if(condition.length<=110)plan.preview={condition,action:g.action,preferred:covered};
+   }
+   if(!plan.preview?.preferred)plan.preview=null;
+  }
+ }
+ return plan;
 }
 function certifiedFirstReplies(d,j,first,plan){
  // A bare departure is not a full first-trick maneuver. If the exact
@@ -883,6 +1320,14 @@ function omitRoutineSingletonContinuation(first,lines,d,j){
  return [];
 }
 function objectiveAdvice(d,j,target){
+ // The richer teaching format can also arrive on a partial curve without
+ // first_action. Recover it only if the legacy public proof identifies
+ // exactly one lead; this unlocks the existing V73/V74 exact simplifiers.
+ const legacyWitnessForAdvice=!d.first_action||!d.teaching?.target_policy?legacyPublicWitness(d,j):null;
+ if(!d.first_action&&legacyWitnessForAdvice?.rootCandidates.length===1){
+  const rank=legacyWitnessForAdvice.rootCandidates[0];
+  d={...d,first_action:(legacyWitnessForAdvice.owner===0?'N':'S')+':'+'23456789TJQKA'[rank]};
+ }
  const t=d.teaching,hasTeaching=t&&Array.isArray(t.lines)&&t.lines.length;
  let first=hasTeaching?t.title:d.title,lines=(hasTeaching?t.lines.filter(Boolean):[d.continuation].filter(Boolean));
  const observations=t?.target_policy===true?firstRoundTeachingObservations(d,j):null;
@@ -942,28 +1387,45 @@ function objectiveAdvice(d,j,target){
  }
  const special=exactExample||cashExample||probeExample||doubleExample||forcedExample;
  const naturalCash=!special?certifiedNaturalCash(d,j,target):null;
- let certifiedPlan=null;
+ let certifiedPlan=null,legacyFirst=null,legacySingle=null;
  if(naturalCash){first=naturalCash;lines=[];}
- else if(!special){first=simplifyForcingLead(simplifyDoubleFork(simplifyForkLead(omitRoutineFollower(first,d,j),d,j),d,j),d,j);first=simplifyCertifiedTwoCardFork(first,d,j);first=simplifyExactForkResponse(first,d,j,observations);if(!lines.length){const fallback=secondRoundFallback(d,j);if(fallback==='La suite dépend du premier pli : suivre le parcours guidé.')certifiedPlan=certifiedSecondPlan(d,j);if(fallback&&!certifiedPlan)lines=[remainingTeachingSource(fallback,d,j,firstRoundTeachingObservations(d,j))];}}
- if(!special&&!naturalCash)lines=omitRoutineSingletonContinuation(first,lines,d,j);
- const common=!special&&!naturalCash?commonCashRound(d,lines):null;
+ else if(!special&&!t?.target_policy){
+  const w=legacyWitnessForAdvice;legacyFirst=w&&legacyFirstPlan(d,j,w);
+  if(legacyFirst){
+   first=legacyFirst.title;
+   const next=legacySecondPlan(d,j,w);
+   if(next?.single)legacySingle=next.single;
+   else if(next)certifiedPlan=next;
+   // Old continuation can be only one of several proved branches. Keep
+   // it explicitly as a partial detail if the exact table is unavailable.
+   if(!next&&lines.length)lines=lines.map(x=>x.replace(/^Puis\s+/i,''));
+   else lines=[];
+  }
+ }
+ if(!naturalCash&&!special&&!legacyFirst){first=simplifyForcingLead(simplifyDoubleFork(simplifyForkLead(omitRoutineFollower(first,d,j),d,j),d,j),d,j);first=simplifyCertifiedTwoCardFork(first,d,j);first=simplifyExactForkResponse(first,d,j,observations);if(!lines.length){const fallback=secondRoundFallback(d,j);if(fallback==='La suite dépend du premier pli : suivre le parcours guidé.')certifiedPlan=certifiedSecondPlan(d,j);if(fallback&&!certifiedPlan)lines=[remainingTeachingSource(fallback,d,j,firstRoundTeachingObservations(d,j))];}}
+ if(!special&&!naturalCash&&!legacyFirst)lines=omitRoutineSingletonContinuation(first,lines,d,j);
+ const common=!special&&!naturalCash&&!legacyFirst?commonCashRound(d,lines):null;
  const lowerFirst=x=>x.charAt(0).toLowerCase()+x.slice(1);
  const firstLine=cashExample||naturalCash||/^(?:Au premier tour\b|Faire la double impasse\b)/i.test(first)?first:'Au premier tour, '+lowerFirst(first);
  let h=special||!d.success_conditions?reason.length?'<p class="condition-reason"><b>Conditions :</b> '+esc(reason.join(' + '))+'</p>':'':conditionHTML(d.success_conditions);
  if(!h&&d.percent!==100)h='<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>';
  h+='<div class="advice objective-advice"><p>'+esc(t?.target_policy===true?conciseTeachingAction(firstLine):firstLine)+'</p>';
- if(certifiedPlan){
-  const replies=certifiedFirstReplies(d,j,first,certifiedPlan);
+ if(legacyFirst?.rules.length)h+='<ul class="suites-list">'+legacyFirst.rules.map(r=>'<li>'+esc(r.condition+' : '+r.action+'.')+'</li>').join('')+'</ul>';
+ if(legacySingle)h+='<p class="advice-round">Au deuxième tour, '+esc(lowerFirst(legacySingle))+'</p><p>Le pli par pli détaille ensuite la carte à fournir.</p>';
+ else if(certifiedPlan){
+  const replies=legacyFirst?[]:certifiedFirstReplies(d,j,first,certifiedPlan);
   if(replies.length)h+='<ul class="suites-list">'+replies.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';
   if(certifiedPlan.rules)h+='<div class="advice-round"><p>Au deuxième tour, choisir le départ selon le premier pli'+(certifiedPlan.rules.length>2?' (dans cet ordre)':'')+' :</p><ul class="suites-list">'+certifiedPlan.rules.map(r=>'<li>'+esc((r.condition==='Sinon'?'Sinon':'Si '+r.condition)+' : '+lowerFirst(r.action))+'</li>').join('')+'</ul></div>';
   else {
-   h+='<p class="advice-round">Au deuxième tour, '+(certifiedPlan.preview?esc('si '+certifiedPlan.preview.condition+', '+lowerFirst(certifiedPlan.preview.action)):'choisir le départ selon les cartes du premier pli.')+'</p>';
+   h+='<p class="advice-round">Au deuxième tour, '+(certifiedPlan.preview?.winningAll?esc(lowerFirst(certifiedPlan.preview.action).replace(/\.$/,'')+' dans les configurations gagnantes ci-dessus.'):certifiedPlan.preview?esc((legacyFirst?'par exemple, ':'')+'si '+certifiedPlan.preview.condition+', '+lowerFirst(certifiedPlan.preview.action)):'choisir le départ selon les cartes du premier pli.')+'</p>';
    h+='<details class="advice-round"><summary>Tous les départs du deuxième tour</summary><ul class="suites-list">'+certifiedPlan.groups.map(g=>'<li><b>'+esc(g.action)+'</b><ul class="suites-list nested-suites">'+g.conditions.map(c=>'<li>'+esc(c)+'</li>').join('')+'</ul></li>').join('')+'</ul></details>';
   }
   h+='<p>Le pli par pli détaille ensuite les cartes à fournir.</p>';
  }else if(common){
   h+='<p class="advice-round">Au deuxième tour, '+esc(lowerFirst(common.second))+'</p>';
   if(common.third.length)h+='<details class="advice-round"><summary>Au troisième tour, selon le premier pli (premier cas applicable)</summary><ul class="suites-list">'+common.third.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul></details>';
+ }else if(legacyFirst){
+  if(lines.length)h+='<div class="advice-round"><p>Au deuxième tour, indication partielle :</p><ul class="suites-list">'+lines.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul><p>Les autres cas se jouent dans le parcours pli par pli.</p></div>';
  }else if(lines.length>1){
   h+='<div class="advice-round"><p>Au deuxième tour, selon le premier pli'+(exactExample||lines.length===2&&/^Sinon\b/.test(lines[1])?'':' (dans cet ordre)')+' :</p><ul class="suites-list">'+lines.map(line=>'<li>'+teachingLineHTML(line,t?.target_policy===true,observations)+'</li>').join('')+'</ul></div>';
  }else if(lines.length){

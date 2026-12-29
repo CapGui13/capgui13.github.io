@@ -327,3 +327,16 @@ probabilité lorsqu'elle est certifiée. Comparateur : ne plus répéter
 pourcentage affiché, tout en gardant l'exemple concret et les plages
 utiles. [AUDIT_V74.md](AUDIT_V74.md) détaille les preuves, la recette et les
 limites. Moteur mathématique, archive et compatibilité des caches inchangés.
+
+## Révision V75 — couverture des anciennes projections et conditions groupées
+
+Correction du défaut reproduit par RV9x/xx : la voie partielle et les
+anciennes formulations complètes disposent maintenant d'une projection
+certifiée des réponses et départs, sans exiger une nouvelle donnée
+numérique ni invalidation du cache. Les conditions groupées sont
+résumées par un succès exact, son complément de l'échec, ou une
+information nécessaire/suffisante clairement désignée. Les détails
+restent disponibles. [AUDIT_V75.md](AUDIT_V75.md) donne les preuves
+et les limites de la recette 71 combinaisons / 123 objectifs, dont
+72 anciennes lignes et 42 occurrences de certificats groupés.
+Aucun moteur ni archive de calcul modifié.
