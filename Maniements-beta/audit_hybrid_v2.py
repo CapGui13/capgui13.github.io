@@ -14,7 +14,7 @@ if __name__=='__main__':
  for x in cases:print(json.dumps(run(x),ensure_ascii=False),flush=True)
  # Numeric attacks and orientation mismatch may never be persisted.
  x=next(x for x in cases if x['n']=='AK92' and x['s']=='T43');seed={'layouts':x['layouts'],'result':x['targets']}
- for mode in ('score','world','duplicate','target','hand','guarantee','denom','incomplete'):
+ for mode in ('score','world','duplicate','target','hand','guarantee','denom','incomplete','lead-score','lead-missing','lead-seat','lead-duplicate'):
   z=copy.deepcopy(seed)
   if mode=='score':z['result'][0]['score']-=1
   if mode=='world':z['layouts'][0]['weight']+=1
@@ -24,5 +24,9 @@ if __name__=='__main__':
   if mode=='guarantee':z['result'][0]['guarantee'][0]=99
   if mode=='denom':z['result'][0]['total']-=1
   if mode=='incomplete':z['result'].pop()
+  if mode=='lead-score':z['result'][0]['leads'][0]['score']=z['result'][0]['total']+1
+  if mode=='lead-missing':z['result'][0]['leads'].pop()
+  if mode=='lead-seat':z['result'][0]['leads'][0]['seat']='West'
+  if mode=='lead-duplicate':z['result'][0]['leads'].append(z['result'][0]['leads'][0])
   assert run(x,z)['fallback'],mode
- print('PASS 8 corrupt payloads not cached',flush=True)
+ print('PASS 12 corrupt payloads not cached',flush=True)

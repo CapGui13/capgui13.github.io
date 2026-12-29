@@ -395,3 +395,8 @@ Copie de test du prototype V82 : `/Maniements-beta/`. Stockage local, IndexedDB 
 ## Bêta hybride 2 (29/12/2026)
 
 Réutilisation des masques Rust pour la rédaction exacte, sans refaire toute l’optimisation. Voir `AUDIT_HYBRIDE_V2.md`. La V82 normale est intacte.
+
+
+## Bêta hybride 3 (29/12/2026)
+
+Accélération de la rédaction exacte, recherche conjointe bornée de masques alternatifs, et probabilités de tous les départs disponibles immédiatement. Voir `AUDIT_HYBRIDE_V3.md`. Version normale intacte.
