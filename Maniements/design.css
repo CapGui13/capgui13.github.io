@@ -429,3 +429,5 @@ html{scrollbar-gutter:stable}
 #scanresult .scan-objective p b{color:var(--text)}
 #scanresult .scan-objective .spot-effect{padding-left:9px}
 @media(max-width:600px){.interactive-table{grid-template-areas:"north north north" "west trick east" "south south south" ". undo undo"}#scanresult .scan-objective p{font-size:.77rem}}
+
+.hybrid-wait {display:grid;justify-items:center;gap:12px;padding:22px;color:var(--text);font-size:.92rem}.hybrid-wait .work-progress{width:min(100%,220px);margin:0 auto}

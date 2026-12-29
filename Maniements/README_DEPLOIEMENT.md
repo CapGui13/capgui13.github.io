@@ -385,3 +385,22 @@ Projection des deux premiers tours depuis le certificat propre au maniement reco
 ## Révision V82 — référence minimale et note tactique
 
 Les x utilisent les plus petites cartes disponibles ; cache générique versionné, cache concret inchangé. Pour AR9x/10xx, note conditionnelle sur le 7 et la chute du 8, et une ligne plus simple certifiée pour les 20 réalisations à 578/805. [AUDIT_V82.md](AUDIT_V82.md).
+
+
+## Bêta hybride isolée (29/12/2026)
+
+Copie de test du prototype V82 : `/Maniements-beta/`. Stockage local, IndexedDB et service worker isolés de la version publique. Aucun changement de moteur ni de règles de jeu.
+
+
+## Bêta hybride 2 (29/12/2026)
+
+Réutilisation des masques Rust pour la rédaction exacte, sans refaire toute l’optimisation. Voir `AUDIT_HYBRIDE_V2.md`. La V82 normale est intacte.
+
+
+## Bêta hybride 3 (29/12/2026)
+
+Accélération de la rédaction exacte, recherche conjointe bornée de masques alternatifs, et probabilités de tous les départs disponibles immédiatement. Voir `AUDIT_HYBRIDE_V3.md`. Version normale intacte.
+
+## Révision V83 — moteur hybride en production (29/12/2026)
+
+Intégration de la bêta 3 validée ; mêmes conventions du moteur, stockage normal conservé, repli intégral sur le solveur historique si certificat incomplet. Voir AUDIT_V83.md.

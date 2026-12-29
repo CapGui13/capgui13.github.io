@@ -9,6 +9,10 @@ RANKS='23456789TJQKA'
 FULL=(1<<13)-1
 class ComplexityLimit(RuntimeError): pass
 class Cancelled(RuntimeError): pass
+class SeedExpired(RuntimeError): pass
+_seed_deadline=None
+def seed_budget():
+ if _seed_deadline is not None and perf_counter()>_seed_deadline:raise SeedExpired()
 
 def rankbits(mask):
  while mask:
@@ -1297,26 +1301,41 @@ def second_round_rules(W,eng):
   return sum(bool(left&am) for am in act_masks.values())
  @lru_cache(maxsize=40000)
  def search(left,depth):
+  seed_budget()
   count=action_count(left)
   if count==1:
    act,_=by_row[(left&-left).bit_length()-1]
    return (('Sinon',act),)
   if depth<=1 or count>depth:return None
-  best=None;choices={}
+  best=None;best_key=None;choices={}
   for mask,label in masks.items():
    hit=left&mask
    if not hit or hit==left:continue
    act,am=by_row[(hit&-hit).bit_length()-1]
    if hit&am==hit and (hit not in choices or len(label)<len(choices[hit][0])):choices[hit]=label,act
+  # A larger homogeneous hit with the same action and no longer label
+  # dominates a smaller hit: deleting more already-correct observations
+  # cannot invalidate any later rule. Prefer the already earlier candidate.
+  maximal=defaultdict(list)
   for hit,(label,act) in sorted(choices.items(),key=lambda z:(-z[0].bit_count(),len(z[1][0]))):
+   length=len(label)
+   if any(hit&large==hit and cost<=length for large,cost in maximal[act]):continue
+   maximal[act].append((hit,length))
    remaining=left^hit
-   if best is not None and 1+action_count(remaining)>len(best):continue
-   rest=search(remaining,depth-1)
+   if best_key is not None and 1+action_count(remaining)>best_key[0]:continue
+   capacity=min(depth-1,best_key[0]-1) if best_key else depth-1
+   rest=search(remaining,capacity)
    if not rest:continue
-   option=(('Si '+label,act),)+rest
-   if best is None or (len(option),sum(len(a)+len(b) for a,b in option))<(len(best),sum(len(a)+len(b) for a,b in best)):best=option
+   option=(('Si '+label,act),)+rest;key=(len(option),sum(len(a)+len(b) for a,b in option))
+   if best_key is None or key<best_key:best=option;best_key=key
   return best
- out=search(bits,5)
+ # Search the shortest feasible decision list first. A solution of length
+ # k can never be beaten by a longer list; all k-rule candidates retain
+ # the original label-length tie-break and stable order.
+ out=None
+ for depth in range(action_count(bits),6):
+  out=search(bits,depth)
+  if out:break
  if not out:return []
  merged=[]
  for cond,act in out:
@@ -1647,27 +1666,38 @@ def teaching_conditions(records,missing):
   if not rest:
    label=' ou '.join(labels)
    if am not in masks or len(label)<len(masks[am]):masks[am]=label
- @lru_cache(maxsize=2500)
+ # Each rule can account for only one distinct action. This exact lower
+ # bound cuts impossible recursive covers without changing the existing
+ # 24-candidate order, objective, tie-break or coverage verification.
+ by_row=[(r[2],act_masks[r[2]]) for r in records]
+ @lru_cache(maxsize=12000)
+ def action_count(left):return sum(bool(left&am) for am in act_masks.values())
+ @lru_cache(maxsize=12000)
  def search(left,depth):
-  for a,m in act_masks.items():
-   if left&m==left:return (('Sinon',a),)
-  if depth<=1:return None
+  seed_budget()
+  count=action_count(left)
+  if count==1:return (('Sinon',by_row[(left&-left).bit_length()-1][0]),)
+  if depth<=1 or count>depth:return None
   opts={}
   for m,label in masks.items():
    hit=left&m
    if not hit or hit==left:continue
-   for a,am in act_masks.items():
-    if hit&am==hit:
-     if hit not in opts or len(label)<len(opts[hit][0]):opts[hit]=(label,a)
-     break
-  best=None
+   a,am=by_row[(hit&-hit).bit_length()-1]
+   if hit&am==hit and (hit not in opts or len(label)<len(opts[hit][0])):opts[hit]=(label,a)
+  best=None;best_key=None
   for hit,(label,a) in sorted(opts.items(),key=lambda z:(-z[0].bit_count(),len(z[1][0])))[:24]:
-   rest=search(left^hit,depth-1)
+   remaining=left^hit
+   if best is not None and 1+action_count(remaining)>best_key[0]:continue
+   capacity=min(depth-1,best_key[0]-1) if best_key else depth-1
+   rest=search(remaining,capacity)
    if rest:
-    cand=(('Si '+label,a),)+rest
-    if best is None or (len(cand),sum(len(c)+len(a[1]) for c,a in cand))<(len(best),sum(len(c)+len(a[1]) for c,a in best)):best=cand
+    cand=(('Si '+label,a),)+rest;key=(len(cand),sum(len(c)+len(p[1]) for c,p in cand))
+    if best_key is None or key<best_key:best=cand;best_key=key
   return best
- rules=search(allbits,4)
+ rules=None
+ for depth in range(action_count(allbits),5):
+  rules=search(allbits,depth)
+  if rules:break
  # Re-run the exact coverage invariant before returning human-readable text.
  if not rules:return []
  left=allbits
@@ -3221,6 +3251,7 @@ class Dictionary:
   with self.connect() as c:
    full=c.execute('select payload from results where key=?',(key,)).fetchone()
    saved=c.execute('select payload from results where key=?',(cachekey,)).fetchone()
+   seeded=c.execute('select payload from results where key=?',(VERSION+'|targets|'+a+'|'+b,)).fetchone()
   known=direct or (json.loads(full[0]) if full else {})
   if known.get('root_actions'):
    return rotated({'root_actions':known['root_actions'],'exact':True},flip)
@@ -3229,6 +3260,12 @@ class Dictionary:
   moves=list(e.decl_moves(e.root));M=e.M;D=e.denom
   targets=sorted(set(t for t in targets if 1<=t<=M))
   prev=json.loads(saved[0]) if saved else {}
+  if seeded:
+   cached=json.loads(seeded[0]);fast=cached.get('root_actions',{}) if cached.get('hybrid_seed') else {}
+   for action,values in fast.items():
+    existing=prev.get(action,[None]*(M+1))
+    if len(existing)!=M+1:existing=[None]*(M+1)
+    prev[action]=[old if old is not None else new for old,new in zip(existing,values)]
   rows={}
   for seat,r,group in moves:
    k=[('N' if seat==0 else 'S')+':'+RANKS[rr] for rr in group]
@@ -3547,6 +3584,192 @@ _cache=WebCache();_dict=Dictionary(_cache)
 def cache_restore(text):_cache.restore(text)
 def cache_export():return _cache.export()
 
+# Beta V2: independently expand and verify the Rust target certificates.
+# Only successful, fully rendered objectives with the strongest possible
+# lower guarantee enter the ordinary beta cache. Mean remains opt-in.
+def rust_seed_masks(a,b,seed,original):
+ if not isinstance(seed,dict) or not isinstance(seed.get('layouts'),list) or not isinstance(seed.get('result'),list):raise ValueError('Preuve Rust absente.')
+ e=JointSolver(a,b,max_seconds=1.6,max_states=350000)
+ n,s=original;flip=(n,s)!=(a,b)
+ if flip and (s,n)!=(a,b):raise ValueError('Teneurs incompatibles.')
+ rows=seed['result'];layouts=seed['layouts']
+ if len(rows)!=e.M or not 1<=len(layouts)<=256:raise ValueError('Preuve Rust incomplète.')
+ parts=[];seen=0;missing=sorted(RANKS[r] for r in e.mr)
+ for layout in layouts:
+  groups=layout['west']
+  if not isinstance(groups,list) or sorted(''.join(g[0] for g in groups))!=missing:raise ValueError('Classes de cartes invalides.')
+  chunks=[]
+  for cards,count in groups:
+   if not isinstance(cards,str) or not cards or type(count) is not int or not 0<=count<=len(cards):raise ValueError('Classe invalide.')
+   chunks.append([sum(1<<e.mr.index(RANKS.index(c)) for c in choice) for choice in itertools.combinations(cards,count)])
+  group=0
+  for values in itertools.product(*chunks):
+   world=sum(values)
+   if flip:world=(e.N-1)^world
+   group|=1<<world
+  if seen&group or type(layout['weight']) is not int or e.weight(group)!=layout['weight']:raise ValueError('Pondération invalide.')
+  seen|=group;parts.append(group)
+ if seen!=e.all:raise ValueError('Allocations manquantes.')
+ masks={};last=e.denom
+ for t,row in enumerate(rows,1):
+  if row.get('interrupted') or row.get('north')!=n or row.get('south')!=s or row.get('target')!=t or row.get('total')!=e.denom or type(row.get('score')) is not int or not 0<=row['score']<=last:raise ValueError('Objectif invalide.')
+  g=row.get('guarantee')
+  if not isinstance(g,list) or len(g)!=len(parts) or any(type(x) is not int or x not in (0,t) for x in g):raise ValueError('Masque invalide.')
+  mask=sum(x for x,v in zip(parts,g) if v==t)
+  if e.weight(mask)!=row['score']:raise ValueError('Probabilité incompatible.')
+  masks[t]=mask;last=row['score']
+ return e,masks
+
+def seed_root_actions(e,seed,original,flip):
+ # Rust already solved every opening independently for each objective.
+ # Verify the full legal-card partition, exact bounds, and monotonicity;
+ # never infer a mean from independent thresholds.
+ n,s=original;hands={'North':set(n),'South':set(s)}
+ keys={('N' if seat=='North' else 'S')+':'+c for seat,cards in hands.items() for c in cards}
+ ans={key:[None]*(e.M+1) for key in sorted(keys,key=lambda k:(k[0],RANKS.index(k[2])))}
+ prev={key:e.denom for key in keys}
+ for t,row in enumerate(seed['result'],1):
+  leads=row.get('leads');covered=set()
+  if not isinstance(leads,list) or not leads:raise ValueError('Départs Rust absents.')
+  scores=[]
+  for lead in leads:
+   seat=lead.get('seat');cards=lead.get('cards');score=lead.get('score')
+   if seat not in hands or not isinstance(cards,str) or not cards or type(score) is not int or not 0<=score<=row['score']:raise ValueError('Départ Rust invalide.')
+   for c in cards:
+    key=('N' if seat=='North' else 'S')+':'+c
+    if c not in hands[seat] or key in covered or score>prev[key]:raise ValueError('Partition des départs invalide.')
+    covered.add(key);prev[key]=score;ans[key][t]=str(Fraction(score,e.denom))
+   scores.append(score)
+  if covered!=keys or max(scores)!=row['score']:raise ValueError('Départs incomplets.')
+ # The saved cache is canonical; normal response rotation restores input.
+ return {flip_action(k) if flip else k:v for k,v in ans.items()}
+
+def seed_joint_target(e,t,g,score,mask,state):
+ # Rust already certified the unrestricted upper score. Search only for a
+ # different optimal upper mask compatible with the immutable lower level.
+ lower=e.all<<((g-1)*e.N);shift=(t-1)*e.N
+ def feasible(q):return e.joint(state,lower|(q<<shift))
+ if feasible(mask):return mask
+ possible=0
+ for j in range(e.N):
+  e.check_budget();seed_budget()
+  if feasible(1<<j):possible|=1<<j
+ if e.weight(possible)<score:return None
+ cores=[];sym=CoreSymmetry(e.mr,e.N)
+ while True:
+  e.check_budget();seed_budget()
+  excluded=e.cover_solver(cores,e.weights,e.check_budget)
+  assert not excluded&~possible
+  q=possible^excluded
+  if e.weight(q)<score:return None # exact upper bound under all learned cores
+  if feasible(q):
+   assert e.weight(q)==score # a larger value contradicts the Rust bound
+   return q
+  # Infeasibility under the fixed lower obligation. Any admissible upper
+  # mask must omit one of the worlds in this projected conflict.
+  conflict=e.conflict_joint(state,lower|(q<<shift));core=(conflict>>shift)&e.all
+  assert core and core&q==core and not feasible(core)
+  core=shrink_core(core,feasible,e.check_budget);assert core and not feasible(core)
+  # The lower obligation covers ALL worlds, hence missing-rank symmetry
+  # remains valid for these projected upper conflicts.
+  fresh=sym.expand(core,e.check_budget) if e.N>=32 else [core]
+  assert fresh and all(not c&~possible for c in fresh)
+  cores.extend(fresh)
+
+def complete_seed_safety(n,s,rows,masks,root_actions,intrinsic,gmax,stale=lambda:False):
+ global _seed_deadline
+ # Preserve the fast single-mask proof whenever it already attains the
+ # maximum lower guarantee. On a failure, test EVERY stronger lower level:
+ # only a completed infeasibility bound permits stepping down a level.
+ if gmax<=intrinsic:return True
+ seed_budget()
+ # The prose and probabilities already exist. Give only the uncommon
+ # unresolved two-threshold proof a short additional budget instead of
+ # starting an entire second solve. The ordinary path is unchanged.
+ if any(0<row['percent']<100 and row.get('safety',{}).get('guaranteed',intrinsic)<gmax for row in rows):_seed_deadline+=.8
+ e=None
+ for row in rows:
+  if not 0<row['percent']<100:continue
+  known=row.get('safety',{}).get('guaranteed',intrinsic)
+  if known==gmax:continue
+  if e is None:e=JointSolver(n,s,max_seconds=max(.01,_seed_deadline-perf_counter()),max_states=350000,cancelled=stale)
+  t=row['target'];mask=int(masks[str(t)]);score=int(Fraction(row['fraction'])*e.denom)
+  for g in range(gmax,max(intrinsic,known),-1):
+   seed_budget()
+   candidate=None
+   # An optimal joint line must start with an opening that is itself
+   # optimal for the upper goal and independently guarantees the lower
+   # level. The exact root-action table eliminates all other moves.
+   for seat,r,grp in safety_order(e,row,g):
+    leads=root_actions[safety_action(seat,r)]
+    if leads[t]!=row['fraction'] or leads[g]!='1':continue
+    st,gain=e.advance(e.root,seat,r);assert not gain
+    alt=seed_joint_target(e,t,g,score,mask,st)
+    if alt is None:continue
+    need=(e.all<<((g-1)*e.N))|(alt<<((t-1)*e.N))
+    assert e.joint(st,need)
+    candidate=make_safety(e,t,g,alt,seat,r)
+    if safety_special(e,t,g)==seat and r<=5:
+     forced=special_safety_replies(e,need,seat,r)
+     if forced is not None:candidate['forced_replies']=forced
+    break
+   if candidate is not None:row['safety']=candidate;break
+  # These bounds have now also ruled out every better safety threshold.
+  row['safety_checked']=SAFETY_VERSION;row['safety_bound']=gmax
+ return True
+
+def rust_seed_query(dictionary,n,s,seed,stale=lambda:False):
+ global _seed_deadline
+ _seed_deadline=perf_counter()+1.6
+ try:return _rust_seed_query(dictionary,n,s,seed,stale)
+ except SeedExpired:return None
+ finally:_seed_deadline=None
+
+def _rust_seed_query(dictionary,n,s,seed,stale=lambda:False):
+ examples,generic=materialize(n,s);original=examples[0];a,b,flip=canonical(*original)
+ key=VERSION+'|targets|'+a+'|'+b
+ # Never overwrite previously proved full results, or the safety certificates
+ # of a previous native calculation. Existing results keep their own guides.
+ for k in (VERSION+'|'+a+'|'+b,key,key+'|partial'):
+  with dictionary.connect() as c:item=c.execute('select payload from results where key=?',(k,)).fetchone()
+  if item:return None
+ if trivial_result(a,b) is not None:return None
+ e,masks=rust_seed_masks(a,b,seed,original)
+ root_actions=seed_root_actions(e,seed,original,flip)
+ natural=natural_cash_guarantee(e.n,e.s);intrinsic=intrinsic_master_tricks(e.n,e.s,e.m)
+ gmax=max((t for t,mask in masks.items() if mask==e.all),default=0)
+ # Bounds are shared over the whole operation, not renewed per objective.
+ # No publication if the certificate is incomplete or a renderer times out.
+ start=perf_counter();e.deadline=start+1.6;e.cancelled=stale
+ rows=[];proofs={str(t):str(mask) for t,mask in masks.items()}
+ for t,mask in sorted(masks.items(),reverse=True):
+  if stale():raise Cancelled()
+  e.check_budget()
+  p=Fraction(e.weight(mask),e.denom);row={'target':t,'percent':100*float(p),'fraction':str(p)};rows.append(row)
+  if not p or (p==1 and t<=natural):continue
+  need=mask<<((t-1)*e.N)
+  if not e.joint(e.root,need):raise ValueError('Témoin non réalisable.')
+  w=e.witness_joint(need,max_depth=12);d=describe_joint(w,e,t)
+  if not d.get('title') or not valid_witness_first_action(d.get('first_action')):raise ValueError('Conseil non abouti.')
+  row.update(advice=d['title'],continuation=d['continuation'],detail_title=d['detail_title'],detail_continuation=d['detail_continuation'],first_replies=d['first_replies'],suites=d['suites'],teaching=d.get('teaching'),witness_first_action=d['first_action'])
+  if 0<p<1:
+   attach_success_description(row,e,condition_context(w,e,t))
+   if not row.get('success_conditions'):raise ValueError('Condition non aboutie.')
+  e.check_budget()
+ # The old engine chooses a potentially different optimal mask to secure
+ # additional lower tricks. Accept this fast path only if its upper target
+ # can also protect the strongest possible LOWER threshold in every case.
+ partial_safety(a,b,rows,proofs,stale)
+ complete_seed_safety(a,b,rows,proofs,root_actions,intrinsic,gmax,stale)
+ seed_budget()
+ if perf_counter()-start>2.4:return None
+ ans={'partial':True,'curve':rows,'north':french(a),'south':french(b),'exact':True,'hybrid_seed':True,'root_actions':root_actions}
+ with dictionary.connect() as c:
+  c.execute('insert or replace into results values (?,?)',(key+'|proofs',json.dumps(proofs)))
+  c.execute('insert or replace into results values (?,?)',(key,json.dumps(ans,ensure_ascii=False)))
+ result=rotated(ans,flip);result['pattern']={'generic':generic,'tested':1,'total':len(examples),'difference':False,'invariant':len(examples)==1}
+ return result
+
 def web_call(raw,emit=None):
  """Validated message dispatch; no Python supplied by the UI is evaluated."""
  try:
@@ -3556,6 +3779,16 @@ def web_call(raw,emit=None):
   def progress(data):
    if emit:emit(json.dumps(data,ensure_ascii=False),cache_export())
   if action=='combination':out=_dict.query(n,s,bool(q.get('deep')),stale,progress)
+  elif action=='hybrid-seed':
+   try:out=rust_seed_query(_dict,n,s,q.get('seed'),stale)
+   except (ComplexityLimit,AssertionError,ValueError,TypeError,KeyError,IndexError,StopIteration,AttributeError):out=None
+   if out is None:return json.dumps({'status':409,'body':{'fallback':True}},ensure_ascii=False)
+  elif action=='hybrid-reject':
+   a,b,_=canonical(*materialize(n,s)[0][0]);key=VERSION+'|targets|'+a+'|'+b
+   saved=_cache.data.get(key)
+   if saved and json.loads(saved).get('hybrid_seed') is True:
+    for suffix in ('','|proofs'):_cache.data.pop(key+suffix,None)
+   out={'ok':True}
   elif action=='vacancies':
    target=q.get('target');v=q.get('vacancies')
    if type(target) is not int or not isinstance(v,list) or len(v)!=2 or any(type(x) is not int or not 0<=x<=13 for x in v):raise ValueError('Places vacantes invalides.')
