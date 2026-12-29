@@ -1,0 +1,29 @@
+/* Source commune des valeurs visuelles QPJB / Entraînement.
+   Les composants spécifiques au bridge restent dans leurs styles respectifs. */
+:root{
+ --qpjb-violet:#5e259d;
+ --qpjb-violet-dark:#40166d;
+ --qpjb-violet-medium:#7139aa;
+ --qpjb-violet-light:#9470c1;
+ --qpjb-page-light:#f4effa;
+ --qpjb-card-light:#ffffff;
+ --qpjb-border-light:#dcd0ec;
+ --qpjb-text-light:#261b33;
+ --qpjb-page-dark:#211d27;
+ --qpjb-card-dark:#2e2637;
+ --qpjb-border-dark:#4b4058;
+ --qpjb-text-dark:#f6f0fc;
+ --qpjb-font-text:'Source Serif 4',Georgia,serif;
+ --qpjb-font-ui:'Exo 2',system-ui,sans-serif;
+ --qpjb-radius:11px;
+ /* V2 — géométrie commune, sans changer les teintes du bridge. */
+ --qpjb-card-radius:16px;
+ --qpjb-control-radius:12px;
+ --qpjb-control-height:44px;
+ --qpjb-component-gap:12px;
+ --qpjb-focus-outline:#b699dc;
+ --qpjb-card-stroke-dark:#635071;
+ --qpjb-card-stroke-light:#ddd0ec;
+ --qpjb-fade-easing:cubic-bezier(.22,1,.36,1);
+}
+
