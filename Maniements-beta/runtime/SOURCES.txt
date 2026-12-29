@@ -1,0 +1,7 @@
+Pyodide 0.27.7 unmodified, obtained from official npm package pyodide@0.27.7. License MPL-2.0.
+Corresponding source: https://github.com/pyodide/pyodide/tree/0.27.7
+Release: https://github.com/pyodide/pyodide/releases/tag/0.27.7
+CPython and Emscripten licenses are included alongside this runtime. Other bundled dependencies: consult the upstream license/notice files and corresponding source in the pinned release. No external wheels loaded.
+Official npm tarball SHA-256: 89d5d952675eb08e11286e52c7238f1248ce71726e896db9703e73bef23dc343
+CPython v3.12.7 corresponding source and license: https://github.com/python/cpython/tree/v3.12.7 ; https://github.com/python/cpython/blob/v3.12.7/LICENSE
+Emscripten 3.1.58 corresponding source and license: https://github.com/emscripten-core/emscripten/tree/3.1.58 ; https://github.com/emscripten-core/emscripten/blob/3.1.58/LICENSE
