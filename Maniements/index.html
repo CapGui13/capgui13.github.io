@@ -2390,6 +2390,32 @@ function scheduleGuideWarm(j,my){
  };
  guideWarmTimer=setTimeout(prepare,400);
 }
+// A guide session is tied to one immutable concrete hand, goal, safety
+// certificate and vacant-place hypothesis. Revisit exact public histories
+// instantly; do not retain timeouts, missing certificates or partial values.
+// The bounded in-memory cache is thrown away on close or input changes.
+function guideMemoKey(g){return JSON.stringify(g.observed);}
+function cacheableGuide(g,j,key){
+ if(!j?.interactive||!Array.isArray(j.history)||JSON.stringify(j.history)!==key||
+    !Array.isArray(j.choices)||!['declarer','defender','finished'].includes(j.phase))return false;
+ if(g.safety&&!['available','achieved','lost','alternate'].includes(j.safety_status))return false;
+ if(j.phase==='finished')return j.finished===true;
+ const exact=f=>{
+  if(typeof f!=='string'||!/^\d{1,20}(?:\/[1-9]\d{0,19})?$/.test(f))return false;
+  const [n,d=1n]=f.split('/').map(BigInt);return g.target===0||n<=d;
+ };
+ if(j.phase==='defender')return g.target===0||exact(j.best_fraction);
+ return j.complete===true&&exact(j.best_fraction)&&j.choices.length>0&&
+  j.choices.every(c=>exact(c.fraction)&&['optimal','worse'].includes(c.quality));
+}
+function rememberedGuide(g,key){
+ const hit=g.memo.get(key);if(!hit)return null;g.memo.delete(key);g.memo.set(key,hit);return hit;
+}
+function rememberExactGuide(g,key,j){
+ if(!cacheableGuide(g,j,key))return;
+ g.memo.delete(key);g.memo.set(key,j);
+ if(g.memo.size>64)g.memo.delete(g.memo.keys().next().value);
+}
 async function getGuideResponse(g){
  if(!g.observed.length&&g.rootResult)return {ok:true,j:g.rootResult};
  // A speculative request is used only for the identical public initial state
@@ -2454,7 +2480,7 @@ async function beginGuide(j,target,origin){
  if(guideState&&guideState.n===j.north&&guideState.s===j.south&&guideState.target===target&&!!guideState.safety===safety&&String(guideState.vacancies||null)===String(vacancies)&&guideState.origin===origin){closeGuide(guideState,false);return;}
  if(guideState)closeGuide(guideState,false);
  stopDepartureWork();stopRootMetadata();stopBackgroundComparison();clearTimeout(guideWarmTimer);
- const g={n:j.north,s:j.south,target,safety,guaranteed,vacancies,observed:[],confirmed:[],origin,goalPanel:origin.closest('.objective-goal')?.dataset.goal,request:0,last:null};
+ const g={n:j.north,s:j.south,target,safety,guaranteed,vacancies,observed:[],confirmed:[],origin,goalPanel:origin.closest('.objective-goal')?.dataset.goal,request:0,last:null,memo:new Map()};
  g.rootResult=initialGuideFromRoot(j,g);
  const saved=guideResumes.get(resumeGuideKey(g));if(saved){g.observed=saved.observed.map(x=>[...x]);g.confirmed=saved.confirmed.map(x=>[...x]);g.last=saved.last;g.resumeScroll=saved.scrollTop;}
  guideState=g;if(guideWarm?.key!==guideKey(g))guideWarm=null;const box=placeGuideBox(origin);syncGuideButtons();
@@ -2577,11 +2603,12 @@ function guidePreview(g){
 }
 async function guideMove(){
  const box=out.querySelector('#guidebox'),g=guideState;if(!box||!g)return;const request=++g.request;
- if(!g.observed.length&&g.rootResult){g.last=g.rootResult;g.confirmed=[];renderGuideModal(box,g,g.last);(box.querySelector('.observed-card:not(:disabled)')||box.querySelector('#closeGuide'))?.focus({preventScroll:true});return;}
+ const key=guideMemoKey(g),hit=(!g.observed.length&&g.rootResult)||rememberedGuide(g,key);
+ if(hit){g.last=hit;g.confirmed=g.observed.map(x=>[...x]);renderGuideModal(box,g,hit);(box.querySelector('.observed-card:not(:disabled)')||box.querySelector('#undoGuide:not(:disabled)')||box.querySelector('#closeGuide'))?.focus({preventScroll:true});return;}
  renderGuideModal(box,g,guidePreview(g),'',true);
  try{
   const {ok,j}=await getGuideResponse(g);if(g!==guideState||request!==g.request||!box.isConnected)return;if(!ok){g.observed=[...g.confirmed];renderGuideModal(box,g,g.last,j.error);return;}
-  g.last=j;g.confirmed=[...g.observed];renderGuideModal(box,g,j);
+  rememberExactGuide(g,key,j);g.last=j;g.confirmed=[...g.observed];renderGuideModal(box,g,j);
   (box.querySelector('.observed-card:not(:disabled)')||box.querySelector('#undoGuide:not(:disabled)')||box.querySelector('#closeGuide'))?.focus({preventScroll:true});
  }catch(e){if(g===guideState&&request===g.request&&box.isConnected){g.observed=[...g.confirmed];renderGuideModal(box,g,g.last,'Calcul interrompu.')}}
 }

@@ -416,3 +416,7 @@ Préférence pédagogique pour un départ naturel et un honneur sec maître uniq
 ## Révision V86 — départ précis quand une petite carte change les chances
 
 Le conseil principal précise désormais la petite carte certifiée lorsqu'une autre petite carte de la même main est moins bonne selon la table exacte des départs, avec indication concise des chances perdues ou de l'impossibilité. Aucun changement mathématique, aucun recalcul imposé et aucun avertissement spécifique à une réalisation générique x. Voir `AUDIT_V86.md`.
+
+## Révision V87 — retour arrière instantané du parcours
+
+Mémoire bornée des états publics exacts déjà visités, limitée au parcours ouvert : le retour arrière et le rejeu ne déclenchent plus de calcul lorsqu'une réponse complète a déjà été obtenue. La sécurité, les places vacantes, la moyenne, les résultats partiels et les changements de combinaison restent séparés. Chromium : 45 → 1 requête Worker sur 48 retours/rejeux, sans changement du moteur. Voir `AUDIT_V87.md`.
