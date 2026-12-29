@@ -700,7 +700,7 @@ function certifiedNaturalCash(d,j,target){
 // previous trick. Compile a readable, short decision list only when every
 // reachable observation resolves to the same exact lead as in the witness.
 // No second-round response is inferred from the departure alone.
-function certifiedSecondPlan(d,j,publicObservations=null,preferredPairs=null){
+function certifiedSecondPlan(d,j,publicObservations=null,preferredPairs=null,includePlayed=false){
  const rows=cachedSecondRows(d),obs=publicObservations||firstRoundTeachingObservations(d,j);if(!rows||!obs||rows.length<2)return null;
  const assignment=new Map();rows.forEach((row,i)=>row.pairs.forEach(p=>assignment.set(p.join('/'),i)));
  const cls=obs.map(o=>assignment.get(o.cards.join('/')));if(cls.some(i=>i===undefined))return null;
@@ -713,6 +713,11 @@ function certifiedSecondPlan(d,j,publicObservations=null,preferredPairs=null){
  const ranks=[...new Set(obs.flatMap(o=>o.cards).filter(r=>r>=0))].sort((a,b)=>b-a);
  const knownWinners=obs.every(o=>typeof o.won==='boolean'&&Number.isInteger(o.winner));
  if(knownWinners){add('le premier pli a été gagné',o=>o.won);add('le premier pli a été perdu',o=>!o.won);}
+ // In the safety proof the declarer response may change the next play.
+ // Public allied cards are just as observable as cards that fell.
+ if(includePlayed&&obs.every(o=>o.played?.length===2&&o.played.every(Number.isInteger))){
+  for(const r of [...new Set(obs.flatMap(o=>o.played))].filter(r=>r>=0))add(rankName(r)+' a été joué'+(r===10?'e':''),o=>o.played.includes(r));
+ }
  add('les deux adversaires ont fourni',o=>o.cards.every(r=>r>=0));
  add('les deux adversaires ont fourni petit',o=>o.cards.every(r=>r>=0&&r<=5));
  for(let k=0;k<2;k++){
@@ -733,7 +738,7 @@ function certifiedSecondPlan(d,j,publicObservations=null,preferredPairs=null){
   if(rs.length===2)add(label.replace(' ou ',' et ')+' sont tombés',o=>rs.every(r=>o.cards.includes(r)));
  }
  const masks=new Map(base),save=(m,text)=>{if(m&&m!==all){const old=masks.get(m);if(!old||text.length<old.length)masks.set(m,text);}};
- const entries=[...base],bracket=t=>t.includes(' ou ')?'('+t+')':t;
+ const entries=[...base],bracket=t=>t.includes(' ou ')||includePlayed&&t.includes(' et ')?'('+t+')':t;
  for(let i=0;i<entries.length;i++)for(let k=i+1;k<entries.length;k++){
   const [a,x]=entries[i],[b,y]=entries[k];
   save(a&b,bracket(x)+' et '+bracket(y));save(a|b,bracket(x)+' ou '+bracket(y));
@@ -1561,7 +1566,94 @@ function safetyPreference(d,t,j){
  const strict=!sameStart&&typeof v==='string'&&/^\d+(?:\/\d+)?$/.test(v)&&Number.isFinite(frac(v))&&frac(v)>=0&&frac(v)<1;
  return {strict,sameStart};
 }
-function safetyHTML(s,t,j,preferred=false){
+// The recommended line has its OWN two-threshold proof, not the
+// ordinary target witness. Validate the public tables before displaying.
+const safetyTeachingMemo=new WeakMap();
+function safetyTeachingPlan(plan,s,t,j){
+ if(!plan||typeof plan!=='object')return null;
+ const key=JSON.stringify([s,t.fraction,j.north,j.south]);
+ const old=safetyTeachingMemo.get(plan);if(old?.key===key)return old.value;
+ const value=computeSafetyTeachingPlan(plan,s,t,j);safetyTeachingMemo.set(plan,{key,value});return value;
+}
+function computeSafetyTeachingPlan(plan,s,t,j){
+ if(!plan||plan.version!==1||plan.need!==s.need||plan.fraction!==t.fraction||!Array.isArray(plan.lead)||!Array.isArray(plan.replies)||!Array.isArray(plan.seconds))return null;
+ const holdings=[safetyExactHolding(j.north),safetyExactHolding(j.south)];
+ if(holdings.some(h=>!h))return null;
+ holdings.forEach(h=>h.sort((a,b)=>a-b));
+ const owner=s.first_action?.startsWith('N:')?0:1,lead=s.lead?.[1],known=holdings.flat();
+ if(plan.lead[0]!==owner*2||plan.lead[1]!==lead||!holdings[owner].includes(lead))return null;
+ const missing=educationalRanks.map((_,r)=>r).filter(r=>!known.includes(r)),defensive=[-1,...missing];
+ const readReplies=(raw,expected,other)=>{
+  if(!Array.isArray(raw))return null;
+  const replies=new Map();
+  for(const entry of raw){
+   if(!Array.isArray(entry)||entry.length!==2)return null;const [r,a]=entry;
+   if(!expected.includes(r)||replies.has(r)||!(other.includes(a)||a===-1&&!other.length))return null;
+   replies.set(r,a);
+  }
+  return replies.size===expected.length?replies:null;
+ };
+ const replies=readReplies(plan.replies,missing.length?defensive:[-1],holdings[1-owner]);
+ if(!replies||Object.entries(s.forced_replies||{}).some(([r,a])=>replies.get(Number(r))!==a))return null;
+ const first=legacyFirstPlan({},j,{owner,holdings,missing,replies,rootCandidates:[lead]});if(!first)return null;
+ const groups=new Map(),observations=[],seen=new Set(),expected=new Set();
+ for(const a of defensive)for(const b of defensive)if(a!==b||a===-1&&!missing.length)expected.add(a+'/'+b);
+ const renderTurn=(first)=>[first.title,...first.rules.map(r=>'Au deuxième tour, '+r.condition.charAt(0).toLowerCase()+r.condition.slice(1)+' : '+r.action+'.')].join(' ');
+ // The exact remaining cards determine legal second-round reply ranks.
+ // A public show-out restricts who can own the remaining missing cards.
+ // Verify all compatible worlds and both seats for each row.
+ for(const row of plan.seconds){
+  if(!Array.isArray(row.observed)||row.observed.length!==2||!Array.isArray(row.lead)||row.lead.length!==2||![0,2].includes(row.lead[0]))return null;
+  const [a,b]=row.observed,key=a+'/'+b,reply=replies.get(a);
+  if(!expected.delete(key)||reply===undefined)return null;
+  const played=owner===0?[lead,reply]:[reply,lead],left=holdings.map((h,i)=>h.filter(r=>r!==played[i]));
+  const source=row.lead[0]/2,rank=row.lead[1],active=missing.filter(r=>r!==a&&r!==b);
+  if(!left[source].includes(rank))return null;
+  const sameSide=source===owner,prior=sameSide?a:b,opposite=sameSide?b:a;
+  const possible=prior<0?[-1]:opposite<0?(active.length?active:[-1]):[-1,...active];
+  const secondReplies=readReplies(row.replies,possible,left[1-source]);if(!secondReplies)return null;
+  const hand={north:left[0].slice().reverse().map(r=>educationalRanks[r]).join('')||'-',south:left[1].slice().reverse().map(r=>educationalRanks[r]).join('')||'-'};
+  const turn=legacyFirstPlan({},hand,{owner:source,holdings:left,missing:active,replies:secondReplies,rootCandidates:[rank]});if(!turn)return null;
+  let action=renderTurn(turn);
+  const k=JSON.stringify([row.lead,action]);if(!groups.has(k))groups.set(k,{lead:row.lead,action,conditions:[{pairs:[]}]});
+  groups.get(k).conditions[0].pairs.push([a,b]);
+  const winner=Math.max(a,b,lead,reply);observations.push({cards:[a,b],winner,won:winner===lead||winner===reply,played});seen.add(key);
+ }
+ if(expected.size||!observations.length)return null;
+ const rows=[...groups.values()],d={suites:{second:rows}};
+ const next=rows.length===1?{single:rows[0].action}:certifiedSecondPlan(d,j,observations,null,true);
+ // Some complete response profiles are too varied for a short paragraph,
+ // even though their departures alone form a simple rule. Keep the
+ // full response table below it rather than implying the departure
+ // describes the entire turn.
+ let departure=null;
+ if(next?.groups){
+  const starts=new Map();
+  for(const row of rows){
+   const key=row.lead.join('/');if(!starts.has(key))starts.set(key,{lead:row.lead,action:'Jouer '+educationalName(row.lead[1])+'.',conditions:[{pairs:[]}]});
+   starts.get(key).conditions[0].pairs.push(...row.conditions[0].pairs);
+  }
+  const compact=[...starts.values()];
+  departure=compact.length===1?{single:compact[0].action}:certifiedSecondPlan({suites:{second:compact}},j,observations,null,true);
+  if(departure?.groups)departure=null;
+ }
+ return {first,next,departure};
+}
+function safetyTeachingHTML(plan,s,t,j){
+ const proof=safetyTeachingPlan(plan,s,t,j);if(!proof)return '';
+ const {first,next,departure}=proof,lower=x=>x.charAt(0).toLowerCase()+x.slice(1);
+ let h='<p>Au premier tour, '+esc(lower(first.title))+'</p>';
+ if(first.rules.length)h+='<ul class="suites-list">'+first.rules.map(r=>'<li>'+esc(r.condition+' : '+r.action+'.')+'</li>').join('')+'</ul>';
+ if(next?.single)h+='<p class="advice-round">Au deuxième tour, '+esc(lower(next.single))+'</p>';
+ else if(next?.rules)h+='<div class="advice-round"><p>Au deuxième tour, selon le premier pli'+(next.rules.length>2?' (dans cet ordre)':'')+' :</p><ul class="suites-list">'+next.rules.map(r=>'<li>'+esc((r.condition==='Sinon'?'Sinon':'Si '+r.condition)+' : '+lower(r.action))+'</li>').join('')+'</ul></div>';
+ else if(next?.groups){
+  if(departure?.single)h+='<p class="advice-round">Au deuxième tour, '+esc(lower(departure.single))+'</p>';
+  else if(departure?.rules)h+='<div class="advice-round"><p>Au deuxième tour, choisir le départ selon le premier pli'+(departure.rules.length>2?' (dans cet ordre)':'')+' :</p><ul class="suites-list">'+departure.rules.map(r=>'<li>'+esc((r.condition==='Sinon'?'Sinon':'Si '+r.condition)+' : '+lower(r.action))+'</li>').join('')+'</ul></div>';
+  h+='<details class="advice-round"><summary>'+ (departure?'Cartes à fournir au deuxième tour':'Au deuxième tour : les différentes suites')+'</summary><ul class="suites-list">'+next.groups.map(g=>'<li><b>'+esc(g.action)+'</b><ul class="suites-list nested-suites">'+g.conditions.map(c=>'<li>'+esc(c)+'</li>').join('')+'</ul></li>').join('')+'</ul></details>';
+ }
+ return h;
+}
+function safetyHTML(s,t,j,preferred=false,plan=null){
  if(t.percent===100||!s||s.version!==1||s.target!==t.target||s.guaranteed<=naturalTricks(j,goalState(j.curve,j).guaranteed)||s.guaranteed>=t.target)return '';
  const action=s.first_action||'',holding=action.startsWith('N:')?j.north:j.south,rank=action.slice(2).replace('K','R').replace('Q','D').replace('J','V').replace('T','10');
  const special=s.forced_replies&&Object.keys(s.forced_replies).length>0;
@@ -1569,7 +1661,7 @@ function safetyHTML(s,t,j,preferred=false){
  const departure=special?'Jouer petit vers la fourchette R-9 ; mettre le Roi si le premier adversaire défausse.':'Jouer '+card+' depuis '+holding+'.';
  const own=typeof safetyMaskConditions==='function'?safetyMaskConditions(s,t,j):null;
  const conditions=own&&typeof conditionHTML==='function'?conditionHTML(own).replaceAll('<b>Conditions :</b>','<b>Conditions pour '+esc(lev(t.target))+' :</b>').replaceAll('<b>Échec uniquement si :</b>','<b>Échec pour '+esc(lev(t.target))+' uniquement si :</b>').replace('Configurations gagnantes (','Configurations pour '+esc(lev(t.target))+' ('):'';
- return '<div class="safety-card'+(preferred?' preferred-safety':'')+'"><h4>Maniement'+(preferred?' recommandé':' complémentaire')+'</h4><p>Garantit <b>'+lev(s.guaranteed)+'</b> tout en conservant '+goalPct(t.percent)+' pour '+lev(t.target)+(j.pattern?.generic?' dans l’exemple de calcul.':'.')+'</p>'+(conditions?'<div class="safety-conditions">'+conditions+'</div>':'')+'<p>'+esc(departure)+'</p><button class="guide safety-guide" data-target="'+t.target+'" data-safety="true" data-guaranteed="'+s.guaranteed+'">Jouer le maniement recommandé</button></div>';
+ return '<div class="safety-card'+(preferred?' preferred-safety':'')+'"><h4>Maniement'+(preferred?' recommandé':' complémentaire')+'</h4><p>Garantit <b>'+lev(s.guaranteed)+'</b> tout en conservant '+goalPct(t.percent)+' pour '+lev(t.target)+(j.pattern?.generic?' dans l’exemple de calcul.':'.')+'</p>'+(conditions?'<div class="safety-conditions">'+conditions+'</div>':'')+(safetyTeachingHTML(plan,s,t,j)||'<p>'+esc(departure)+'</p>')+'<button class="guide safety-guide" data-target="'+t.target+'" data-safety="true" data-guaranteed="'+s.guaranteed+'">Jouer le maniement recommandé</button></div>';
 }
 function simplifyAlternativeDeparture(title,j){const pair=[j.north,j.south];return pair.includes('V8')&&pair.includes('A976')&&/^Présenter le 9 et jouer le Valet de l’autre main ; fournir le 8 si le premier adversaire fournit R \/ D\.?$/.test(title)?'Jouer vers la fourchette V-8.':title;}
 function goalDetail(t,j,guarantee={certified:t.percent===100}){
@@ -1581,7 +1673,7 @@ function goalDetail(t,j,guarantee={certified:t.percent===100}){
  if(guarantee.conditional)h='<div class="safety-card"><h4>Garantie conditionnelle</h4><p>'+esc(guarantee.explanation)+'</p></div>'+h;
  else if(t.percent===100&&guarantee.certified)h='<div class="safety-card"><h4>Maniement de sécurité</h4><p>Garantit '+esc(lev(t.target))+(j.pattern?.generic&&!j.pattern?.invariant?' pour chaque réalisation avec son maniement optimal. Le conseil ci-dessous correspond à l’exemple.':'.')+' Le maniement est nécessaire pour dépasser les levées garanties par le jeu en tête.</p></div>'+h;
  else if(t.percent===100)h='<div class="safety-card"><h4>Garantie à confirmer</h4><p>100 % dans l’exemple de calcul. Précisez les petites cartes pour vérifier la garantie.</p></div>'+h;
- const preference=safetyPreference(d,t,j),safety=safetyHTML(d.safety,t,j,!!preference);
+ const preference=safetyPreference(d,t,j),safety=safetyHTML(d.safety,t,j,!!preference,d.safety_teaching);
  if(preference&&safety){
   // The success conditions belong to the ORIGINAL witness. Never present
   // its success mask as the conditions of the recommended safety policy.
@@ -1820,7 +1912,7 @@ function scheduleBackgroundComparison(a=n.value.trim(),b=s.value.trim()){
   entry.promise=(async()=>{const signal=entry.controller.signal,started=performance.now();const exact=await window.fastRankScan?.(handInfo(a),handInfo(b),{signal});if(signal.aborted)throw new DOMException('Calcul annulé','AbortError');if(exact)return {ok:true,json:async()=>exact};const delay=Math.max(0,520-(performance.now()-started));if(delay)await new Promise(resolve=>setTimeout(resolve,delay));if(signal.aborted)throw new DOMException('Calcul annulé','AbortError');return window.backgroundScan(a,b,{signal,onProgress:p=>{entry.progress=p}});})()
    .then(async r=>{const result=await r.json();if(generation===seq&&el.isConnected&&!entry.controller.signal.aborted){if(r.ok)displayScan(a,b,result);else el.textContent='Comparaison non aboutie.';}return r;})
    .catch(e=>{if(generation===seq&&el.isConnected&&!entry.controller.signal.aborted)el.textContent='Comparaison non aboutie.';})
-   .finally(()=>{if(backgroundComparison===entry)backgroundComparison=null;});
+   .finally(()=>{if(backgroundComparison===entry){backgroundComparison=null;if(rootMetadataContext?.my===generation){rootMetadataContext.waitAttempts=0;scheduleRootMetadata();}}});
  },180);
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!controller?.signal.aborted&&centralWork.hidden)scheduleBackgroundComparison()});
@@ -1840,6 +1932,23 @@ function rootMetadataTargets(j){
   const small=w.holdings[w.owner].filter(r=>r<=5);
   return small.length>1&&small.at(-1)-small[0]+1!==small.length;
  }).map(t=>t.target);
+}
+function safetyMetadataRequests(j){
+ if(goalState(j.curve,j).unresolved)return [];
+ return goalState(j.curve,j).relevant.flatMap(t=>{
+  const d=j.rows?.find(x=>x.target===t.target)||t;
+  return safetyPreference(d,t,j)&&!d.safety_teaching?[{safety:d.safety,fraction:d.fraction}]:[];
+ });
+}
+function mergeSafetyMetadata(j,result,requested){
+ if(!result||result.north!==j.north||result.south!==j.south||!Array.isArray(result.plans))return [];
+ const equal=(a,b)=>JSON.stringify(exactMetadataValue(a))===JSON.stringify(exactMetadataValue(b)),changed=[];
+ for(const item of result.plans){
+  const t=j.curve.find(x=>x.target===item.target),d=j.rows?.find(x=>x.target===item.target)||t;
+  if(!t||!d||d.safety_teaching||!requested.some(r=>equal(r.safety,item.safety)&&r.fraction===d.fraction)||!equal(d.safety,item.safety)||!safetyTeachingPlan(item.plan,d.safety,t,j))continue;
+  d.safety_teaching=item.plan;changed.push(t.target);
+ }
+ return changed;
 }
 function stopRootMetadata(reset=false){
  clearTimeout(rootMetadataTimer);rootMetadataTimer=null;
@@ -1901,12 +2010,12 @@ function scheduleRootMetadata(){
   if(rootMetadataContext!==context||context.my!==seq||document.hidden||guideState||out.inert||!centralWork.hidden||rootMetadataJob)return;
   if(info.busy||!info.ready){scheduleRootMetadata();return;}
   if(backgroundComparison||backgroundTimer){scheduleRootMetadata();return;}
-  const targets=rootMetadataTargets(context.j);if(!targets.length){context.attempted=true;return;}
+  const targets=rootMetadataTargets(context.j),certificates=safetyMetadataRequests(context.j);if(!targets.length&&!certificates.length){context.attempted=true;return;}
   const job={controller:new AbortController()};rootMetadataJob=job;context.attempted=true;
   try{
-   const r=await window.backgroundRootMetadata(context.j.north,context.j.south,targets,{signal:job.controller.signal}),result=await r.json();
+   const r=await window.backgroundRootMetadata(context.j.north,context.j.south,targets,{signal:job.controller.signal},certificates),result=await r.json();
    if(!r.ok||rootMetadataJob!==job||rootMetadataContext!==context||context.my!==seq||job.controller.signal.aborted||document.hidden||guideState||out.inert)return;
-   const changed=mergeRootMetadata(context.j,result,targets);
+   const changed=[...new Set([...mergeRootMetadata(context.j,result,targets),...mergeSafetyMetadata(context.j,result,certificates)])];
    if(changed.length){rememberRecent(n.value.trim(),s.value.trim(),context.j);refreshRootAdvice(context.j,changed);}
   }catch(e){/* Old proof unavailable or interrupted: keep the honest fallback. */}
   finally{if(rootMetadataJob===job)rootMetadataJob=null;}
@@ -1914,7 +2023,7 @@ function scheduleRootMetadata(){
 }
 function prepareRootMetadata(j,my){
  stopRootMetadata(true);
- if(rootMetadataTargets(j).length){rootMetadataContext={j,my,attempted:false,waitAttempts:0};scheduleRootMetadata();}
+ if(rootMetadataTargets(j).length||safetyMetadataRequests(j).length){rootMetadataContext={j,my,attempted:false,waitAttempts:0};scheduleRootMetadata();}
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopRootMetadata();else scheduleRootMetadata();});
 function render(j){

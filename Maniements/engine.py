@@ -2188,6 +2188,51 @@ def special_safety_replies(eng,need,seat,r):
   out[str(card)]=response
  return out
 
+def safety_teaching_projection(n,s,security,fraction,stale=lambda:False):
+ # A public, deterministic two-round projection of ONE joint certificate.
+ # Every chosen move maintains its exact joint obligation. All defensive
+ # observations are traversed, including histories losing the upper target:
+ # the lower guarantee still matters there.
+ e=JointSolver(n,s,max_seconds=1.5,max_states=180000,cancelled=stale)
+ t=security['target'];g=security['guaranteed'];need=int(security['need'])
+ if not security.get('version')==SAFETY_VERSION or not intrinsic_master_tricks(e.n,e.s,e.m)<g<t<=e.M or need<=0 or need&e.width!=need or ((need>>((g-1)*e.N))&e.all)!=e.all:return None
+ mask=(need>>((t-1)*e.N))&e.all
+ if str(Fraction(e.weight(mask),e.denom))!=fraction:return None
+ root=tuple(security['lead']);forced=security.get('forced_replies',{})
+ if not any(root[0]==seat and root[1] in grp for seat,r,grp in e.decl_moves(e.root)):return None
+ P={}
+ def visit(st,obligation,h):
+  e.check_budget()
+  if len(h)>=8 or (not st[7] and not(st[0]|st[1])):return
+  if st[7]==0 or (st[6]+st[7])%2==0:
+   moves=e.witness_order(st)
+   if not h:moves=[(seat,root[1],grp) for seat,r,grp in moves if seat==root[0] and root[1] in grp]
+   if len(h)==2 and str(h[1][1]) in forced:
+    reply=forced[str(h[1][1])]
+    moves=[(seat,reply,grp) for seat,r,grp in moves if reply in grp]
+   for seat,r,_ in moves:
+    ns,gain=e.advance(st,seat,r);sub=obligation>>e.N if gain else obligation
+    if e.joint(ns,sub):
+     P[h]=(seat,r);visit(ns,sub,h+((seat,r),));return
+   raise AssertionError('no certified continuation')
+  for seat,r,legal in e.defender_moves(st,e.belief(*st[2:6])):
+   ns,gain=e.advance(st,seat,r);sub=obligation&(legal*e.rep)
+   visit(ns,sub>>e.N if gain else sub,h+((seat,r),))
+ visit(e.root,need,())
+ hands={0:tuple(rankbits(e.n)),2:tuple(rankbits(e.s))};missing=set(e.mr)
+ first=one_turn(P,(),hands,missing)
+ if not first or not first['replies']:return None
+ seconds=[]
+ for h,lead in P.items():
+  if len(h)!=4:continue
+  q=one_turn(P,h,hands,missing)
+  if not q or not q['replies']:return None
+  seconds.append({'observed':[r for seat,r in h if seat%2],
+                  'lead':list(lead),'replies':[list(x) for x in q['replies']]})
+ if not seconds:return None
+ return {'version':1,'lead':list(root),'replies':[list(x) for x in first['replies']],
+         'seconds':seconds,'need':security['need'],'fraction':fraction}
+
 def full_safety(eng,solved,rows):
  # The frontier already proved each vector. Looking for a vector containing
  # both the optimal target mask and every world at the lower threshold is
@@ -3524,10 +3569,34 @@ def web_call(raw,emit=None):
    a,b=materialize(n,s)[0][0];out=_dict.joint_max_result(a,b,stale)
   elif action=='recover':
    a,b,flip=canonical(*materialize(n,s)[0][0]);out=rotated(_dict.fast_targets(a,b,stale,seconds=25,states=1500000),flip)
+  elif action=='safety-teaching':
+   rows=q.get('certificates',[])
+   if not isinstance(rows,list) or len(rows)>13:raise ValueError('Preuve inconnue.')
+   a,b,flip=canonical(*materialize(n,s)[0][0]);result=[]
+   deadline=perf_counter()+4
+   for entry in rows:
+    if perf_counter()>deadline:break
+    try:
+     c=entry['safety'];t=c['target'];f=entry['fraction']
+     if type(t) is not int or not isinstance(f,str) or not re.fullmatch(r'\d+(?:/\d+)?',f):continue
+     first=c.get('first_action');canonical_action=flip_action(first) if flip else first
+     if canonical_action!=safety_action(*c['lead']):continue
+     plan=safety_teaching_projection(a,b,c,f,stale)
+     if not plan:continue
+     # All observations are chronological; only allied seat IDs rotate.
+     if flip:
+      plan['lead'][0]=(plan['lead'][0]+2)%4
+      for row in plan['seconds']:row['lead'][0]=(row['lead'][0]+2)%4
+     result.append({'target':t,'safety':c,'plan':plan})
+    except (ValueError,TypeError,KeyError,AssertionError,ComplexityLimit,IndexError,AttributeError):continue
+   out={'north':french(b if flip else a),'south':french(a if flip else b),'plans':result}
   elif action=='root-metadata':
    targets=q.get('targets',[])
    if not isinstance(targets,list) or len(targets)>13 or any(type(t) is not int or not 1<=t<=13 for t in targets):raise ValueError('Objectif inconnu.')
    out=_dict.cached_root_metadata(n,s,set(targets),stale)
+   if q.get('certificates'):
+    extra=json.loads(web_call(json.dumps({'action':'safety-teaching','n':n,'s':s,'certificates':q['certificates']})))
+    if extra['status']==200:out['plans']=extra['body']['plans']
   elif action=='playguide':
    history=q.get('history',[]);target=q.get('target',0)
    if type(target) is not int or not 0<=target<=13 or not isinstance(history,list) or len(history)>52 or not all(isinstance(x,list) and len(x)==2 and type(x[0]) is int and 0<=x[0]<=3 and isinstance(x[1],str) and len(x[1])<=10 for x in history):raise ValueError('Observation invalide.')
