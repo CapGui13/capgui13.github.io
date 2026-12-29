@@ -1,0 +1,14 @@
+# Bêta hybride 2 : accélérer le résultat utilisable
+
+Le Rust fournit les probabilités optimales ainsi que le masque de succès par classe de répartition. Le Worker Python développe les classes en répartitions exactes, contrôle les pondérations, la cohérence des fractions et la faisabilité du masque, puis génère les mêmes structures d'explication et de parcours déjà utilisées par V82. Le moteur Rust reste l'autorité pour la preuve d'optimalité du score ; Python vérifie la faisabilité du témoin et non sa borne supérieure. Les 183 cas comparés n'ont produit aucune divergence numérique.
+
+La moyenne et les valeurs de départ avancées restent calculables à la demande, via les chemins partiels déjà existants. La comparaison des petites cartes et le guide interactif restent les composants V82. Les résultats persistés sont isolés dans le cache bêta. Une preuve incomplète, une rédaction trop longue, un masque incohérent ou une garantie inférieure insuffisante déclenche le moteur V82 complet. Pour toute ligne supérieure, le chemin rapide exige la meilleure garantie inférieure possible (si elle dépasse les seules levées intrinsèques). Exemple R9/A107654 : une preuve Rust optimale pour cinq levées ne permettait de certifier que trois au lieu de quatre ; rejet et retour à V82. Aucun résultat de cette tentative n'est conservé.
+
+## Recette native
+
+- 180 cas de référence répartis par longueur + 3 cas ciblés. Tous les 183 masques développés reconstituent exactement la pondération et les 983 objectifs (y compris les objectifs acquis ou impossibles). Le chemin borné accepte 169/183, les 14 autres reviennent au moteur existant.
+- 33 cas chronométrés en Python natif, 29 acceptés : médianes de 633 ms à 163 ms (Rust compris) pour les cas acceptés ; 691 ms à 174 ms dans l'échantillon global, en comptant le coût du repli (Rust non inclus pour les 4 replis dans ce calcul, donc indicatif). Les moyennes avancées ne sont pas incluses dans le temps rapide : elles sont à la demande. Les 29 cas communs acceptés conservent les mêmes garanties inférieures affichées. 8 corruptions de preuve rejetées ; aucune écriture de cache.
+- 14 cas exécutés dans le runtime Python/WASM distribué (Node) : 11 acceptés, tous les scores concordent. Médiane 1 705 ms à 701 ms pour ces 11, 1 641 ms à 961 ms tous cas confondus en comptant les 3 replis ; 10/11 acceptés accélérés. Mesures à chaud, hors chargement initial et UI, non garanties sur mobile. Les replis restent parfois plus lents. Détail : `audit_hybrid_v2_wasm.json`.
+- Recette `web_call` : guide, guide de sécurité, cache restauré et moyenne avancée à la demande contrôlés sur les cas acceptés de l'échantillon ciblé. Syntaxe JS et Python contrôlée. Pas de test physique Safari.
+
+Reproduction : `node audit_hybrid_v2.mjs > /tmp/maniements-rust-masks.jsonl`, puis `python audit_hybrid_v2.py /tmp/maniements-rust-masks.jsonl` et `python audit_hybrid_v2_api.py /tmp/maniements-rust-masks.jsonl`.

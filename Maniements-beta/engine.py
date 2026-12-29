@@ -9,6 +9,10 @@ RANKS='23456789TJQKA'
 FULL=(1<<13)-1
 class ComplexityLimit(RuntimeError): pass
 class Cancelled(RuntimeError): pass
+class SeedExpired(RuntimeError): pass
+_seed_deadline=None
+def seed_budget():
+ if _seed_deadline is not None and perf_counter()>_seed_deadline:raise SeedExpired()
 
 def rankbits(mask):
  while mask:
@@ -1297,6 +1301,7 @@ def second_round_rules(W,eng):
   return sum(bool(left&am) for am in act_masks.values())
  @lru_cache(maxsize=40000)
  def search(left,depth):
+  seed_budget()
   count=action_count(left)
   if count==1:
    act,_=by_row[(left&-left).bit_length()-1]
@@ -1649,6 +1654,7 @@ def teaching_conditions(records,missing):
    if am not in masks or len(label)<len(masks[am]):masks[am]=label
  @lru_cache(maxsize=2500)
  def search(left,depth):
+  seed_budget()
   for a,m in act_masks.items():
    if left&m==left:return (('Sinon',a),)
   if depth<=1:return None
@@ -3547,6 +3553,95 @@ _cache=WebCache();_dict=Dictionary(_cache)
 def cache_restore(text):_cache.restore(text)
 def cache_export():return _cache.export()
 
+# Beta V2: independently expand and verify the Rust target certificates.
+# Only successful, fully rendered objectives with the strongest possible
+# lower guarantee enter the ordinary beta cache. Mean remains opt-in.
+def rust_seed_masks(a,b,seed,original):
+ if not isinstance(seed,dict) or not isinstance(seed.get('layouts'),list) or not isinstance(seed.get('result'),list):raise ValueError('Preuve Rust absente.')
+ e=JointSolver(a,b,max_seconds=1.6,max_states=350000)
+ n,s=original;flip=(n,s)!=(a,b)
+ if flip and (s,n)!=(a,b):raise ValueError('Teneurs incompatibles.')
+ rows=seed['result'];layouts=seed['layouts']
+ if len(rows)!=e.M or not 1<=len(layouts)<=256:raise ValueError('Preuve Rust incomplète.')
+ parts=[];seen=0;missing=sorted(RANKS[r] for r in e.mr)
+ for layout in layouts:
+  groups=layout['west']
+  if not isinstance(groups,list) or sorted(''.join(g[0] for g in groups))!=missing:raise ValueError('Classes de cartes invalides.')
+  chunks=[]
+  for cards,count in groups:
+   if not isinstance(cards,str) or not cards or type(count) is not int or not 0<=count<=len(cards):raise ValueError('Classe invalide.')
+   chunks.append([sum(1<<e.mr.index(RANKS.index(c)) for c in choice) for choice in itertools.combinations(cards,count)])
+  group=0
+  for values in itertools.product(*chunks):
+   world=sum(values)
+   if flip:world=(e.N-1)^world
+   group|=1<<world
+  if seen&group or type(layout['weight']) is not int or e.weight(group)!=layout['weight']:raise ValueError('Pondération invalide.')
+  seen|=group;parts.append(group)
+ if seen!=e.all:raise ValueError('Allocations manquantes.')
+ masks={};last=e.denom
+ for t,row in enumerate(rows,1):
+  if row.get('interrupted') or row.get('north')!=n or row.get('south')!=s or row.get('target')!=t or row.get('total')!=e.denom or type(row.get('score')) is not int or not 0<=row['score']<=last:raise ValueError('Objectif invalide.')
+  g=row.get('guarantee')
+  if not isinstance(g,list) or len(g)!=len(parts) or any(type(x) is not int or x not in (0,t) for x in g):raise ValueError('Masque invalide.')
+  mask=sum(x for x,v in zip(parts,g) if v==t)
+  if e.weight(mask)!=row['score']:raise ValueError('Probabilité incompatible.')
+  masks[t]=mask;last=row['score']
+ return e,masks
+
+def rust_seed_query(dictionary,n,s,seed,stale=lambda:False):
+ global _seed_deadline
+ _seed_deadline=perf_counter()+1.6
+ try:return _rust_seed_query(dictionary,n,s,seed,stale)
+ except SeedExpired:return None
+ finally:_seed_deadline=None
+
+def _rust_seed_query(dictionary,n,s,seed,stale=lambda:False):
+ examples,generic=materialize(n,s);original=examples[0];a,b,flip=canonical(*original)
+ key=VERSION+'|targets|'+a+'|'+b
+ # Never overwrite previously proved full results, or the safety certificates
+ # of a previous native calculation. Existing results keep their own guides.
+ for k in (VERSION+'|'+a+'|'+b,key,key+'|partial'):
+  with dictionary.connect() as c:item=c.execute('select payload from results where key=?',(k,)).fetchone()
+  if item:return None
+ if trivial_result(a,b) is not None:return None
+ e,masks=rust_seed_masks(a,b,seed,original)
+ natural=natural_cash_guarantee(e.n,e.s);intrinsic=intrinsic_master_tricks(e.n,e.s,e.m)
+ gmax=max((t for t,mask in masks.items() if mask==e.all),default=0)
+ # Bounds are shared over the whole operation, not renewed per objective.
+ # No publication if the certificate is incomplete or a renderer times out.
+ start=perf_counter();e.deadline=start+1.6;e.cancelled=stale
+ rows=[];proofs={str(t):str(mask) for t,mask in masks.items()}
+ for t,mask in sorted(masks.items(),reverse=True):
+  if stale():raise Cancelled()
+  e.check_budget()
+  p=Fraction(e.weight(mask),e.denom);row={'target':t,'percent':100*float(p),'fraction':str(p)};rows.append(row)
+  if not p or (p==1 and t<=natural):continue
+  need=mask<<((t-1)*e.N)
+  if not e.joint(e.root,need):raise ValueError('Témoin non réalisable.')
+  w=e.witness_joint(need,max_depth=12);d=describe_joint(w,e,t)
+  if not d.get('title') or not valid_witness_first_action(d.get('first_action')):raise ValueError('Conseil non abouti.')
+  row.update(advice=d['title'],continuation=d['continuation'],detail_title=d['detail_title'],detail_continuation=d['detail_continuation'],first_replies=d['first_replies'],suites=d['suites'],teaching=d.get('teaching'),witness_first_action=d['first_action'])
+  if 0<p<1:
+   attach_success_description(row,e,condition_context(w,e,t))
+   if not row.get('success_conditions'):raise ValueError('Condition non aboutie.')
+  e.check_budget()
+ # The old engine chooses a potentially different optimal mask to secure
+ # additional lower tricks. Accept this fast path only if its upper target
+ # can also protect the strongest possible LOWER threshold in every case.
+ partial_safety(a,b,rows,proofs,stale)
+ for row in rows:
+  if 0<row['percent']<100 and gmax>intrinsic:
+   if row.get('safety',{}).get('guaranteed')!=gmax:return None
+ seed_budget()
+ if perf_counter()-start>2.2:return None
+ ans={'partial':True,'curve':rows,'north':french(a),'south':french(b),'exact':True,'hybrid_seed':True}
+ with dictionary.connect() as c:
+  c.execute('insert or replace into results values (?,?)',(key+'|proofs',json.dumps(proofs)))
+  c.execute('insert or replace into results values (?,?)',(key,json.dumps(ans,ensure_ascii=False)))
+ result=rotated(ans,flip);result['pattern']={'generic':generic,'tested':1,'total':len(examples),'difference':False,'invariant':len(examples)==1}
+ return result
+
 def web_call(raw,emit=None):
  """Validated message dispatch; no Python supplied by the UI is evaluated."""
  try:
@@ -3556,6 +3651,16 @@ def web_call(raw,emit=None):
   def progress(data):
    if emit:emit(json.dumps(data,ensure_ascii=False),cache_export())
   if action=='combination':out=_dict.query(n,s,bool(q.get('deep')),stale,progress)
+  elif action=='hybrid-seed':
+   try:out=rust_seed_query(_dict,n,s,q.get('seed'),stale)
+   except (ComplexityLimit,AssertionError,ValueError,TypeError,KeyError,IndexError,StopIteration,AttributeError):out=None
+   if out is None:return json.dumps({'status':409,'body':{'fallback':True}},ensure_ascii=False)
+  elif action=='hybrid-reject':
+   a,b,_=canonical(*materialize(n,s)[0][0]);key=VERSION+'|targets|'+a+'|'+b
+   saved=_cache.data.get(key)
+   if saved and json.loads(saved).get('hybrid_seed') is True:
+    for suffix in ('','|proofs'):_cache.data.pop(key+suffix,None)
+   out={'ok':True}
   elif action=='vacancies':
    target=q.get('target');v=q.get('vacancies')
    if type(target) is not int or not isinstance(v,list) or len(v)!=2 or any(type(x) is not int or not 0<=x<=13 for x in v):raise ValueError('Places vacantes invalides.')
