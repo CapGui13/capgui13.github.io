@@ -392,6 +392,200 @@ function secondRoundAction(row,j,d={}){
  }
  return row.action;
 }
+// Prove the natural, fixed "cash from the top" line independently of the
+// optimization or the particular guide tie-break. The declaration always
+// plays its highest remaining card and follows in the other hand with its
+// lowest card. Defenders must follow and can choose any cards. The minimum
+// number of tricks is calculated for every allocation, not sampled. A short
+// split-only condition must match the successful worlds exactly; otherwise
+// preserve the original witness, text and condition.
+const pedagogicalCashMemo=new Map();
+function pedagogicalCashProfile(j){
+ const parse=h=>{if(typeof h!=='string')return null;if(h===''||h==='-')return [];const parts=h.match(/10|[ARDV2-9]/g)||[];return parts.join('')===h?parts.map(r=>educationalRanks.indexOf(r)).sort((a,b)=>a-b):null;};
+ const h=[parse(j.north),parse(j.south)];if(h.some(x=>!x))return null;
+ const known=h.flat();if(!known.length||known.length!==new Set(known).size)return null;
+ const missing=educationalRanks.map((_,r)=>r).filter(r=>!known.includes(r));
+ // Limit the editorial pass, not the calculation. Larger/invalid inputs
+ // retain the established advice; no new numerical result is generated.
+ if(missing.length>8||!known.includes(12))return null;
+ let top=12;while(known.includes(top))top--;
+ if(12-top<2&&h.every(x=>x.length))return null;
+ // Any ordering of master cashes must allow a non-master follow from a
+ // hand which still has a master, so an implicit unblock is never lost.
+ // After cashing those master cards every safe ordering removes the same
+ // cards; only the opponent's legal supplies differ, already covered.
+ const masters=h.map(a=>a.filter(r=>r>top).length);
+ if(h.some((a,i)=>masters[i]&&a.length-masters[i]<masters[1-i]))return null;
+ const key=j.north+'|'+j.south;if(pedagogicalCashMemo.has(key))return pedagogicalCashMemo.get(key);
+ const a=[...h[0]],b=[...h[1]],leads=[];
+ while(a.length||b.length){const lead=(a.at(-1)??-1)>(b.at(-1)??-1)?a:b,other=lead===a?b:a;leads.push(lead.pop());if(other.length)other.shift();}
+ const n=1<<missing.length,all=n-1,memo=new Map(),values=[];
+ const pop=x=>{let v=0;for(;x;x&=x-1)v++;return v;};
+ const worst=(i,w,e)=>{
+  if(i===leads.length)return 0;if(!w&&!e)return leads.length-i;
+  const k=(i*n+w)*n+e;if(memo.has(k))return memo.get(k);
+  let min=Infinity,wb=w;do{const x=wb&-wb,wr=x?missing[31-Math.clz32(x)]:-1;let eb=e;do{
+   const y=eb&-eb,er=y?missing[31-Math.clz32(y)]:-1;
+   min=Math.min(min,Number(leads[i]>Math.max(wr,er))+worst(i+1,w^x,e^y));
+   if(!eb)break;eb^=y;
+  }while(eb);if(!wb)break;wb^=x;}while(wb);
+  memo.set(k,min);return min;
+ };
+ for(let mask=0;mask<n;mask++)values.push({count:pop(mask),tricks:worst(0,mask,all^mask)});
+ const result={missing,values,top:12-top};
+ if(pedagogicalCashMemo.size>=32)pedagogicalCashMemo.delete(pedagogicalCashMemo.keys().next().value);
+ pedagogicalCashMemo.set(key,result);return result;
+}
+function certifiedNaturalCash(d,j,target){
+ const c=d.success_conditions;
+ if(!c||!Array.isArray(c.missing)||!Array.isArray(c.clauses)||!c.clauses.length||typeof d.fraction!=='string'||!/^\d+(?:\/\d+)?$/.test(d.fraction)||!Number.isInteger(target)||target<1)return null;
+ if(!c.clauses.every(x=>Array.isArray(x)&&x.length===1&&x[0].kind==='split'&&Array.isArray(x[0].counts)&&x[0].counts.length===2&&x[0].counts.every(Number.isInteger)))return null;
+ const p=pedagogicalCashProfile(j);if(!p||[...c.missing].sort((a,b)=>a-b).join()!==p.missing.join())return null;
+ const m=p.missing.length,splits=new Set(c.clauses.map(x=>[...x[0].counts].sort((a,b)=>b-a).join('/')));
+ if(c.clauses.some(x=>x[0].counts.some(v=>v<0)||x[0].counts[0]+x[0].counts[1]!==m))return null;
+ let weight=0;
+ for(const {count,tricks} of p.values){
+  const success=tricks>=target,expected=splits.has([Math.max(count,m-count),Math.min(count,m-count)].join('/'));
+  if(success!==expected)return null;
+  if(success)weight+=safetyChoose(26-m,13-count);
+ }
+ const [num,den='1']=d.fraction.split('/');
+ if(BigInt(weight)*BigInt(den)!==BigInt(num)*10400600n||Math.abs(100*weight/10400600-d.percent)>1e-8)return null;
+ return p.top>=2?'Tirer en tête.':'Tirer l’As puis affranchir la couleur.';
+}
+// A full second-departure table is already cached with the exact guide.
+// Its observations are public: the two opponents' actual cards in the
+// previous trick. Compile a readable, short decision list only when every
+// reachable observation resolves to the same exact lead as in the witness.
+// No second-round response is inferred from the departure alone.
+function certifiedSecondPlan(d,j){
+ const rows=cachedSecondRows(d),obs=firstRoundTeachingObservations(d,j);if(!rows||!obs||rows.length<2)return null;
+ const assignment=new Map();rows.forEach((row,i)=>row.pairs.forEach(p=>assignment.set(p.join('/'),i)));
+ const cls=obs.map(o=>assignment.get(o.cards.join('/')));if(cls.some(i=>i===undefined))return null;
+ const classes=rows.map((_,i)=>obs.reduce((m,o,k)=>cls[k]===i?m|(1n<<BigInt(k)):m,0n)),all=(1n<<BigInt(obs.length))-1n;
+ if(classes.some(m=>!m))return null;
+ const countMask=m=>{let n=0;while(m){m&=m-1n;n++;}return n;};
+ const base=new Map(),maskFor=fn=>obs.reduce((m,o,k)=>fn(o)?m|(1n<<BigInt(k)):m,0n);
+ const add=(label,fn)=>{const mask=maskFor(fn);if(!mask||mask===all)return;const old=base.get(mask);if(!old||label.length<old.length)base.set(mask,label);};
+ const rankName=r=>educationalName(r),who=['le premier adversaire','le dernier adversaire'];
+ const ranks=[...new Set(obs.flatMap(o=>o.cards).filter(r=>r>=0))].sort((a,b)=>b-a);
+ add('le premier pli a été gagné',o=>o.won);add('le premier pli a été perdu',o=>!o.won);
+ add('les deux adversaires ont fourni',o=>o.cards.every(r=>r>=0));
+ add('les deux adversaires ont fourni petit',o=>o.cards.every(r=>r>=0&&r<=5));
+ for(let k=0;k<2;k++){
+  add(who[k]+' a défaussé',o=>o.cards[k]===-1);add(who[k]+' a fourni',o=>o.cards[k]>=0);
+  add(who[k]+' a fourni petit',o=>o.cards[k]>=0&&o.cards[k]<=5);
+ }
+ const rankSetText=rs=>rs.map(r=>educationalRanks[r]).join(' ou ');
+ const groups=[ranks.filter(r=>r>=9),ranks.filter(r=>r>=6&&r<=8),ranks.filter(r=>r<=5)];
+ for(let i=0;i<ranks.length;i++){const r=ranks[i];
+  add(rankName(r)+' est tombé'+(r===10?'e':''),o=>o.cards.includes(r));
+  add(rankName(r)+' a gagné le pli',o=>o.won&&o.winner===r);
+  for(let k=0;k<2;k++)add(who[k]+' a fourni '+rankName(r),o=>o.cards[k]===r);
+  for(let l=i+1;l<ranks.length;l++)groups.push([r,ranks[l]]);
+ }
+ for(const rs of groups.filter(rs=>rs.length>=2)){
+  const label=rankSetText(rs);add('l’une des cartes '+rs.map(r=>educationalRanks[r]).join(' / ')+' est tombée',o=>o.cards.some(r=>rs.includes(r)));
+  for(let k=0;k<2;k++)add(who[k]+' a fourni '+label,o=>rs.includes(o.cards[k]));
+  if(rs.length===2)add(label.replace(' ou ',' et ')+' sont tombés',o=>rs.every(r=>o.cards.includes(r)));
+ }
+ const masks=new Map(base),save=(m,text)=>{if(m&&m!==all){const old=masks.get(m);if(!old||text.length<old.length)masks.set(m,text);}};
+ const entries=[...base],bracket=t=>t.includes(' ou ')?'('+t+')':t;
+ for(let i=0;i<entries.length;i++)for(let k=i+1;k<entries.length;k++){
+  const [a,x]=entries[i],[b,y]=entries[k];
+  save(a&b,bracket(x)+' et '+bracket(y));save(a|b,bracket(x)+' ou '+bracket(y));
+ }
+ // Sometimes one action is the union of two precise cases (e.g.
+ // the last opponent supplied R, or the first showed out and the last
+ // supplied V). Form such unions only from subsets of that exact class.
+ const terms=[...masks],termBracket=t=>t.includes(' et ')||t.includes(' ou ')?'('+t+')':t;
+ for(const am of classes){
+  const pure=terms.filter(([mask])=>(mask&am)===mask);
+  let uncovered=am,labels=[];
+  while(uncovered&&labels.length<3){
+   let best=null,high=0;
+   for(const [mask,label] of pure){const hit=countMask(mask&uncovered);if(hit&&(hit>high||hit===high&&label.length<best[1].length)){best=[mask,label];high=hit;}}
+   if(!best)break;
+   uncovered&=~best[0];labels.push(best[1]);
+  }
+  if(!uncovered)save(am,labels.length===1?labels[0]:labels.map(termBracket).join(' ou '));
+ }
+ // Reuse masks and prune by public coverage; no optimization of bridge
+ // probabilities is performed here. The bounded search is for prose only.
+ const pool=[...masks].filter(([,label])=>label.length<=78).map(([m,label])=>({m,label})),memo=new Map();let calls=0;
+ function solve(left,depth){
+  const done=classes.findIndex(m=>(left&m)===left);if(done>=0)return [{condition:'Sinon',idx:done,mask:left}];
+  if(depth<=1||++calls>300)return null;
+  const key=left.toString()+'/'+depth;if(memo.has(key))return memo.get(key);
+  const options=new Map();
+  for(const {m,label} of pool){const hit=left&m;if(!hit||hit===left)continue;const idx=classes.findIndex(c=>(hit&c)===hit);if(idx<0)continue;
+   const old=options.get(hit);if(!old||label.length<old.condition.length)options.set(hit,{condition:label,idx,mask:m,hit,size:countMask(hit)});
+  }
+  let best=null,score=Infinity;
+  for(const o of [...options.values()].sort((a,b)=>b.size-a.size||a.condition.length-b.condition.length).slice(0,12)){
+   const tail=solve(left^o.hit,depth-1);if(!tail)continue;
+   const candidate=[o,...tail],cost=candidate.length*30+candidate.reduce((n,x)=>n+x.condition.length,0);
+   if(cost<score){best=candidate;score=cost;}
+   if(best?.length===2&&score<90)break;
+  }
+  memo.set(key,best);return best;
+ }
+ let rules=solve(all,5);if(rules&&rules.reduce((n,x)=>n+x.condition.length,0)>180)rules=null;
+ // The rendered short list repeats exactly the checked predicate masks;
+ // explicitly verify that every public observation picks its proper lead.
+ if(rules&&!obs.every((_,i)=>rules.find(r=>r.mask&(1n<<BigInt(i)))?.idx===cls[i]))rules=null;
+ const actionFor=i=>{
+  const row=rows[i],rank=row.lead[1],name=educationalName(rank),source=[j.north,j.south].find(h=>row.action==='Jouer '+name+' de '+h+'.');
+  if(source===undefined)return row.action;
+  const holding=(source.match(/10|[ARDV2-9]/g)||[]).map(r=>educationalRanks.indexOf(r)),associated=obs.filter((_,k)=>cls[k]===i);
+  if(!holding.includes(rank))return row.action;
+  const known=[j.north,j.south].flatMap(h=>(h.match(/10|[ARDV2-9]/g)||[]).map(r=>educationalRanks.indexOf(r))),missing=educationalRanks.map((_,r)=>r).filter(r=>!known.includes(r));
+  const side=source===j.north?0:1,other=(String(side===0?j.south:j.north).match(/10|[ARDV2-9]/g)||[]).map(r=>educationalRanks.indexOf(r));
+  if(rank>=6&&associated.every(o=>{
+   const left=other.filter(r=>r!==o.played[1-side]);
+   return missing.filter(r=>r>rank).every(r=>o.cards.includes(r))&&(!left.length||left.some(r=>r<rank));
+  }))return 'Tirer '+name+'.';
+  if(rank>=6)return 'Jouer '+name+'.';
+  const low=holding.filter(r=>r<=5).sort((a,b)=>a-b);
+  if(low.length&&low.at(-1)-low[0]+1===low.length){
+   const side=source===j.north?0:1,played=associated[0].played[side];
+   if(associated.every(o=>o.played[side]===played)){
+    const left=holding.filter(r=>r!==played).map(r=>educationalRanks[r]).join('');
+    if(left)return 'Jouer petit depuis '+left+'.';
+   }
+  }
+  return 'Jouer '+name+'.';
+ };
+ const actions=rows.map((_,i)=>actionFor(i));
+ if(rules)return {rules:rules.map(x=>({condition:x.condition,action:actions[x.idx]})),actions,assignment:cls};
+ // A long but exact full list should not dominate the reading view. Offer
+ // one simple proved case up front; the complete departures remain in a
+ // collapsed detail, explicitly distinguished from this single example.
+ const previews=[];
+ for(const [mask,label] of base){const idx=classes.findIndex(m=>(mask&m)===mask);if(idx>=0)previews.push({condition:label,action:actions[idx],size:countMask(mask)});}
+ previews.sort((a,b)=>b.size-a.size||a.condition.length-b.condition.length);
+ const preview=previews[0]||null;
+ // The engine's complete observation pairs are authoritative. Recreate
+ // exact rectangles of actual cards, not an incomplete selection of
+ // examples. This is verbose but usable without opening the guide.
+ const cardSet=rs=>rs.map(r=>r<0?'chicane':educationalRanks[r]).sort((a,b)=>a==='chicane'?1:b==='chicane'?-1:educationalRanks.indexOf(b)-educationalRanks.indexOf(a)).join(' / ');
+ return {groups:rows.map((row,i)=>{
+  const byFirst=new Map();for(const [a,b] of row.pairs){if(!byFirst.has(a))byFirst.set(a,[]);byFirst.get(a).push(b);}
+  const rect=new Map();for(const [a,bs] of byFirst){const k=[...bs].sort((a,b)=>a-b).join(',');if(!rect.has(k))rect.set(k,{first:[],last:bs});rect.get(k).first.push(a);}
+  return {action:actions[i],conditions:[...rect.values()].map(({first,last})=>'1er adversaire : '+cardSet(first)+' ; dernier : '+cardSet(last))};
+ }),preview,actions,assignment:cls};
+}
+function certifiedFirstReplies(d,j,first,plan){
+ // A bare departure is not a full first-trick maneuver. If the exact
+ // table has several different responses, show those decisions rather
+ // than inventing a fork. Keep the original text for other title forms.
+ if(!plan||!/^(?:Partir d’un petit de |Jouer petit depuis )[ARDV0-9]+\.$/i.test(first)||!d.suites?.first?.length)return [];
+ const rows=[...d.suites.first].sort((a,b)=>a.cards.length-b.cards.length);
+ if(rows.length<2)return [];
+ const lower=x=>x.charAt(0).toLowerCase()+x.slice(1);
+ const label=rs=>{const parts=[];if(rs.includes(-1))parts.push('défausse');const cards=rs.filter(r=>r>=0).map(r=>educationalRanks[r]);if(cards.length)parts.push('fournit '+cards.join(' / '));return parts.join(' ou ');};
+ return rows.map((r,i)=>(i===rows.length-1?'Sinon':'Si le premier adversaire '+label(r.cards))+' : '+lower(r.action));
+}
 function secondRoundFallback(d,j){
  const rows=cachedSecondRows(d);if(!rows)return d.suites?.complex?'La suite dépend du premier pli : suivre le parcours guidé.':null;
  const lower=x=>x.charAt(0).toLowerCase()+x.slice(1);
@@ -747,15 +941,27 @@ function objectiveAdvice(d,j,target){
   lines=['Si D ou 10 est encore dehors, présenter le 9 en impasse forçante.','Sinon, tirer en tête.'];
  }
  const special=exactExample||cashExample||probeExample||doubleExample||forcedExample;
- if(!special){first=simplifyForcingLead(simplifyDoubleFork(simplifyForkLead(omitRoutineFollower(first,d,j),d,j),d,j),d,j);first=simplifyCertifiedTwoCardFork(first,d,j);first=simplifyExactForkResponse(first,d,j,observations);if(!lines.length){const fallback=secondRoundFallback(d,j);if(fallback)lines=[fallback];}}
- if(!special)lines=omitRoutineSingletonContinuation(first,lines,d,j);
- const common=!special?commonCashRound(d,lines):null;
+ const naturalCash=!special?certifiedNaturalCash(d,j,target):null;
+ let certifiedPlan=null;
+ if(naturalCash){first=naturalCash;lines=[];}
+ else if(!special){first=simplifyForcingLead(simplifyDoubleFork(simplifyForkLead(omitRoutineFollower(first,d,j),d,j),d,j),d,j);first=simplifyCertifiedTwoCardFork(first,d,j);first=simplifyExactForkResponse(first,d,j,observations);if(!lines.length){const fallback=secondRoundFallback(d,j);if(fallback==='La suite dépend du premier pli : suivre le parcours guidé.')certifiedPlan=certifiedSecondPlan(d,j);if(fallback&&!certifiedPlan)lines=[remainingTeachingSource(fallback,d,j,firstRoundTeachingObservations(d,j))];}}
+ if(!special&&!naturalCash)lines=omitRoutineSingletonContinuation(first,lines,d,j);
+ const common=!special&&!naturalCash?commonCashRound(d,lines):null;
  const lowerFirst=x=>x.charAt(0).toLowerCase()+x.slice(1);
- const firstLine=cashExample||/^(?:Au premier tour\b|Faire la double impasse\b)/i.test(first)?first:'Au premier tour, '+lowerFirst(first);
+ const firstLine=cashExample||naturalCash||/^(?:Au premier tour\b|Faire la double impasse\b)/i.test(first)?first:'Au premier tour, '+lowerFirst(first);
  let h=special||!d.success_conditions?reason.length?'<p class="condition-reason"><b>Conditions :</b> '+esc(reason.join(' + '))+'</p>':'':conditionHTML(d.success_conditions);
  if(!h&&d.percent!==100)h='<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>';
  h+='<div class="advice objective-advice"><p>'+esc(t?.target_policy===true?conciseTeachingAction(firstLine):firstLine)+'</p>';
- if(common){
+ if(certifiedPlan){
+  const replies=certifiedFirstReplies(d,j,first,certifiedPlan);
+  if(replies.length)h+='<ul class="suites-list">'+replies.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';
+  if(certifiedPlan.rules)h+='<div class="advice-round"><p>Au deuxième tour, choisir le départ selon le premier pli'+(certifiedPlan.rules.length>2?' (dans cet ordre)':'')+' :</p><ul class="suites-list">'+certifiedPlan.rules.map(r=>'<li>'+esc((r.condition==='Sinon'?'Sinon':'Si '+r.condition)+' : '+lowerFirst(r.action))+'</li>').join('')+'</ul></div>';
+  else {
+   h+='<p class="advice-round">Au deuxième tour, '+(certifiedPlan.preview?esc('si '+certifiedPlan.preview.condition+', '+lowerFirst(certifiedPlan.preview.action)):'choisir le départ selon les cartes du premier pli.')+'</p>';
+   h+='<details class="advice-round"><summary>Tous les départs du deuxième tour</summary><ul class="suites-list">'+certifiedPlan.groups.map(g=>'<li><b>'+esc(g.action)+'</b><ul class="suites-list nested-suites">'+g.conditions.map(c=>'<li>'+esc(c)+'</li>').join('')+'</ul></li>').join('')+'</ul></details>';
+  }
+  h+='<p>Le pli par pli détaille ensuite les cartes à fournir.</p>';
+ }else if(common){
   h+='<p class="advice-round">Au deuxième tour, '+esc(lowerFirst(common.second))+'</p>';
   if(common.third.length)h+='<details class="advice-round"><summary>Au troisième tour, selon le premier pli (premier cas applicable)</summary><ul class="suites-list">'+common.third.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul></details>';
  }else if(lines.length>1){
@@ -769,8 +975,8 @@ function objectiveAdvice(d,j,target){
  }
  if(doubleExample)h+='<p class="advice-round">Au troisième tour, suivre le parcours guidé selon les cartes déjà tombées.</p>';
  h+='</div>';
- if(cashExample||probeExample||doubleExample||forcedExample||hasTeaching&&t.equivalent_follow)h+='<p class="muted">Suite équivalente possible dans le pli par pli.</p>';
- else if(hasTeaching&&t.target_policy)h+='<p class="muted">Variantes dans le pli par pli.</p>';
+ if(!naturalCash&&!certifiedPlan&&(cashExample||probeExample||doubleExample||forcedExample||hasTeaching&&t.equivalent_follow))h+='<p class="muted">Suite équivalente possible dans le pli par pli.</p>';
+ else if(!naturalCash&&!certifiedPlan&&hasTeaching&&t.target_policy)h+='<p class="muted">Variantes dans le pli par pli.</p>';
  return h+goalTools(d,d.guide_target);
 }
 function advice(d,direct=false){const t=d.teaching;if(t&&Array.isArray(t.lines)&&t.lines.length)return (direct?'<p class="advice-step">1. Premier coup</p>':'')+'<div class="advice">'+esc(t.title)+'</div>'+(t.reason?'<p class="muted condition-reason">'+esc(t.reason)+'</p>':'')+(t.lines.length>1?'<p class="muted">'+(direct?'2. ':'')+'Après le premier tour, appliquer le premier cas qui convient :</p>':direct?'<p class="advice-step">2. Suite</p>':'')+'<ul class="suites-list">'+t.lines.map(line=>'<li>'+esc(clarifyFirstTrick(line))+'</li>').join('')+'</ul>'+(t.equivalent_follow?'<p class="muted">Le parcours guidé peut proposer une suite équivalente.</p>':t.target_policy?'<p class="muted">Le parcours guidé détaille les variantes.</p>':'')+(direct?goalTools(d,d.guide_target):suite(d,d.guide_target));return (direct?'<p class="advice-step">1. Premier coup</p>':'')+'<div class="advice">'+esc(d.title)+'</div>'+(d.continuation?'<p>'+esc(clarifyFirstTrick(d.continuation))+'</p>':'')+(direct?goalTools(d,d.guide_target):suite(d,d.guide_target))}
@@ -1231,6 +1437,21 @@ function guideDiagram(cards,number,active=null,primary=false){
  const leader=cards.length?label[cards[0][0]]:'';
  return '<div class="guide-trick'+(primary?' guide-current':'')+'" aria-label="Pli '+number+'"><b>Pli '+number+'</b><div class="guide-trick-cards" role="group" aria-label="Diagramme du pli '+number+'">'+slots+'<span class="guide-diagram-center">'+(winner!=null?'Pli gagné :<br>'+label[winner]:leader?'Départ :<br>'+leader:'')+'</span></div></div>';
 }
+// best_fraction is emitted only when the optimum is proved (including the
+// universal 100 % bound). Each choice's fraction is its exact optimum after
+// playing that card. Never infer a numerical loss from a partial red label.
+function guideProbabilityLoss(g,j,c){
+ if(!(g.target>0)||j.phase!=='declarer'||c.quality!=='worse')return '';
+ const parse=v=>{if(typeof v!=='string'||!/^\d+(?:\/\d+)?$/.test(v))return null;const [n,d='1']=v.split('/').map(String);const a=BigInt(n),b=BigInt(d);return b>0n&&a<=b?[a,b]:null;};
+ const best=parse(j.best_fraction),value=parse(c.fraction);if(!best||!value)return '';
+ const difference=best[0]*value[1]-value[0]*best[1],den=best[1]*value[1];if(difference<=0n)return '';
+ // Round the exact difference, not separately rounded displayed percentages.
+ const scaled=difference*10000n;
+ if(scaled<den)return 'Perte : moins de 0,01 point de probabilité';
+ const hundredths=(2n*scaled+den)/(2n*den);
+ const number=(hundredths/100n).toString()+','+(hundredths%100n).toString().padStart(2,'0');
+ return 'Perte : '+number+' point'+(hundredths>=200n?'s':'')+' de probabilité';
+}
 function guideLiveTable(g,j,cards,number){
  const ranks=RANKS_UI,parse=x=>(String(x||'').match(/10|[ARDV2-9]/g)||[]);
  const holdings=[parse(g.n),[],parse(g.s),[]];
@@ -1241,7 +1462,7 @@ function guideLiveTable(g,j,cards,number){
  const chip=(rank,seen)=>'<span class="guide-holding-rank'+(seen?' is-played':'')+'" data-rank="'+esc(rank)+'" aria-label="'+esc(rank+(seen?', joué':', possible'))+'">'+esc(rank)+'</span>';
  const labels={optimal:'Conserve l’optimum',worse:'Dégrade l’optimum',unknown:'Non déterminé'};
  const cardButton=(seat,rank,c)=>{
-  const quality=c.quality||'defender',description=compass[seat]+' : '+(rank==='chicane'?'chicane':rank)+(labels[quality]?' · '+labels[quality]:'');
+  const quality=c.quality||'defender',loss=guideProbabilityLoss(g,j,c),description=compass[seat]+' : '+(rank==='chicane'?'chicane':rank)+(labels[quality]?' · '+labels[quality]:'')+(loss?' · '+loss:'');
   return '<button type="button" class="observed-card guide-card-choice quality-'+esc(quality)+'" data-seat="'+seat+'" data-card="'+esc(rank)+'" data-rank="'+esc(rank)+'" title="'+esc(description)+'" aria-label="'+esc(description)+'">'+esc(rank==='chicane'?'–':rank)+'</button>';
  };
  const panel=(seat,position)=>{
@@ -1320,8 +1541,12 @@ function scanHTML(j,target=selectedScanTarget()){
  if(!target||target>j.curve.length)return '';
  const i=target-1,normalize=p=>Math.round(p*10400600/100)*100/10400600,v=j.curve[i]?.map(normalize),exact=j.curve_counts[i]===j.total;
  if(!v)return '<p>Comparaison non aboutie pour cet objectif.</p>';
+ // The main objective already displays this probability. Only suppress a
+ // redundant line when all compatible realizations have been certified.
+ // The concrete calculation example remains visible for the advice/guide.
+ if(exact&&v[0]===v[1])return '';
  const range=x=>{const [lo,hi]=x.map(normalize);return lo===hi?goalPct(lo):goalPct(lo)+' à '+goalPct(hi)};
- let h='<div class="scan-objective" data-scan-goal="'+target+'"><p><b>'+lev(target)+' :</b> '+(exact?(v[0]===v[1]?'aucune différence ('+range(v)+').':range(v)+'.'):'valeurs constatées : '+range(v)+' (comparaison partielle).')+'</p>';
+ let h='<div class="scan-objective" data-scan-goal="'+target+'"><p><b>'+lev(target)+' :</b> '+(exact?range(v)+'.':'valeurs constatées : '+range(v)+' (comparaison partielle).')+'</p>';
  if(v[0]!==v[1]){
   const effects=(j.rank_effects||[]).filter(r=>r.targets?.some(t=>t.target===target));
   const onlyOne=!!handInfo(n.value).xs!==!!handInfo(s.value).xs;

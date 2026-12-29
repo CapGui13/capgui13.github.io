@@ -315,3 +315,15 @@ Recette complémentaire : 28 656 rendus de seuils masqués simulés (15 358 cond
 ## Révision V73 — finition pédagogique
 
 Les garanties conditionnelles admettent désormais une alternative de deux conditions courtes, chacune contrôlée contre toutes les réalisations compatibles. 449 couples famille/objectif génériques supplémentaires reçoivent une condition exacte ; la conjonction simple existante et le badge MS restent inchangés. Conseils plus naturels grâce à la reconstitution de tous les premiers plis possibles, la teneur restante et l'élimination des gestes de fourchette redondants lorsque le témoin le prouve. R9/A107543 : retour au Roi sec non répété ; ARX97/654 : réponse effective plutôt qu'une énumération d'honneurs jamais joués. [AUDIT_V73.md](AUDIT_V73.md) : contrôles mathématiques, pédagogiques, UI et migration du cache. Moteur et données inchangés.
+
+## Révision V74 — suite de la recette joueur
+
+Les manœuvres naturelles prouvées sont résumées (« Tirer en tête ») et les
+renvois génériques au parcours exploitent désormais les observations
+publiques certifiées pour décrire le deuxième départ. Les listes complexes
+restent repliées. Survol des cartes rouges : perte exacte en points de
+probabilité lorsqu'elle est certifiée. Comparateur : ne plus répéter
+« aucune différence » lorsque toutes les réalisations donnent déjà le
+pourcentage affiché, tout en gardant l'exemple concret et les plages
+utiles. [AUDIT_V74.md](AUDIT_V74.md) détaille les preuves, la recette et les
+limites. Moteur mathématique, archive et compatibilité des caches inchangés.
