@@ -1384,6 +1384,22 @@ function omitRoutineSingletonContinuation(first,lines,d,j){
  if(!relevant.every(({p,lead})=>replies.some(r=>r.cards?.includes(p[0])&&r.reply===low)&&(lead[1]===high||lead[1]<=5&&holdings[1-owner].includes(lead[1]))))return lines;
  return [];
 }
+// Tactical spot-card notes are separate from the representative advice.
+ // This family was tested over every realisation and every observation
+ // of 8 plus another low card, in both defender positions.
+function spotTacticalNote(j,target,firstLine){
+ if(target!==3||!/(tirer|tirant) l’As/i.test(firstLine))return '';
+ const pair=[j.north,j.south];
+ if(!pair.some(h=>/^AR9[2-7]$/.test(h))||!pair.some(h=>/^10[2-7]{2}$/.test(h)))return '';
+ const input=[handInfo(n.value),handInfo(s.value)];
+ const holds7=input.some(h=>h.cards?.includes('7'));
+ const canHold7=holds7||j.pattern?.generic&&input.some(h=>h.xs>0);
+ if(!canHold7&&!pair.some(h=>h.includes('7')))return '';
+ // For a wildcard result the actual reference may lack the seven. The
+ // conditional note refers to a different realization, not its proof.
+ const qualifier=holds7||!j.pattern?.generic?'':' et que vous possédez le 7';
+ return 'Si le 8 tombe accompagné d’une petite carte au premier tour'+qualifier+', le départ du 10 est également optimal au deuxième tour.';
+}
 function objectiveAdvice(d,j,target){
  // The richer teaching format can also arrive on a partial curve without
  // first_action. Recover it only if the legacy public proof identifies
@@ -1462,7 +1478,16 @@ function objectiveAdvice(d,j,target){
   lines=['Si la Dame est prise du Roi, jouer petit vers la fourchette A-'+forkRank+'.','Si la Dame fait la levée, tirer l’As.','Si le Roi a été intercalé, encaisser l’As et la Dame.'];
   reason=[];
  }
- const special=exactExample||cashExample||probeExample||doubleExample||forcedExample||forkSafetyExample;
+ // The low-spot AR9x / 10xx family admits a simple two-round plan
+ // for the twenty concrete realisations whose exact optimum is 578/805.
+ // Other spot placements have a better strategy; keep their own witness.
+ const arNineExample=target===3&&pair.some(h=>/^AR9[2-6]$/.test(h))&&pair.some(h=>/^10[2-6]{2}$/.test(h))&&Math.abs(Number(d.percent)-100*578/805)<1e-8;
+ if(arNineExample){
+  first='Tirer l’As.';
+  lines=['Si D ou V est tombé, tirer le Roi.','Sinon, jouer petit vers la fourchette R-9.'];
+  reason=[];
+ }
+ const special=exactExample||cashExample||probeExample||doubleExample||forcedExample||forkSafetyExample||arNineExample;
  const naturalCash=!special?certifiedNaturalCash(d,j,target):null;
  let certifiedPlan=null,legacyFirst=null,legacySingle=null;
  if(naturalCash){first=naturalCash;lines=[];}
@@ -1484,7 +1509,8 @@ function objectiveAdvice(d,j,target){
  const common=!special&&!naturalCash&&!legacyFirst?commonCashRound(d,lines):null;
  const lowerFirst=x=>x.charAt(0).toLowerCase()+x.slice(1);
  const firstLine=cashExample||naturalCash||/^(?:Au premier tour\b|Faire la double impasse\b)/i.test(first)?first:'Au premier tour, '+lowerFirst(first);
- let h=forkSafetyExample?(forkRank==='V'?'':'<p class="condition-reason"><b>Échec uniquement si :</b> '+(forkRank==='9'?'R sec mal placé.':'R sec derrière la Dame, ou R, V, 10 et 9 tous derrière la Dame.')+'</p>'):special||!d.success_conditions?reason.length?'<p class="condition-reason"><b>Conditions :</b> '+esc(reason.join(' + '))+'</p>':'':conditionHTML(d.success_conditions);
+ const behind=pair[0].startsWith('AR9')?'Est':'Ouest';
+ let h=arNineExample?'<p class="condition-reason"><b>Échec uniquement si :</b> D et V ensemble en '+behind+' (au moins 4 cartes), ou D et V séparés avec '+behind+' doubleton.</p>':forkSafetyExample?(forkRank==='V'?'':'<p class="condition-reason"><b>Échec uniquement si :</b> '+(forkRank==='9'?'R sec mal placé.':'R sec derrière la Dame, ou R, V, 10 et 9 tous derrière la Dame.')+'</p>'):special||!d.success_conditions?reason.length?'<p class="condition-reason"><b>Conditions :</b> '+esc(reason.join(' + '))+'</p>':'':conditionHTML(d.success_conditions);
  if(!h&&d.percent!==100)h='<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>';
  h+='<div class="advice objective-advice"><p>'+esc(t?.target_policy===true?conciseTeachingAction(firstLine):firstLine)+'</p>';
  if(legacyFirst?.rules.length)h+='<ul class="suites-list">'+legacyFirst.rules.map(r=>'<li>'+esc(r.condition+' : '+r.action+'.')+'</li>').join('')+'</ul>';
@@ -1515,6 +1541,7 @@ function objectiveAdvice(d,j,target){
  if(doubleExample)h+='<p class="advice-round">Au troisième tour, suivre le parcours guidé selon les cartes déjà tombées.</p>';
  if(forkSafetyExample&&forkRank==='9')h+='<p class="muted">Ce maniement protège notamment du mauvais partage 4/1 avec R-V-10-x derrière la Dame.</p>';
  h+='</div>';
+ const tactical=spotTacticalNote(j,target,firstLine);if(tactical)h+='<p class="muted spot-effect"><b>Note :</b> '+esc(tactical)+'</p>';
  if(!naturalCash&&!certifiedPlan&&(cashExample||probeExample||doubleExample||forcedExample||hasTeaching&&t.equivalent_follow))h+='<p class="muted">Suite équivalente possible dans le pli par pli.</p>';
  else if(!naturalCash&&!certifiedPlan&&hasTeaching&&t.target_policy)h+='<p class="muted">Variantes dans le pli par pli.</p>';
  return h+goalTools(d,d.guide_target);
@@ -2122,7 +2149,12 @@ function updateMissing(){
 // Cache the exact response for the entered pattern (not its representative
 // realization). Equivalent notation is normalized, but hand order and x/X
 // remain distinct. Only completed objective curves enter the invisible recent cache.
-function recentKey(a,b){return JSON.stringify([a,b].map(x=>{const h=handInfo(x);return [RANKS_UI.filter(r=>h.cards.includes(r)),h.xs]}));}
+function recentKey(a,b){
+ const hands=[a,b].map(x=>{const h=handInfo(x);return [RANKS_UI.filter(r=>h.cards.includes(r)),h.xs]});
+ // Only old generic result payloads are incompatible with a different
+ // representative. Keep concrete results and the engine proof cache.
+ return JSON.stringify(hands.some(h=>h[1])?['lowest-spots-v1',...hands]:hands);
+}
 function rememberRecent(a,b,j){
  if(!window.recentCombinations||!j.pattern||!Array.isArray(j.curve)||goalState(j.curve,j).unresolved)return;
  recentCombinations.put(recentKey(a,b),[a,b],j).catch(()=>{});

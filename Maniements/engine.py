@@ -2338,7 +2338,10 @@ def materialize(n,s):
  a,nx=pattern_hand(n);b,sx=pattern_hand(s)
  if set(a)&set(b):raise ValueError('Une carte figure dans les deux mains.')
  if len(a)+len(b)+nx+sx==0:raise ValueError('Entre les cartes de la couleur.')
- free=[c for c in LOW if c not in a+b]
+ # Representative realization: allocate the smallest available spots
+ # first, top hand then bottom. The complete comparison still enumerates
+ # every feasible allocation of the placeholders.
+ free=[c for c in reversed(LOW) if c not in a+b]
  if nx+sx>len(free):raise ValueError('Trop de x : les petites cartes vont du 2 au 7.')
  sort=lambda cs:''.join(c for c in RANKS[::-1] if c in cs)
  examples=[]
