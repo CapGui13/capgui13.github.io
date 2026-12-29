@@ -381,3 +381,7 @@ Mode exact facultatif paramétré par les cartes extérieures déjà connues che
 ## Révision V81 — explication de la sécurité conjointe
 
 Projection des deux premiers tours depuis le certificat propre au maniement recommandé, avec règles concises ou détail des réponses ; traitement de toutes les observations possibles, même quand l’objectif supérieur ne peut plus être atteint. Préparation facultative et bornée en arrière-plan, cache additif. [AUDIT_V81.md](AUDIT_V81.md).
+
+## Révision V82 — référence minimale et note tactique
+
+Les x utilisent les plus petites cartes disponibles ; cache générique versionné, cache concret inchangé. Pour AR9x/10xx, note conditionnelle sur le 7 et la chute du 8, et une ligne plus simple certifiée pour les 20 réalisations à 578/805. [AUDIT_V82.md](AUDIT_V82.md).
