@@ -93,3 +93,4 @@ body.question :is(.hand,.auction.auc,.options,.strains) .suit-club{color:#a6d7ff
 
 /* V4.3: the long redouble label stays within its own button on small screens. */
 @media (max-width:480px){.options .redouble-option{font-size:.72rem;letter-spacing:-.02em;white-space:nowrap}.call-actions .redouble-option{font-size:.85rem;white-space:nowrap}}
+.backup-panel,.legacy-route{margin-top:1rem}.backup-panel summary{cursor:pointer}.backup-panel .button-line{margin-top:.65rem;flex-wrap:wrap}.legacy-route{text-align:center}.legacy-route a{color:inherit;text-decoration:underline}
