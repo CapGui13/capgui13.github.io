@@ -373,3 +373,7 @@ Le parcours du maniement recommandé distingue les pertes de la garantie inféri
 ## Révision V79 — probabilité pendant le parcours et comparaison de maniements
 
 Probabilité exacte actualisée sans afficher de valeur périmée ; l'objectif seul et la garantie de sécurité restent distingués. Comparaison facultative de deux départs et de leurs suites optimales certifiées : répartitions gagnantes communes ou exclusives, échecs communs, poids et configurations détaillées. Calcul exact borné, sans nouvelle archive ni surcoût. [AUDIT_V79.md](AUDIT_V79.md).
+
+## Révision V80 — places vacantes et meilleure formulation des suites
+
+Mode exact facultatif paramétré par les cartes extérieures déjà connues chez les adversaires, avec départs et parcours conditionnels distincts. Simplification exacte des échecs singuliers et des départs du deuxième tour, et vérification de 240 réalisations d'une famille de maniements vers D puis A-intermédiaire, en excluant explicitement le cas A10xx où cette ligne est sous-optimale. [AUDIT_V80.md](AUDIT_V80.md).

@@ -101,7 +101,7 @@ input[aria-invalid="true"]{border-color:#f3b2b2;outline-color:#f3b2b2}
 .advice-step{font-size:.78rem;color:var(--muted);font-weight:650;letter-spacing:.025em;margin:8px 0 0}
 .guide-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;position:sticky;top:0;z-index:2;background:var(--panel);padding:4px 0}
 .guide-heading h3{margin:0}
-#linecompare{margin-top:16px;border-top:1px solid var(--line);padding-top:8px}#linecompare h4{margin:4px 0}.line-selects{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0}.line-selects label{display:flex;gap:8px;align-items:center;margin:0}.line-selects select{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:5px;padding:7px;min-width:100px;font:inherit}.guide-counter{color:var(--green);font-weight:700;margin:7px 0 3px;display:flex;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap}.guide-probability{color:var(--muted);font-size:.85rem;font-weight:500}.guide-probability b{color:var(--text);font-variant-numeric:tabular-nums}
+#vacancybox{margin-top:16px;border-top:1px solid var(--line);padding-top:8px}#vacancybox h4{margin:4px 0}.vacancy-inputs{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0}.vacancy-inputs label{display:flex;gap:8px;align-items:center;margin:0}.vacancy-inputs input{width:5em;font:inherit;padding:7px}.vacancy-best,.vacancy-answer b{color:var(--green);font-weight:750}.vacancy-answer{font-size:1.04rem}#linecompare{margin-top:16px;border-top:1px solid var(--line);padding-top:8px}#linecompare h4{margin:4px 0}.line-selects{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0}.line-selects label{display:flex;gap:8px;align-items:center;margin:0}.line-selects select{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:5px;padding:7px;min-width:100px;font:inherit}.guide-counter{color:var(--green);font-weight:700;margin:7px 0 3px;display:flex;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap}.guide-probability{color:var(--muted);font-size:.85rem;font-weight:500}.guide-probability b{color:var(--text);font-variant-numeric:tabular-nums}
 .guide-plays{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:7px;margin:12px 0}
 .guide-trick{border:1px solid var(--line);border-radius:8px;padding:8px;background:#111e26}
 .guide-trick b{font-size:.83rem;color:var(--muted)}
@@ -468,9 +468,43 @@ function groupedConditionSummaryRaw(c){
  return null;
 }
 
+// An exact clause certificate can be almost the entire universe. A single
+// exceptional layout is simpler to teach as the failure, without changing
+// the certified success set. Fail closed on malformed/unknown atoms.
+function singleClauseFailure(c){
+ const rs=c.missing,m=rs?.length;if(!m||m>9||new Set(rs).size!==m||rs.some(r=>!Number.isInteger(r)||r<0||r>12)||![1,3].includes(c.front_seat)||!Array.isArray(c.clauses)||!c.clauses.length)return null;
+ const valid=a=>{
+  if(!a||typeof a!=='object')return false;
+  if(a.kind==='split')return Array.isArray(a.counts)&&a.counts.length===2&&a.counts.every(n=>Number.isInteger(n)&&n>=0)&&a.counts[0]+a.counts[1]===m;
+  if(!['front','back'].includes(a.side))return false;
+  if(a.kind==='position')return rs.includes(a.rank);
+  if(a.kind==='count')return Number.isInteger(a.count)&&a.count>=0&&a.count<=m;
+  if(a.kind==='short')return Array.isArray(a.ranks)&&new Set(a.ranks).size===a.ranks.length&&a.ranks.every(r=>rs.includes(r));
+  return false;
+ };
+ if(c.clauses.some(cl=>!Array.isArray(cl)||!cl.length||cl.some(a=>!valid(a))))return null;
+ let fail=null;
+ for(let w=0;w<(1<<m);w++){
+  const front=rs.filter((_,i)=>w&(1<<i)),back=rs.filter((_,i)=>!(w&(1<<i)));
+  const win=c.clauses.some(cl=>cl.every(a=>{
+   if(a.kind==='split')return (front.length===a.counts[0]&&back.length===a.counts[1])||(front.length===a.counts[1]&&back.length===a.counts[0]);
+   const h=a.side==='front'?front:back;
+   if(a.kind==='position')return h.includes(a.rank);
+   if(a.kind==='count')return h.length===a.count;
+   return h.length===a.ranks.length&&a.ranks.every(r=>h.includes(r));
+  }));
+  if(!win){if(fail)return null;fail={front,back};}
+ }
+ if(!fail)return null;
+ const side=fail.front.length<=fail.back.length?'front':'back',h=fail[side];
+ if(h.length>3)return null;
+ const text=h.length===0?'chicane '+condPlace(c,side):condRanks(h)+' '+condDry(h)+' '+(condCanPlace(c,h)?(side==='back'?'mal ':'')+condPlaced(h):condPlace(c,side));
+ return {text,front:fail.front,back:fail.back};
+}
 function conditionHTML(c){
  if(!c||!c.missing||!Array.isArray(c.missing))return '';
  if(c.clauses?.length){
+  const failure=singleClauseFailure(c);if(failure)return '<p class="condition-reason"><b>Échec uniquement si :</b> '+esc(failure.text)+'.</p>';
   const formula=condFormula(c),alternatives=formula.split(' ; ou '),formatted=alternatives.map(esc).join(formula.length>95&&alternatives.length>1?'<br>ou ':' ; ou ');
   // Short complete lists are far more useful when visible than an opaque
   // count. Longer certificates retain their entire exact expression in a
@@ -739,7 +773,26 @@ function certifiedSecondPlan(d,j,publicObservations=null,preferredPairs=null){
   }
   memo.set(key,best);return best;
  }
- let rules=solve(all,5);if(rules&&rules.reduce((n,x)=>n+x.condition.length,0)>180)rules=null;
+ let rules=solve(all,5);
+ // Prefer a short partition into disjoint exact action classes if available.
+ // A high card falling with a low card or a void is a common bridge
+ // observation; the other defender's card must be distinct from the rank.
+ // Do not change any action: only admit predicates equal to the full class.
+ const directMasks=new Map(masks);
+ for(const rank of ranks.filter(r=>r>=6)){
+  const mask=maskFor(o=>o.cards.includes(rank)&&o.cards.some(r=>r<=5));
+  const label=rankName(rank)+' est tombé'+(rank===10?'e':'')+' avec une petite ou une défausse';
+  if(classes.includes(mask)&&(!directMasks.has(mask)||label.length<directMasks.get(mask).length))directMasks.set(mask,label);
+ }
+ const cost=rs=>rs?rs.length*30+rs.reduce((n,x)=>n+x.condition.length,0):Infinity;
+ for(let last=0;last<classes.length;last++){
+  const candidate=[];let valid=true;
+  for(let idx=0;idx<classes.length;idx++)if(idx!==last){const condition=directMasks.get(classes[idx]);if(!condition||condition.length>78){valid=false;break;}candidate.push({condition,idx,mask:classes[idx]});}
+  if(!valid)continue;
+  candidate.push({condition:'Sinon',idx:last,mask:classes[last]});
+  if(cost(candidate)<cost(rules))rules=candidate;
+ }
+ if(rules&&rules.reduce((n,x)=>n+x.condition.length,0)>180)rules=null;
  // The rendered short list repeats exactly the checked predicate masks;
  // explicitly verify that every public observation picks its proper lead.
  if(rules&&!obs.every((_,i)=>rules.find(r=>r.mask&(1n<<BigInt(i)))?.idx===cls[i]))rules=null;
@@ -1392,7 +1445,19 @@ function objectiveAdvice(d,j,target){
   first='Présenter le Valet en impasse forçante.';
   lines=['Si D ou 10 est encore dehors, présenter le 9 en impasse forçante.','Sinon, tirer en tête.'];
  }
- const special=exactExample||cashExample||probeExample||doubleExample||forcedExample;
+ // A whole family of two-trick plans is certified independently for every
+ // concrete realisation (and rotations). After D loses to R, the A-intermediate
+ // fork protects against the bad split. A10xx is deliberately excluded:
+ // the same template is suboptimal for that neighbour (audit_fork_safety.py).
+ const forkHolding=pair.find(x=>/^A[89V][2-7]{2}$/.test(x)),forkRank=forkHolding?.[1];
+ const forkProb={'8':85/92,'9':447/460,V:1}[forkRank];
+ const forkSafetyExample=target===2&&forkHolding&&pair.some(x=>/^D[2-7]{3}$/.test(x))&&Math.abs(Number(d.percent)-100*forkProb)<1e-8;
+ if(forkSafetyExample){
+  first='Jouer petit vers la Dame.';
+  lines=['Si la Dame est prise du Roi, jouer petit vers la fourchette A-'+forkRank+'.','Si la Dame fait la levée, tirer l’As.','Si le Roi a été intercalé, encaisser l’As et la Dame.'];
+  reason=[];
+ }
+ const special=exactExample||cashExample||probeExample||doubleExample||forcedExample||forkSafetyExample;
  const naturalCash=!special?certifiedNaturalCash(d,j,target):null;
  let certifiedPlan=null,legacyFirst=null,legacySingle=null;
  if(naturalCash){first=naturalCash;lines=[];}
@@ -1414,7 +1479,7 @@ function objectiveAdvice(d,j,target){
  const common=!special&&!naturalCash&&!legacyFirst?commonCashRound(d,lines):null;
  const lowerFirst=x=>x.charAt(0).toLowerCase()+x.slice(1);
  const firstLine=cashExample||naturalCash||/^(?:Au premier tour\b|Faire la double impasse\b)/i.test(first)?first:'Au premier tour, '+lowerFirst(first);
- let h=special||!d.success_conditions?reason.length?'<p class="condition-reason"><b>Conditions :</b> '+esc(reason.join(' + '))+'</p>':'':conditionHTML(d.success_conditions);
+ let h=forkSafetyExample?(forkRank==='V'?'':'<p class="condition-reason"><b>Échec uniquement si :</b> '+(forkRank==='9'?'R sec mal placé.':'R sec derrière la Dame, ou R, V, 10 et 9 tous derrière la Dame.')+'</p>'):special||!d.success_conditions?reason.length?'<p class="condition-reason"><b>Conditions :</b> '+esc(reason.join(' + '))+'</p>':'':conditionHTML(d.success_conditions);
  if(!h&&d.percent!==100)h='<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>';
  h+='<div class="advice objective-advice"><p>'+esc(t?.target_policy===true?conciseTeachingAction(firstLine):firstLine)+'</p>';
  if(legacyFirst?.rules.length)h+='<ul class="suites-list">'+legacyFirst.rules.map(r=>'<li>'+esc(r.condition+' : '+r.action+'.')+'</li>').join('')+'</ul>';
@@ -1434,7 +1499,7 @@ function objectiveAdvice(d,j,target){
  }else if(legacyFirst){
   if(lines.length)h+='<div class="advice-round"><p>Au deuxième tour, indication partielle :</p><ul class="suites-list">'+lines.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul><p>Les autres cas se jouent dans le parcours pli par pli.</p></div>';
  }else if(lines.length>1){
-  h+='<div class="advice-round"><p>Au deuxième tour, selon le premier pli'+(exactExample||lines.length===2&&/^Sinon\b/.test(lines[1])?'':' (dans cet ordre)')+' :</p><ul class="suites-list">'+lines.map(line=>'<li>'+teachingLineHTML(line,t?.target_policy===true,observations)+'</li>').join('')+'</ul></div>';
+  h+='<div class="advice-round"><p>Au deuxième tour, selon le premier pli'+(exactExample||forkSafetyExample||lines.length===2&&/^Sinon\b/.test(lines[1])?'':' (dans cet ordre)')+' :</p><ul class="suites-list">'+lines.map(line=>'<li>'+teachingLineHTML(line,t?.target_policy===true,observations)+'</li>').join('')+'</ul></div>';
  }else if(lines.length){
   // Teaching lines can contain an explicit third-tour continuation. Do not
   // recast such text or drop any of its certified conditional instructions.
@@ -1443,6 +1508,7 @@ function objectiveAdvice(d,j,target){
   h+=t?.target_policy===true&&nestedTeachingLine(next)?'<div class="advice-round"><p>Au deuxième tour, selon le premier pli :</p>'+teachingLineHTML(next.replace(/^Au deuxième tour, /,''),true,observations)+'</div>':'<p class="advice-round">'+esc(next)+'</p>';
  }
  if(doubleExample)h+='<p class="advice-round">Au troisième tour, suivre le parcours guidé selon les cartes déjà tombées.</p>';
+ if(forkSafetyExample&&forkRank==='9')h+='<p class="muted">Ce maniement protège notamment du mauvais partage 4/1 avec R-V-10-x derrière la Dame.</p>';
  h+='</div>';
  if(!naturalCash&&!certifiedPlan&&(cashExample||probeExample||doubleExample||forcedExample||hasTeaching&&t.equivalent_follow))h+='<p class="muted">Suite équivalente possible dans le pli par pli.</p>';
  else if(!naturalCash&&!certifiedPlan&&hasTeaching&&t.target_policy)h+='<p class="muted">Variantes dans le pli par pli.</p>';
@@ -1502,7 +1568,7 @@ function safetyHTML(s,t,j,preferred=false){
  const card=({A:'l’As',R:'le Roi',D:'la Dame',V:'le Valet'})[rank]||'le '+rank;
  const departure=special?'Jouer petit vers la fourchette R-9 ; mettre le Roi si le premier adversaire défausse.':'Jouer '+card+' depuis '+holding+'.';
  const own=typeof safetyMaskConditions==='function'?safetyMaskConditions(s,t,j):null;
- const conditions=own&&typeof conditionHTML==='function'?conditionHTML(own).replaceAll('<b>Conditions :</b>','<b>Conditions pour '+esc(lev(t.target))+' :</b>').replace('Configurations gagnantes (','Configurations pour '+esc(lev(t.target))+' ('):'';
+ const conditions=own&&typeof conditionHTML==='function'?conditionHTML(own).replaceAll('<b>Conditions :</b>','<b>Conditions pour '+esc(lev(t.target))+' :</b>').replaceAll('<b>Échec uniquement si :</b>','<b>Échec pour '+esc(lev(t.target))+' uniquement si :</b>').replace('Configurations gagnantes (','Configurations pour '+esc(lev(t.target))+' ('):'';
  return '<div class="safety-card'+(preferred?' preferred-safety':'')+'"><h4>Maniement'+(preferred?' recommandé':' complémentaire')+'</h4><p>Garantit <b>'+lev(s.guaranteed)+'</b> tout en conservant '+goalPct(t.percent)+' pour '+lev(t.target)+(j.pattern?.generic?' dans l’exemple de calcul.':'.')+'</p>'+(conditions?'<div class="safety-conditions">'+conditions+'</div>':'')+'<p>'+esc(departure)+'</p><button class="guide safety-guide" data-target="'+t.target+'" data-safety="true" data-guaranteed="'+s.guaranteed+'">Jouer le maniement recommandé</button></div>';
 }
 function simplifyAlternativeDeparture(title,j){const pair=[j.north,j.south];return pair.includes('V8')&&pair.includes('A976')&&/^Présenter le 9 et jouer le Valet de l’autre main ; fournir le 8 si le premier adversaire fournit R \/ D\.?$/.test(title)?'Jouer vers la fourchette V-8.':title;}
@@ -1584,7 +1650,7 @@ function bindObjectives(container,j){
   const selected=btn.dataset.selectGoal,previous=container.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal;
   if(guideState&&guideState.origin?.closest('.objective-goal')?.dataset.goal!==selected)closeGuide(guideState,false);
   for(const b of container.querySelectorAll('.goal-choice'))b.setAttribute('aria-pressed',String(b===btn));
-  for(const panel of container.querySelectorAll('.objective-goal'))panel.classList.toggle('selected',panel.dataset.goal===selected);markAdvanced();if(previous!==selected)resetLineComparison();scheduleGuideWarm(j,seq);
+  for(const panel of container.querySelectorAll('.objective-goal'))panel.classList.toggle('selected',panel.dataset.goal===selected);markAdvanced();if(previous!==selected){resetLineComparison();resetVacancy();}scheduleGuideWarm(j,seq);
   if(scanView?.expanded){const saved=scanView;displayScan(saved.a,saved.b,saved.result,true);}
  };
 }
@@ -1611,6 +1677,38 @@ function markAdvanced(){
  for(const el of tbl.querySelectorAll('[data-advanced-target]')){
   const active=el.dataset.advancedTarget===target;el.classList.toggle('active-column',active);el.classList.toggle('best-match',active&&el.dataset.best==='true');
  }
+}
+let activeVacancyWork=null;
+function vacancyFormHTML(j){
+ if(!goalState(j.curve,j).relevant.some(t=>t.percent!==null))return '';
+ return '<div id="vacancybox"><h4>Places vacantes</h4><p class="muted">Indiquez les cartes extérieures à cette couleur dont vous connaissez le détenteur avec certitude.'+(j.pattern?.generic?' Calcul sur la teneur de référence concrète.':'')+'</p><div class="vacancy-inputs"><label>Ouest <input id="knownW" type="number" inputmode="numeric" min="0" max="13" step="1" value="0" aria-label="Cartes extérieures connues chez Ouest"></label><label>Est <input id="knownE" type="number" inputmode="numeric" min="0" max="13" step="1" value="0" aria-label="Cartes extérieures connues chez Est"></label></div><button id="calcVacancy">Calculer avec ces renseignements</button><div id="vacancyResult" aria-live="polite"></div></div>';
+}
+function resetVacancy(){
+ const old=activeVacancyWork;activeVacancyWork=null;old?.abort();const box=out.querySelector('#vacancybox');if(box){box.querySelector('#vacancyResult').innerHTML='';box.querySelector('#calcVacancy').disabled=false;}
+}
+function bindVacancy(j,my){
+ const box=out.querySelector('#vacancybox');if(!box)return;
+ const button=box.querySelector('#calcVacancy'),result=box.querySelector('#vacancyResult'),w=box.querySelector('#knownW'),e=box.querySelector('#knownE');
+ w.oninput=e.oninput=resetVacancy;
+ const values=()=>[w.value,e.value].map(v=>/^([0-9]|1[0-3])$/.test(v)?13-Number(v):null);
+ button.onclick=async()=>{
+  const target=chosenLineTarget(),vacancies=values();const outside=13-handInfo(j.north).cards.length-handInfo(j.south).cards.length;
+  if(!target||vacancies.some(v=>v===null)||vacancies[0]+vacancies[1]<outside){result.textContent='Nombre de cartes connues incompatible avec les cartes manquantes.';return;}
+  stopDepartureWork();stopRootMetadata();stopBackgroundComparison();const task=childWork();activeVacancyWork=activeDepartureWork=task;button.disabled=true;
+  result.innerHTML='<p class="muted">Calcul exact en cours… <button class="work-cancel">Annuler</button></p>'+progressHTML('Calcul en cours');result.querySelector('button').onclick=task.abort;
+  const current=()=>my===seq&&box.isConnected&&target===chosenLineTarget()&&String(vacancies)===String(values())&&activeVacancyWork===task;
+  try{
+   const r=await apiFetch('/api/vacancies?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&target='+target+'&vacancies='+encodeURIComponent(JSON.stringify(vacancies))+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();
+   if(!current())return;if(!r.ok||!x.exact){result.textContent=x.error||'Calcul non abouti. Aucun chiffre estimé.';return;}
+   const prior=j.curve.find(t=>t.target===target)?.percent;
+   let h='<p><b>'+esc(lev(target))+'</b> · Ouest : '+vacancies[0]+' places ; Est : '+vacancies[1]+' places.</p><p class="vacancy-answer"><b>'+goalPct(x.percent)+'</b>'+(prior!=null?' <span class="muted">(sans renseignement : '+goalPct(prior)+')</span>':'')+'</p>';
+   const missing=x.rows.some(r=>r.fraction==null);
+   h+='<div class="scroll"><table><thead><tr><th>Premier coup</th><th>Avec renseignements</th></tr></thead><tbody>'+x.rows.map(r=>'<tr><td>'+esc(lineLeadLabel(r.action))+'</td><td'+(x.percent>0&&r.fraction!=null&&compareFraction(r.fraction,x.fraction)===0?' class="vacancy-best"':'')+'>'+(r.fraction==null?'—':goalPct(frac(r.fraction)*100))+'</td></tr>').join('')+'</tbody></table></div>'+(missing?'<p class="muted">« — » : valeur exacte non prouvée. Le résultat optimal ci-dessus est prouvé.</p>':'');
+   if(x.percent>0)h+='<button class="guide" data-target="'+target+'" data-vac-w="'+vacancies[0]+'" data-vac-e="'+vacancies[1]+'">Jouer pli par pli</button>';
+   result.innerHTML=h;bindGuides(result,j);
+  }catch(err){if(current())result.textContent=err.name==='AbortError'?'Calcul interrompu.':'Calcul non abouti.';}
+  finally{if(activeVacancyWork===task){activeVacancyWork=null;if(box.isConnected)button.disabled=false;}if(activeDepartureWork===task)activeDepartureWork=null;task.cleanup();scheduleRootMetadata();scheduleBackgroundComparison();}
+ };
 }
 let activeLineWork=null;
 function chosenLineTarget(){return Number(out.querySelector('.goal-choice[aria-pressed="true"]')?.dataset.selectGoal)||0;}
@@ -1825,9 +1923,9 @@ function render(j){
  h+='<section class="box stats" id="objectives">'+objectiveHTML(j)+'</section>';
  h+='<dialog id="guidebox" hidden aria-labelledby="guide-title"></dialog>';
  if(j.pattern.generic&&!j.pattern.invariant)h+='<section class="box" id="patternbox"><p><b>Petites cartes non précisées</b> : '+esc(j.pattern.total)+' réalisations possibles.</p><p class="muted" id="reference-hand">Exemple de calcul : <b>'+esc(j.north)+' / '+esc(j.south)+'</b>.</p><div id="scanresult" class="muted" aria-live="polite"></div></section>';
- h+='<details><summary>Détails avancés — moyenne et départs</summary>'+(j.partial?'<div id="pendingmax"><button id="calcmax">Calculer la meilleure ligne statistique</button></div><p class="muted">Rentrées extérieures illimitées ; aucune information préalable.</p>'+(goalState(j.curve,j).relevant.length?'<div id="pendingdepartures"><button id="calcdepartures">Comparer les départs</button></div>':''):fullAdvanced(j))+lineComparisonHTML(j)+'</details>';
+ h+='<details><summary>Détails avancés — moyenne et départs</summary>'+(j.partial?'<div id="pendingmax"><button id="calcmax">Calculer la meilleure ligne statistique</button></div><p class="muted">Rentrées extérieures illimitées ; aucune information préalable.</p>'+(goalState(j.curve,j).relevant.length?'<div id="pendingdepartures"><button id="calcdepartures">Comparer les départs</button></div>':''):fullAdvanced(j))+lineComparisonHTML(j)+vacancyFormHTML(j)+'</details>';
 
- out.innerHTML=h;thawResults();bindObjectives(out,j);bindGuides(out,j);bindLineComparison(j,my);markAdvanced();if(!goalState(j.curve,j).unresolved)scheduleBackgroundComparison();
+ out.innerHTML=h;thawResults();bindObjectives(out,j);bindGuides(out,j);bindLineComparison(j,my);bindVacancy(j,my);markAdvanced();if(!goalState(j.curve,j).unresolved)scheduleBackgroundComparison();
 
  if(j.partial){const max=out.querySelector('#calcmax');max.onclick=()=>calculateMax(j,my);const dep=out.querySelector('#calcdepartures');if(dep)dep.onclick=()=>calculateDepartures(j,my);if(goalState(j.curve,j).unresolved)recoverTargets(j,my);}
  scheduleGuideWarm(j,my);prepareRootMetadata(j,my);
@@ -1961,8 +2059,9 @@ async function go(deep=false,fromHistory=false){
 const compass=['Main haute','Est','Main basse','Ouest'],compassShort=['Haut','Est','Bas','Ouest'];let guideState=null;const guideResumes=new Map();
 let guideWarm=null,guideWarmTimer=null;
 function actualGuideTarget(origin,target){return Number(origin?.closest('.objective-goal')?.dataset.goal)||target;}
-function guideKey(g){return JSON.stringify([seq,g.n,g.s,g.target,!!g.safety]);}
-function guideURL(g,warm=false){return '/api/playguide?n='+encodeURIComponent(g.n)+'&s='+encodeURIComponent(g.s)+'&target='+g.target+(g.safety?'&safety=1':'')+(warm?'&warm=1':'')+'&history='+encodeURIComponent(JSON.stringify(g.observed));}
+function guideVacancies(btn){return btn?.dataset.vacW!=null&&btn?.dataset.vacE!=null?[Number(btn.dataset.vacW),Number(btn.dataset.vacE)]:null;}
+function guideKey(g){return JSON.stringify([seq,g.n,g.s,g.target,!!g.safety,g.vacancies||null]);}
+function guideURL(g,warm=false){return '/api/playguide?n='+encodeURIComponent(g.n)+'&s='+encodeURIComponent(g.s)+'&target='+g.target+(g.safety?'&safety=1':'')+(g.vacancies?'&vacant_w='+g.vacancies[0]+'&vacant_e='+g.vacancies[1]:'')+(warm?'&warm=1':'')+'&history='+encodeURIComponent(JSON.stringify(g.observed));}
 async function requestGuide(g,warm=false){
  const r=await apiFetch(guideURL(g,warm),{signal:controller?.signal});return {ok:r.ok,j:await r.json()};
 }
@@ -1971,7 +2070,7 @@ function scheduleGuideWarm(j,my){
  if(!j||guideState||goalState(j.curve,j).unresolved)return;
  const btn=out.querySelector('.objective-goal.selected .preferred-safety .safety-guide')||out.querySelector('.objective-goal.selected .guide:not(.safety-guide)');
  if(!btn)return;
- const g={n:j.north,s:j.south,target:actualGuideTarget(btn,Number(btn.dataset.target)),safety:btn.dataset.safety==='true',observed:[]},key=guideKey(g);
+ const g={n:j.north,s:j.south,target:actualGuideTarget(btn,Number(btn.dataset.target)),safety:btn.dataset.safety==='true',vacancies:guideVacancies(btn),observed:[]},key=guideKey(g);
  if(guideWarm?.key===key)return;
  const until=performance.now()+15000;
  const prepare=async()=>{
@@ -2010,7 +2109,7 @@ function syncGuideButtons(){
  }
 }
 function placeGuideBox(origin){return origin?.isConnected?out.querySelector('#guidebox'):null;}
-function resumeGuideKey(g){return JSON.stringify([g.n,g.s,g.target,!!g.safety]);}
+function resumeGuideKey(g){return JSON.stringify([g.n,g.s,g.target,!!g.safety,g.vacancies||null]);}
 function rememberGuideProgress(g,box){
  if(!g.last&&!g.observed.length)return;
  const key=resumeGuideKey(g);guideResumes.delete(key);
@@ -2033,7 +2132,7 @@ function renderGuideModal(box,g,j,message='',busy=false){
 }
 function reconcileGuideOrigin(){
  const g=guideState;if(!g||g.origin?.isConnected)return;
- const replacements=[...out.querySelectorAll('.guide')].filter(btn=>actualGuideTarget(btn,Number(btn.dataset.target))===g.target&&(btn.dataset.safety==='true')===!!g.safety&&btn.closest('.objective-goal')?.dataset.goal===g.goalPanel);
+ const replacements=[...out.querySelectorAll('.guide')].filter(btn=>actualGuideTarget(btn,Number(btn.dataset.target))===g.target&&(btn.dataset.safety==='true')===!!g.safety&&String(guideVacancies(btn))===String(g.vacancies||null)&&btn.closest('.objective-goal')?.dataset.goal===g.goalPanel);
  const origin=replacements.find(btn=>btn.getClientRects().length)||replacements[0];
  if(origin&&origin.getClientRects().length){g.origin=origin;placeGuideBox(origin);syncGuideButtons();}else closeGuide(g,false);
 }
@@ -2048,11 +2147,11 @@ function closeGuide(g,restoreFocus=true){
 async function beginGuide(j,target,origin){
  if(!origin.isConnected||out.inert)return;
  target=actualGuideTarget(origin,target);
- const safety=origin.dataset.safety==='true',guaranteed=Number(origin.dataset.guaranteed)||0;
- if(guideState&&guideState.n===j.north&&guideState.s===j.south&&guideState.target===target&&!!guideState.safety===safety&&guideState.origin===origin){closeGuide(guideState,false);return;}
+ const safety=origin.dataset.safety==='true',guaranteed=Number(origin.dataset.guaranteed)||0,vacancies=guideVacancies(origin);
+ if(guideState&&guideState.n===j.north&&guideState.s===j.south&&guideState.target===target&&!!guideState.safety===safety&&String(guideState.vacancies||null)===String(vacancies)&&guideState.origin===origin){closeGuide(guideState,false);return;}
  if(guideState)closeGuide(guideState,false);
  stopDepartureWork();stopRootMetadata();stopBackgroundComparison();clearTimeout(guideWarmTimer);
- const g={n:j.north,s:j.south,target,safety,guaranteed,observed:[],confirmed:[],origin,goalPanel:origin.closest('.objective-goal')?.dataset.goal,request:0,last:null};
+ const g={n:j.north,s:j.south,target,safety,guaranteed,vacancies,observed:[],confirmed:[],origin,goalPanel:origin.closest('.objective-goal')?.dataset.goal,request:0,last:null};
  const saved=guideResumes.get(resumeGuideKey(g));if(saved){g.observed=saved.observed.map(x=>[...x]);g.confirmed=saved.confirmed.map(x=>[...x]);g.last=saved.last;g.resumeScroll=saved.scrollTop;}
  guideState=g;if(guideWarm?.key!==guideKey(g))guideWarm=null;const box=placeGuideBox(origin);syncGuideButtons();
  if(box&&g.last&&JSON.stringify(g.observed)===JSON.stringify(g.confirmed)){renderGuideModal(box,g,g.last);return;}
@@ -2139,6 +2238,7 @@ function guideCurrentProbability(g,j){
 function guideHTML(g,j,message=''){
  const objective=Number(g.goalPanel)||g.target;
  let h='<div class="guide-inline"><div class="guide-heading"><h3 id="guide-title">'+(objective?'Objectif : '+lev(objective):'Objectif : moyenne maximale')+'</h3><button id="closeGuide" aria-label="Fermer le parcours guidé">Fermer ×</button></div>';
+ if(g.vacancies)h+='<p class="muted">Places vacantes : Ouest '+g.vacancies[0]+' · Est '+g.vacancies[1]+'.</p>';
  let past='',outcome='';
  if(j){const tricks=[];
  if(j.objective_status==='impossible')outcome='<p class="guide-objective-impossible">L’objectif est hors d’atteinte dans cette situation.</p>';

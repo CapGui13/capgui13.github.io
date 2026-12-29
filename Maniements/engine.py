@@ -2453,6 +2453,33 @@ class EarlyFrontierSolver(FrontierSolver):
   super().check_budget()
   if self.peakfront>512 and self.pairs>250000:raise ComplexityLimit('frontière complexe : passer à la preuve par seuils')
 
+# Separate model for a user-specified amount of known external cards:
+# each exact allocation is weighted by the number of ways to allocate the
+# remaining unknown external cards into West's and East's vacant places.
+# Ordinary solvers and their proof/cache namespace are unchanged.
+def vacant_choose(n,k):return comb(n,k) if 0<=k<=n else 0
+class VacantWeights:
+ def __init__(self,*args,vacancies,**kw):
+  super().__init__(*args,**kw)
+  w,e=vacancies
+  if type(w) is not int or type(e) is not int or not 0<=w<=13 or not 0<=e<=13:raise ValueError('Places vacantes invalides.')
+  missing=len(self.mr);total=w+e
+  if total<missing:raise ValueError('Pas assez de places vacantes pour les cartes manquantes.')
+  self.denom=comb(total,w)
+  weights_by_count=[vacant_choose(total-missing,w-k) for k in range(missing+1)]
+  self.weights=[weights_by_count[i.bit_count()] for i in range(self.N)]
+  assert sum(self.weights)==self.denom
+  groups={}
+  for i,v in enumerate(self.weights):groups[v]=groups.get(v,0)|(1<<i)
+  self.weight_classes=tuple(groups.items());self.admissible=self.all^groups.get(0,0)
+ def belief(self,*args):return super().belief(*args)&self.admissible
+ def feasible(self,st,t,need):
+  # A zero-weight layout is impossible, not a cheap legal world to discard.
+  if need&~self.admissible:return False
+  return super().feasible(st,t,need)
+class VacantTargetSolver(VacantWeights,TargetSolver):pass
+class VacantJointSolver(VacantWeights,JointSolver):pass
+
 class Dictionary:
  def __init__(self,path,limit=15):
   self.path=path;self.limit=limit;self.lock=threading.RLock();self.latest_lock=threading.Lock();self.latest={};self.last=None;self.partial={};self.progress={};self.guides={};self.guide_lock=threading.Lock()
@@ -2689,17 +2716,17 @@ class Dictionary:
   base['complete']=complete
   return base
 
- def playguide(self,n,s,target,history,warm=False,safety=False):
+ def playguide(self,n,s,target,history,warm=False,safety=False,vacancies=None):
   # Interactive decisions use the exact public-state frontier, not a single
   # preselected witness or double-dummy result. No defender allocation is
   # sampled or revealed. New transient cache is independent of saved results.
   examples,_=materialize(n,s);a,b=examples[0]
-  key=(a,b)
+  key=(a,b) if vacancies is None else (a,b,tuple(vacancies))
   sessions=getattr(self,'interactive',None)
   if sessions is None:self.interactive=sessions={}
   e=sessions.get(key)
   if e is None or len(e.tc)>550000 or len(e.cache)>350000:
-   e=TargetSolver(a,b,max_states=600000,max_frontier=40000,max_pairs=3000000,max_seconds=8)
+   e=TargetSolver(a,b,max_states=600000,max_frontier=40000,max_pairs=3000000,max_seconds=8) if vacancies is None else VacantTargetSolver(a,b,vacancies=vacancies,max_states=600000,max_frontier=40000,max_pairs=3000000,max_seconds=8)
    if len(sessions)>=2 and key not in sessions:sessions.pop(next(iter(sessions)))
    sessions[key]=e
   if not 0<=target<=e.M:raise ValueError('Objectif inconnu.')
@@ -3028,6 +3055,61 @@ class Dictionary:
     c.execute('insert or replace into results values (?,?)',(key,json.dumps(ans)))
     c.execute('delete from results where rowid in (select rowid from results order by rowid desc limit -1 offset 500)')
   return ans
+ def vacancy_result(self,n,s,target,vacancies,stale=lambda:False):
+  # Conditional analysis is opt-in and separate from the ordinary result.
+  a,b=materialize(n,s)[0][0];w,e=vacancies
+  key=(a,b,target,w,e);memo=getattr(self,'vacancy_results',None)
+  if memo is None:self.vacancy_results=memo={}
+  if key in memo:return memo[key]
+  deadline=perf_counter()+34
+  solver=VacantTargetSolver(a,b,vacancies=vacancies,max_seconds=8,max_states=450000,max_frontier=16000,max_pairs=3500000,cancelled=stale)
+  if not 1<=target<=solver.M:raise ValueError('Objectif inconnu.')
+  rows={};mask=None
+  try:
+   solver.deadline=min(deadline,perf_counter()+7)
+   mask=max(solver.tf(solver.root,target),key=lambda q:(solver.weight(q),q))
+  except ComplexityLimit:
+   if stale():raise Cancelled()
+   solver=VacantJointSolver(a,b,vacancies=vacancies,max_seconds=1,max_states=500000,cancelled=stale)
+   solver.deadline=min(deadline,perf_counter()+12)
+   mask=solver.optimize(target)
+  D=solver.denom;p=Fraction(solver.weight(mask),D);support=solver.admissible
+  if mask&~support:raise AssertionError('Preuve hors des places vacantes.')
+  # Recover an exact feasible departure even if the remaining table times out.
+  witness=VacantJointSolver(a,b,vacancies=vacancies,max_seconds=1,max_states=500000,cancelled=stale)
+  witness.deadline=min(deadline,perf_counter()+4)
+  need=mask<<((target-1)*witness.N);best_action=None
+  for seat,r,grp in witness.decl_moves(witness.root):
+   ns,g=witness.advance(witness.root,seat,r);assert not g
+   try:
+    if witness.joint(ns,need):
+     best_action=safety_action(seat,r)
+     for rr in grp:rows[safety_action(seat,rr)]=str(p)
+     break
+   except ComplexityLimit:break
+  # Prove the other exact departures independently of the already proved optimum.
+  te=solver if isinstance(solver,VacantTargetSolver) else VacantTargetSolver(a,b,vacancies=vacancies,max_seconds=1,max_states=450000,max_frontier=16000,max_pairs=3500000,cancelled=stale)
+  moves=list(te.decl_moves(te.root))
+  for i,(seat,r,grp) in enumerate(moves):
+   label=safety_action(seat,r)
+   if label in rows:continue
+   if stale():raise Cancelled()
+   if perf_counter()>=deadline:break
+   te.deadline=min(deadline,perf_counter()+max(.20,(deadline-perf_counter())/(len(moves)-i)))
+   try:
+    f=Fraction(max(map(te.weight,te.tbranch(te.root,seat,r,target))),D)
+    if f>p:raise AssertionError('Départ supérieur au meilleur résultat.')
+    for rr in grp:rows[safety_action(seat,rr)]=str(f)
+    if f==p and best_action is None:best_action=label
+   except ComplexityLimit:continue
+  out={'exact':True,'target':target,'vacancies':[w,e],'north':french(a),'south':french(b),'fraction':str(p),'percent':float(p)*100,'possible_layouts':support.bit_count(),
+       'rows':[{'action':safety_action(seat,rr),'fraction':rows.get(safety_action(seat,rr))} for seat,r,grp in moves for rr in grp],'best_action':best_action}
+  # Cache only fully evaluated comparisons; incomplete results remain retryable.
+  if all(r['fraction'] is not None for r in out['rows']):
+   if len(memo)>=16:memo.pop(next(iter(memo)))
+   memo[key]=out
+  return out
+
  def compare_lines(self,n,s,target,actions,stale=lambda:False):
   # One certified optimal continuation for each specified departure; fixed
   # public-policy masks, not independent double-dummy success per layout.
@@ -3426,6 +3508,10 @@ def web_call(raw,emit=None):
   def progress(data):
    if emit:emit(json.dumps(data,ensure_ascii=False),cache_export())
   if action=='combination':out=_dict.query(n,s,bool(q.get('deep')),stale,progress)
+  elif action=='vacancies':
+   target=q.get('target');v=q.get('vacancies')
+   if type(target) is not int or not isinstance(v,list) or len(v)!=2 or any(type(x) is not int or not 0<=x<=13 for x in v):raise ValueError('Places vacantes invalides.')
+   out=_dict.vacancy_result(n,s,target,v,stale)
   elif action=='linecompare':
    target=q.get('target');actions=q.get('actions')
    if type(target) is not int or not isinstance(actions,list) or len(actions)!=2 or any(not isinstance(x,str) or not re.fullmatch(r'[NS]:[23456789TJQKA]',x) for x in actions):raise ValueError('Départs ou objectif inconnus.')
@@ -3445,7 +3531,9 @@ def web_call(raw,emit=None):
   elif action=='playguide':
    history=q.get('history',[]);target=q.get('target',0)
    if type(target) is not int or not 0<=target<=13 or not isinstance(history,list) or len(history)>52 or not all(isinstance(x,list) and len(x)==2 and type(x[0]) is int and 0<=x[0]<=3 and isinstance(x[1],str) and len(x[1])<=10 for x in history):raise ValueError('Observation invalide.')
-   out=_dict.playguide(n,s,target,history,q.get('warm') is True and not history,q.get('safety') is True)
+   vacancies=q.get('vacancies')
+   if vacancies is not None and (not isinstance(vacancies,list) or len(vacancies)!=2 or any(type(x) is not int or not 0<=x<=13 for x in vacancies) or q.get('safety') is True):raise ValueError('Places vacantes invalides.')
+   out=_dict.playguide(n,s,target,history,q.get('warm') is True and not history,q.get('safety') is True,vacancies)
   elif action=='guide':
    observed=q.get('observed',[]);target=q.get('target',0)
    if not isinstance(target,int) or not 0<=target<=13 or not isinstance(observed,list) or len(observed)>26 or not all(isinstance(x,str) and len(x)<=10 for x in observed):raise ValueError('Observation invalide.')

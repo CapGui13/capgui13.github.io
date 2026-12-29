@@ -36,6 +36,7 @@ function textPred(raw,c,front,back){
   const rs=ids(a[1]);return a[2]==='du même côté'?[front,back].some(h=>rs.every(r=>h.includes(r))):front.includes(rs[0])!==front.includes(rs[1]);
  }
  const side='(?:chez le premier adversaire|chez le dernier adversaire|en Ouest|en Est|(?:mal )?placé(?:e|s)?)';
+ if((a=t.match(new RegExp('^chicane ('+side+')$'))))return handFor(a[1],c,front,back).length===0;
  if((a=t.match(new RegExp('^('+rankList+') (sec|secs|sèche) ('+side+')$')))){
   const rs=ids(a[1]),h=handFor(a[3],c,front,back);return h.length===rs.length&&rs.every(r=>h.includes(r));
  }
@@ -67,11 +68,11 @@ for(const fn of files){
  const rows=fs.readFileSync(fn,'utf8').split('\n').filter(l=>l.startsWith('RESULT ')).map(l=>JSON.parse(l.slice(7)));
  for(const {input,body:j} of rows)for(const d of [...(j?.rows||[]),...(j?.curve||[])]){
   const c=d.success_conditions;if(!c?.clauses?.length)continue;
-  const text=ctx.condFormula(c);formulas++;
+  const failure=ctx.singleClauseFailure(c);const text=failure?.text??ctx.condFormula(c);formulas++;
   for(let w=0;w<2**c.missing.length;w++){
    const front=c.missing.filter((_,i)=>Math.floor(w/2**i)%2),back=c.missing.filter((_,i)=>!(Math.floor(w/2**i)%2));
    const expect=c.clauses.some(cl=>cl.every(a=>exactAtom(a,c,front,back)));let got;
-   try{got=textPred(text,c,front,back)}catch(e){bad.push({input,t:d.target,text,error:e.message});break;}
+   try{got=textPred(text,c,front,back);if(failure)got=!got;}catch(e){bad.push({input,t:d.target,text,error:e.message});break;}
    if(got!==expect){bad.push({input,t:d.target,text,front,back,expect,got});break;}worlds++;
   }
  }
