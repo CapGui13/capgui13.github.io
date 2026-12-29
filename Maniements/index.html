@@ -207,9 +207,11 @@ const condSide=(c,side)=>side==='front'?c.front_seat:(c.front_seat+2)%4;
 const condPlace=(c,side)=>c.relative?(side==='front'?'chez le premier adversaire':'chez le dernier adversaire'):'en '+(condSide(c,side)===3?'Ouest':'Est');
 const condCanPlace=(c,ranks)=>c.relative&&c.finesse>=6&&ranks.every(r=>r>c.finesse);
 function condRanks(ranks){return [...ranks].sort((a,b)=>b-a).map(condRank).join(' et ')}
+function condDry(ranks){return ranks.length>1?'secs':ranks[0]===10?'sèche':'sec';}
+function condPlaced(ranks){return ranks.length>1?'placés':ranks[0]===10?'placée':'placé';}
 function condPosition(c,ranks,side){
  const names=condRanks(ranks);
- return names+' '+(condCanPlace(c,ranks)?(side==='back'?'mal ':'')+'placé'+(ranks.length>1?'s':''):condPlace(c,side));
+ return names+' '+(condCanPlace(c,ranks)?(side==='back'?'mal ':'')+condPlaced(ranks):condPlace(c,side));
 }
 // An honour plus the holder's exact length is one bridge condition.
 // Use the complementary length when the count belongs to the other hand.
@@ -233,7 +235,7 @@ function symmetricCondition(a,b){
  if(a.map(x=>atomKey({...x,side:flip(x.side)})).sort().join('|')!==keys.join('|'))return null;
  if(a.length===1){
   const x=a[0];
-  if(x.kind==='short')return condRanks(x.ranks)+' '+(x.ranks.length===1?'sec':'secs')+(x.ranks.length===1?' indifféremment d’un côté ou de l’autre':' du même côté');
+  if(x.kind==='short')return condRanks(x.ranks)+' '+condDry(x.ranks)+(x.ranks.length===1?' indifféremment d’un côté ou de l’autre':' du même côté');
   if(x.kind==='rankLength')return condRankLength(x)+', d’un côté ou de l’autre';
  }
  if(a.length===2&&a.every(x=>x.kind==='position')&&a[0].rank!==a[1].rank){
@@ -247,8 +249,8 @@ function condClause(c,atoms){
   if(a.kind==='position'){
    const k=a.side+'|'+condCanPlace(c,[a.rank]);if(!groups.has(k))groups.set(k,{side:a.side,ranks:[]});groups.get(k).ranks.push(a.rank);
   }else if(a.kind==='short'){
-   const names=condRanks(a.ranks),dry=a.ranks.length===1?'sec':'secs';
-   rest.push(names+' '+dry+' '+(condCanPlace(c,a.ranks)?(a.side==='back'?'mal ':'')+'placé'+(a.ranks.length>1?'s':''):condPlace(c,a.side)));
+   const names=condRanks(a.ranks),dry=condDry(a.ranks);
+   rest.push(names+' '+dry+' '+(condCanPlace(c,a.ranks)?(a.side==='back'?'mal ':'')+condPlaced(a.ranks):condPlace(c,a.side)));
   }else if(a.kind==='rankLength')rest.push(condRankLength(a)+' '+condPlace(c,a.side));
   else if(a.kind==='split')rest.push('répartition '+a.counts.join('/'));
   else if(a.kind==='count')rest.push(a.count+' carte'+(a.count===1?'':'s')+' '+condPlace(c,a.side));
@@ -312,7 +314,7 @@ function groupedConditionSummaryRaw(c){
  const {ranks,hi,lo,full,sets,rows}=o,m=ranks.length;
  const sideName=s=>'en '+(condSide(c,s)===3?'Ouest':'Est');
  const list=(rs,join='et')=>{const a=[...rs].sort((a,b)=>b-a).map(condRank);return a.length>1?a.slice(0,-1).join(', ')+' '+join+' '+a.at(-1):a[0]||'';};
- const exactHand=(rs,side)=>rs.length===0?'chicane '+sideName(side):rs.length<=3&&rs.every(r=>r>=6)?list(rs)+' '+(rs.length===1?'sec':'secs')+' '+sideName(side):list(rs)+' exactement '+sideName(side);
+ const exactHand=(rs,side)=>rs.length===0?'chicane '+sideName(side):rs.length<=3&&rs.every(r=>r>=6)?list(rs)+' '+condDry(rs)+' '+sideName(side):list(rs)+' exactement '+sideName(side);
  const exactGrouped=(high,n,side)=>{
   if(n===0)return exactHand(high,side);
   const petites=n===1?'une petite carte':n+' petites cartes';
@@ -469,9 +471,13 @@ function groupedConditionSummaryRaw(c){
 function conditionHTML(c){
  if(!c||!c.missing||!Array.isArray(c.missing))return '';
  if(c.clauses?.length){
-  const formula=condFormula(c);
-  if(formula.length<=190)return '<p class="condition-reason"><b>Conditions :</b> '+esc(formula)+'</p>';
-  return '<details class="conditions-details"><summary><b>Conditions :</b> '+esc(c.clauses.length)+' cas de réussite</summary><p>'+esc(formula)+'</p></details>';
+  const formula=condFormula(c),alternatives=formula.split(' ; ou '),formatted=alternatives.map(esc).join(formula.length>95&&alternatives.length>1?'<br>ou ':' ; ou ');
+  // Short complete lists are far more useful when visible than an opaque
+  // count. Longer certificates retain their entire exact expression in a
+  // disclosure; show one genuinely sufficient alternative only if concise.
+  if(formula.length<=190||(formula.length<=280&&alternatives.length<=4&&alternatives.every(t=>t.length<=120)))return '<p class="condition-reason"><b>Conditions :</b> '+formatted+'</p>';
+  const preview=alternatives.length>1&&alternatives[0].length<=100?'<p class="condition-reason"><b>Condition suffisante (parmi d’autres) :</b> '+esc(alternatives[0])+'.</p>':'';
+  return preview+'<details class="conditions-details"><summary><b>Conditions :</b> '+esc(c.clauses.length)+' cas de réussite</summary><p>'+formatted+'</p></details>';
  }
  if(!c.groups?.length)return '';
  const m=c.missing.length,low=c.missing.filter(r=>r<=5),lo=low.map(condRank).join(' '),side=c.front_seat===3?'Ouest':'Est',sequences=new Map();
