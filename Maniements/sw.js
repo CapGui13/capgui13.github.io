@@ -1,5 +1,5 @@
 /* Own-scope cache only; no unrelated GitHub Pages app is touched. */
-const VERSION='maniements-static-20261229-80-places-vacantes';
+const VERSION='maniements-static-20261229-81-securite-pedagogique';
 const PREFIX='maniements:'+self.registration.scope+':';
 const CACHE=PREFIX+VERSION;
 const ASSETS=['./','./index.html','./design.css','./transport.js','./rank-scan.js','./spot-alerts.js','./boundary-alerts.js','./safety-conditions.js','./ui-work.js','./worker.mjs','./engine.py','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png','./apple-touch-icon.png','./runtime/pyodide.mjs','./runtime/pyodide.js','./runtime/pyodide.asm.js','./runtime/pyodide.asm.wasm','./runtime/python_stdlib.zip','./runtime/pyodide-lock.json'];

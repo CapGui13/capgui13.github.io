@@ -104,7 +104,7 @@
  // Presentation-only recovery uses the already persisted solver proofs in
  // its own disposable worker. Like comparisons, it must never persist that
  // worker's stale copy of the primary numerical snapshot.
- window.backgroundRootMetadata=(a,b,targets,options={})=>backgroundRequest({action:'root-metadata',n:a,s:b,targets},options,12000);
+ window.backgroundRootMetadata=(a,b,targets,options={},certificates=[])=>backgroundRequest({action:'root-metadata',n:a,s:b,targets,certificates},options,16000);
  // Warm up the local runtime as soon as the page is opened; typing before
  // initialization does not unnecessarily restart it. User input cancels
  // any genuinely active old request by terminating the Worker.

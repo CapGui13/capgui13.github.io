@@ -377,3 +377,7 @@ Probabilité exacte actualisée sans afficher de valeur périmée ; l'objectif s
 ## Révision V80 — places vacantes et meilleure formulation des suites
 
 Mode exact facultatif paramétré par les cartes extérieures déjà connues chez les adversaires, avec départs et parcours conditionnels distincts. Simplification exacte des échecs singuliers et des départs du deuxième tour, et vérification de 240 réalisations d'une famille de maniements vers D puis A-intermédiaire, en excluant explicitement le cas A10xx où cette ligne est sous-optimale. [AUDIT_V80.md](AUDIT_V80.md).
+
+## Révision V81 — explication de la sécurité conjointe
+
+Projection des deux premiers tours depuis le certificat propre au maniement recommandé, avec règles concises ou détail des réponses ; traitement de toutes les observations possibles, même quand l’objectif supérieur ne peut plus être atteint. Préparation facultative et bornée en arrière-plan, cache additif. [AUDIT_V81.md](AUDIT_V81.md).
