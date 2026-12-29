@@ -2016,6 +2016,89 @@ def exact_success_description(eng,cert,front_seat=3,relative=False,finesse=-1):
  if checked!=cert:raise AssertionError('condition fallback mismatch')
  return {**metadata,'groups':result,'world_count':cert.bit_count()}
 
+def valid_witness_first_action(action):
+ # This field is deliberately separate from first_action: partial_safety's
+ # pre-existing tie-break reads first_action and must remain unchanged.
+ return isinstance(action,str) and len(action)==3 and action[0] in 'NS' and action[1]==':' and action[2] in RANKS
+
+def same_witness_table(a,b):
+ # JSON caches turn tuples into lists. Normalize only for equality; never
+ # replace the original serialized replies or departure table.
+ return json.dumps(a,sort_keys=True,separators=(',',':'))==json.dumps(b,sort_keys=True,separators=(',',':'))
+
+def cached_condition_is_same_mask(row,eng,mask,action):
+ # Optional editorial enrichment after a historical cache hit must not
+ # attach a root from a different equal-probability certificate.
+ c=row.get('success_conditions')
+ if c is None:return True
+ if not isinstance(c,dict) or c.get('version')!=CONDITIONS_VERSION or c.get('front_seat') not in (1,3):return False
+ if c.get('relative') is True and c['front_seat']!=(1 if action[0]=='N' else 3):return False
+ try:
+  missing=list(eng.mr);m=len(missing)
+  if sorted(c['missing'])!=sorted(missing) or eng.N>1024:return False
+  clauses=c.get('clauses');groups=c.get('groups')
+  if bool(clauses)==bool(groups):return False
+  if clauses:
+   for clause in clauses:
+    if not isinstance(clause,list) or not clause:return False
+    for atom in clause:
+     k=atom.get('kind')
+     if k=='split':
+      counts=atom.get('counts')
+      if not isinstance(counts,list) or len(counts)!=2 or any(type(x) is not int or x<0 for x in counts) or sum(counts)!=m:return False
+     elif atom.get('side') not in ('front','back'):return False
+     elif k=='position':
+      if atom.get('rank') not in missing:return False
+     elif k=='count':
+      if type(atom.get('count')) is not int or not 0<=atom['count']<=m:return False
+     elif k=='short':
+      cards=atom.get('ranks')
+      if not isinstance(cards,list) or len(set(cards))!=len(cards) or any(r not in missing for r in cards):return False
+     else:return False
+  else:
+   low={r for r in missing if r<=5};high=set(missing)-low
+   for group in groups:
+    cards=group.get('high');k=group.get('low_count')
+    if not isinstance(cards,list) or len(set(cards))!=len(cards) or not set(cards)<=high or type(k) is not int or not 0<=k<=len(low) or group.get('count')!=len(cards)+k or type(group.get('all_low')) is not bool:return False
+    if not group['all_low']:
+     options=group.get('low_options')
+     if not isinstance(options,list) or not options or any(not isinstance(x,list) or len(x)!=k or len(set(x))!=k or not set(x)<=low for x in options):return False
+  certified=0
+  for j in range(eng.N):
+   assigned=j if c['front_seat']==3 else ((1<<m)-1)^j
+   front={r for i,r in enumerate(missing) if assigned&(1<<i)};back=set(missing)-front
+   if clauses:
+    def matches(atom):
+     k=atom['kind'];hand=front if atom.get('side')=='front' else back
+     if k=='split':return sorted(atom['counts'])==sorted((len(front),len(back)))
+     if k=='position':return atom['rank'] in hand
+     if k=='count':return len(hand)==atom['count']
+     if k=='short':return hand==set(atom['ranks'])
+     return False
+    hit=any(all(matches(atom) for atom in clause) for clause in clauses)
+   else:
+    hi={r for r in front if r>=6};lo=front-hi
+    hits=[group for group in groups if group['count']==len(front) and set(group['high'])==hi and group['low_count']==len(lo) and (group['all_low'] or any(set(x)==lo for x in group['low_options']))]
+    if len(hits)>1:return False
+    hit=bool(hits)
+   if hit:certified|=1<<j
+  return certified==mask and (not groups or c.get('world_count')==certified.bit_count())
+ except (TypeError,ValueError,KeyError,AttributeError):return False
+
+def cached_root_from_same_witness(row,d,eng,mask):
+ action=d.get('first_action')
+ if not valid_witness_first_action(action) or not row.get('first_replies') or not row.get('suites',{}).get('first') or not row.get('suites',{}).get('second'):return None
+ if not same_witness_table(row['first_replies'],d.get('first_replies')) or not same_witness_table(row['suites'],d.get('suites')):return None
+ # Rich legacy text can contain third-round actions not represented in
+ # the first-two-round table. Reuse its root only when the projected
+ # title and all lines also agree with the reconstructed witness.
+ prior=row.get('teaching')
+ if isinstance(prior,dict) and prior.get('target_policy'):
+  fresh=d.get('teaching')
+  if not isinstance(fresh,dict) or not fresh.get('target_policy') or prior.get('title')!=fresh.get('title') or not same_witness_table(prior.get('lines'),fresh.get('lines')):return None
+ if row.get('fraction')!=str(Fraction(eng.weight(mask),eng.denom)) or not cached_condition_is_same_mask(row,eng,mask,action):return None
+ return action
+
 def attach_success_description(row,eng,context):
  if not context:return
  try:
@@ -2279,7 +2362,8 @@ def rotated(r,flip):
    security=dict(d['safety']);security['first_action']=flip_action(security['first_action']);d['safety']=security
   return d
  if 'rows' in q:q['rows']=[rotate_condition(dict(x,first_action=flip_action(x['first_action']))) for x in q['rows']]
- if 'curve' in q:q['curve']=[rotate_condition(x) for x in q['curve']]
+ if 'curve' in q:
+  q['curve']=[rotate_condition(dict(x,witness_first_action=flip_action(x['witness_first_action'])) if valid_witness_first_action(x.get('witness_first_action')) else x) for x in q['curve']]
  if 'history' in q:q['history']=[[(seat+2)%4,c] for seat,c in q['history']]
  if 'seat' in q:q['seat']=(q['seat']+2)%4
  return q
@@ -2820,6 +2904,7 @@ class Dictionary:
     if m and (row['percent']<100 or t>natural_cash_guarantee(e.n,e.s)):
      try:
       w=e.witness_joint(m<<((t-1)*e.N),max_depth=12);contexts[t]=condition_context(w,e,t);d=describe_joint(w,e,t);row['advice']=d['title'];row['continuation']=d['continuation'];row['detail_title']=d['detail_title'];row['detail_continuation']=d['detail_continuation'];row['first_replies']=d['first_replies'];row['suites']=d['suites'];row['teaching']=d.get('teaching')
+      if valid_witness_first_action(d.get('first_action')):row['witness_first_action']=d['first_action']
      except ComplexityLimit:pass
    except ComplexityLimit:out.append({'target':t,'percent':None})
    with self.connect() as c:c.execute('insert or replace into results values (?,?)',(key+'|cores',json.dumps({str(k):[str(m) for m in cs[-2000:]] for k,cs in e.target_cores.items()})))
@@ -2932,7 +3017,12 @@ class Dictionary:
     w=e.witness_joint(m<<((t-1)*e.N),max_depth=12);contexts[t]=condition_context(w,e,t)
     d=describe_joint(w,e,t);fresh=d.get('teaching');prior=row.get('teaching')
     if row['percent']==100:
-     row.update(advice=d['title'],continuation=d['continuation'],detail_title=d['detail_title'],detail_continuation=d['detail_continuation'],first_replies=d['first_replies'],suites=d['suites'],teaching=fresh);changed=True;continue
+     row.update(advice=d['title'],continuation=d['continuation'],detail_title=d['detail_title'],detail_continuation=d['detail_continuation'],first_replies=d['first_replies'],suites=d['suites'],teaching=fresh)
+     if valid_witness_first_action(d.get('first_action')):row['witness_first_action']=d['first_action']
+     changed=True;continue
+    if not row.get('witness_first_action'):
+     root=cached_root_from_same_witness(row,d,e,m)
+     if root:row['witness_first_action']=root
     if prior and isinstance(prior,dict):
      # Keep cached prose exactly; a reconstructed proof may add a reason
      # only if it describes the SAME projected plan.
@@ -2956,6 +3046,59 @@ class Dictionary:
   if changed:
    with self.connect() as c:c.execute('insert or replace into results values (?,?)',(key,json.dumps(r)))
   return r
+ def cached_root_metadata(self,n,s,targets,stale):
+  # Read-only background operation. No optimizer, cache update, or
+  # probability calculation is performed. A bounded witness is recovered
+  # from a previously certified target mask only when its original public
+  # tables and condition mask are identical.
+  if stale():raise Cancelled()
+  a,b,flip=canonical(*materialize(n,s)[0][0]);key=VERSION+'|targets|'+a+'|'+b
+  cached=[];masks={}
+  with self.connect() as c:
+   for suffix in ('','|partial'):
+    item=c.execute('select payload from results where key=?',(key+suffix,)).fetchone()
+    if not item:continue
+    try:
+     payload=json.loads(item[0]);rows=payload.get('curve',[]) if isinstance(payload,dict) else payload
+     if isinstance(rows,list):cached+=rows
+    except (ValueError,TypeError):continue
+   item=c.execute('select payload from results where key=?',(key+'|proofs',)).fetchone()
+   if item:
+    try:masks=json.loads(item[0])
+    except (ValueError,TypeError):pass
+  if not isinstance(masks,dict):masks={}
+  e=None;result=[];seen=set()
+  for row in cached:
+   try:
+    if stale():raise Cancelled()
+    if not isinstance(row,dict):continue
+    t=row.get('target')
+    if t not in targets or t in seen or not row.get('first_replies') or not row.get('suites',{}).get('first') or not row.get('suites',{}).get('second'):continue
+    root=row.get('witness_first_action')
+    if not valid_witness_first_action(root):
+     raw=masks.get(str(t))
+     if raw is None:continue
+     if e is None:e=JointSolver(a,b,max_seconds=4,max_states=350000,cancelled=stale)
+     if perf_counter()>e.deadline:break
+     mask=int(raw)
+     if not 0<mask<=e.all or str(Fraction(e.weight(mask),e.denom))!=row.get('fraction'):continue
+     w=e.witness_joint(mask<<((t-1)*e.N),max_depth=12)
+     d=describe_joint(w,e,t)
+     root=cached_root_from_same_witness(row,d,e,mask)
+    if not valid_witness_first_action(root) or root[2] not in (a if root[0]=='N' else b):continue
+    # Return only presentation metadata and its exact matching evidence;
+    # caller independently compares the target's existing recent payload.
+    item={'target':t,'fraction':row.get('fraction'),'witness_first_action':root,'first_replies':row['first_replies'],'suites':row['suites'],'success_conditions':row.get('success_conditions')}
+    prior=row.get('teaching')
+    if isinstance(prior,dict) and prior.get('target_policy'):item['teaching']={'target_policy':True,'title':prior.get('title'),'lines':prior.get('lines')}
+    result.append(item);seen.add(t)
+   except (ValueError,AssertionError,ComplexityLimit,KeyError,TypeError,StopIteration,AttributeError):continue
+   except Cancelled:raise
+  # rotate_condition accepts absent success_conditions (not a null value).
+  for row in result:
+   if row['success_conditions'] is None:del row['success_conditions']
+  return rotated({'north':french(a),'south':french(b),'curve':result},flip)
+
  def enrich_full_guaranteed(self,a,b,r,stale):
   # Older full snapshots could omit a 100% row when every departure was
   # optimal. Rebuild only its witness, never solve/alter its numerical curve.
@@ -3057,6 +3200,10 @@ def web_call(raw,emit=None):
    a,b=materialize(n,s)[0][0];out=_dict.joint_max_result(a,b,stale)
   elif action=='recover':
    a,b,flip=canonical(*materialize(n,s)[0][0]);out=rotated(_dict.fast_targets(a,b,stale,seconds=25,states=1500000),flip)
+  elif action=='root-metadata':
+   targets=q.get('targets',[])
+   if not isinstance(targets,list) or len(targets)>13 or any(type(t) is not int or not 1<=t<=13 for t in targets):raise ValueError('Objectif inconnu.')
+   out=_dict.cached_root_metadata(n,s,set(targets),stale)
   elif action=='playguide':
    history=q.get('history',[]);target=q.get('target',0)
    if type(target) is not int or not 0<=target<=13 or not isinstance(history,list) or len(history)>52 or not all(isinstance(x,list) and len(x)==2 and type(x[0]) is int and 0<=x[0]<=3 and isinstance(x[1],str) and len(x[1])<=10 for x in history):raise ValueError('Observation invalide.')

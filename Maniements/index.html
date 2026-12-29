@@ -815,7 +815,8 @@ function legacyPublicWitness(d,j){
  if(d.success_conditions?.relative===true&&[1,3].includes(d.success_conditions.front_seat)&&d.success_conditions.front_seat!==(2*owner+1)%4)return null;
  const title=String(d.advice||d.title||d.teaching?.title||'');
  let rootCandidates=[];
- const action=String(d.first_action||'').match(/^([NS]):([AKQJT2-9])$/);
+ const rawAction=d.first_action||d.witness_first_action||'',action=String(rawAction).match(/^([NS]):([AKQJT2-9])$/);
+ if(rawAction&&!action)return null;
  if(action){
   const rank=educationalRanks.indexOf(({K:'R',Q:'D',J:'V',T:'10'})[action[2]]||action[2]);
   if(!source.includes(rank)||(action[1]==='N'?0:1)!==owner)return null;
@@ -1654,6 +1655,98 @@ function scheduleBackgroundComparison(a=n.value.trim(),b=s.value.trim()){
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!controller?.signal.aborted&&centralWork.hidden)scheduleBackgroundComparison()});
 function selectedScanTarget(){return Number(out.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal)||0;}
+// A rare legacy partial result may omit the exact small lead and have
+// several non-equivalent plausible candidates. Reuse its numerical cache
+// immediately. Only when useful, recover presentation metadata from the
+// existing proof in a bounded disposable worker; never request a new
+// combination/optimizer, block the guide, or replace its numerical result.
+let rootMetadataContext=null,rootMetadataTimer=null,rootMetadataJob=null;
+function rootMetadataTargets(j){
+ if(!j.partial||goalState(j.curve,j).unresolved)return [];
+ return goalState(j.curve,j).relevant.filter(t=>{
+  if(t.first_action||t.witness_first_action||!t.advice)return false;
+  const w=legacyPublicWitness({...t,title:t.advice},j);
+  if(!w||w.rootCandidates.length<2||!w.rootCandidates.every(r=>r<=5))return false;
+  const small=w.holdings[w.owner].filter(r=>r<=5);
+  return small.length>1&&small.at(-1)-small[0]+1!==small.length;
+ }).map(t=>t.target);
+}
+function stopRootMetadata(reset=false){
+ clearTimeout(rootMetadataTimer);rootMetadataTimer=null;
+ const old=rootMetadataJob;rootMetadataJob=null;
+ if(old){old.controller.abort();if(rootMetadataContext)rootMetadataContext.attempted=false;}
+ if(reset)rootMetadataContext=null;else if(rootMetadataContext)rootMetadataContext.waitAttempts=0;
+}
+function exactMetadataValue(x){
+ if(Array.isArray(x))return x.map(exactMetadataValue);
+ if(x&&typeof x==='object')return Object.fromEntries(Object.keys(x).sort().map(k=>[k,exactMetadataValue(x[k])]));
+ return x;
+}
+function mergeRootMetadata(j,result,requested){
+ if(!result||result.north!==j.north||result.south!==j.south||!Array.isArray(result.curve))return [];
+ const changed=[],equal=(a,b)=>JSON.stringify(exactMetadataValue(a))===JSON.stringify(exactMetadataValue(b));
+ for(const item of result.curve){
+  if(!requested.includes(item?.target)||!/^([NS]):([AKQJT2-9])$/.test(String(item.witness_first_action||'')))continue;
+  const t=j.curve.find(x=>x.target===item.target);
+  if(!t||t.first_action||t.witness_first_action||t.fraction!==item.fraction||!equal(t.first_replies,item.first_replies)||!equal(t.suites,item.suites)||!equal(t.success_conditions,item.success_conditions))continue;
+  if(t.teaching?.target_policy&&(!item.teaching?.target_policy||t.teaching.title!==item.teaching.title||!equal(t.teaching.lines,item.teaching.lines)))continue;
+  const w=legacyPublicWitness({...t,title:t.advice,witness_first_action:item.witness_first_action},j);
+  if(!w||w.rootCandidates.length!==1||!w.observations?.length)continue;
+  // Only additive presentation metadata. Preserve every numeric field and
+  // the existing conditions, safety, proof tables and guide choice.
+  t.witness_first_action=item.witness_first_action;changed.push(t.target);
+ }
+ return changed;
+}
+function refreshRootAdvice(j,targets){
+ const box=out.querySelector('#objectives');if(!box||!targets.length)return;
+ const pref=selectedScanTarget(),tmp=document.createElement('div');tmp.innerHTML=objectiveHTML(j,false,pref);
+ const scroll=window.scrollY;
+ for(const target of targets){
+  const current=box.querySelector('#detailgoal'+target),fresh=tmp.querySelector('#detailgoal'+target);if(!current||!fresh)continue;
+  const opened=new Set([...current.querySelectorAll('details[open] > summary')].map(e=>e.textContent));
+  const active=current.contains(document.activeElement)?document.activeElement:null;
+  const focusLabel=active?.textContent,focusTag=active?.tagName;
+  current.replaceChildren(...fresh.childNodes);
+  for(const detail of current.querySelectorAll('details'))if(opened.has(detail.querySelector('summary')?.textContent))detail.open=true;
+  bindGuides(current,j);
+  if(focusLabel&&focusTag){const next=[...current.querySelectorAll('button,summary')].find(e=>e.tagName===focusTag&&e.textContent===focusLabel);next?.focus({preventScroll:true});}
+ }
+ if(window.scrollY!==scroll)window.scrollTo(0,scroll);
+}
+function scheduleRootMetadata(){
+ clearTimeout(rootMetadataTimer);rootMetadataTimer=null;
+ const context=rootMetadataContext;
+ if(!context||context.attempted||context.waitAttempts>=20||rootMetadataJob||context.my!==seq||document.hidden||guideState||out.inert||!centralWork.hidden||!window.backgroundRootMetadata)return;
+ rootMetadataTimer=setTimeout(async()=>{
+  rootMetadataTimer=null;
+  if(rootMetadataContext!==context||context.my!==seq||context.attempted||document.hidden||guideState||out.inert||!centralWork.hidden)return;
+  context.waitAttempts++;
+  // Let the already scheduled comparison and main guide warm-up finish.
+  // Never compete with an explicit request; retry only while this result
+  // remains active and the user has not started the guide.
+  if(backgroundComparison||backgroundTimer){scheduleRootMetadata();return;}
+  let info;
+  try{info=await (await apiFetch('/api/status')).json();}catch(e){return;}
+  if(rootMetadataContext!==context||context.my!==seq||document.hidden||guideState||out.inert||!centralWork.hidden||rootMetadataJob)return;
+  if(info.busy||!info.ready){scheduleRootMetadata();return;}
+  if(backgroundComparison||backgroundTimer){scheduleRootMetadata();return;}
+  const targets=rootMetadataTargets(context.j);if(!targets.length){context.attempted=true;return;}
+  const job={controller:new AbortController()};rootMetadataJob=job;context.attempted=true;
+  try{
+   const r=await window.backgroundRootMetadata(context.j.north,context.j.south,targets,{signal:job.controller.signal}),result=await r.json();
+   if(!r.ok||rootMetadataJob!==job||rootMetadataContext!==context||context.my!==seq||job.controller.signal.aborted||document.hidden||guideState||out.inert)return;
+   const changed=mergeRootMetadata(context.j,result,targets);
+   if(changed.length){rememberRecent(n.value.trim(),s.value.trim(),context.j);refreshRootAdvice(context.j,changed);}
+  }catch(e){/* Old proof unavailable or interrupted: keep the honest fallback. */}
+  finally{if(rootMetadataJob===job)rootMetadataJob=null;}
+ },1200);
+}
+function prepareRootMetadata(j,my){
+ stopRootMetadata(true);
+ if(rootMetadataTargets(j).length){rootMetadataContext={j,my,attempted:false,waitAttempts:0};scheduleRootMetadata();}
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopRootMetadata();else scheduleRootMetadata();});
 function render(j){
  const my=seq;let h='';
 
@@ -1665,7 +1758,7 @@ function render(j){
  out.innerHTML=h;thawResults();bindObjectives(out,j);bindGuides(out,j);markAdvanced();if(!goalState(j.curve,j).unresolved)scheduleBackgroundComparison();
 
  if(j.partial){const max=out.querySelector('#calcmax');max.onclick=()=>calculateMax(j,my);if(goalState(j.curve,j).unresolved)recoverTargets(j,my);}
- scheduleGuideWarm(j,my);
+ scheduleGuideWarm(j,my);prepareRootMetadata(j,my);
 }
 function childWork(){
  const child=new AbortController(),parent=controller?.signal,relay=()=>child.abort();
@@ -1690,10 +1783,10 @@ function workLabel(done,total){if(done>0)progressValue(centralWork.querySelector
 function retryStatus(text,onRetry){centralWork.hidden=false;out.removeAttribute('aria-busy');centralWork.innerHTML='<div class="calc-status"><span role="status">'+esc(text)+'</span><button id="retryWork">Reprendre</button></div>';centralWork.querySelector('#retryWork').onclick=onRetry}
 function showWorkError(j,deep){centralWork.hidden=false;out.removeAttribute('aria-busy');centralWork.innerHTML='<div class="calc-status"><span class="error" role="alert">'+esc(j.error)+'</span>'+(j.complexity&&!deep?' <button id="deep">Poursuivre le calcul</button>':'')+'</div>';const button=centralWork.querySelector('#deep');if(button)button.onclick=()=>go(true)}
 async function calculateMax(j,my){
- const box=out.querySelector('#pendingmax');if(!box||my!==seq)return;const task=childWork();
+ const box=out.querySelector('#pendingmax');if(!box||my!==seq)return;stopRootMetadata();const task=childWork();
  box.innerHTML='<p class="muted">Calcul exact de la moyenne en cours… <button class="work-cancel">Annuler</button></p>'+progressHTML('Calcul en cours');box.querySelector('button').onclick=task.abort;
  const retry=label=>{box.innerHTML='<p class="muted">'+esc(label)+'</p><button id="calcmax">Calculer la meilleure ligne statistique</button>';box.querySelector('button').onclick=()=>calculateMax(j,my)};
- try{const r=await apiFetch('/api/joint?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();if(my!==seq||!box.isConnected)return;if(!r.ok){retry('Moyenne non aboutie dans le délai. Les objectifs prouvés restent exacts.');return;}box.innerHTML=maxHTML(x);bindGuides(box,j);}catch(e){if(my===seq&&box.isConnected)retry(e.name==='AbortError'?'Moyenne interrompue ; les objectifs prouvés restent exacts.':'Calcul de la moyenne interrompu.');}finally{task.cleanup()}
+ try{const r=await apiFetch('/api/joint?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();if(my!==seq||!box.isConnected)return;if(!r.ok){retry('Moyenne non aboutie dans le délai. Les objectifs prouvés restent exacts.');return;}box.innerHTML=maxHTML(x);bindGuides(box,j);}catch(e){if(my===seq&&box.isConnected)retry(e.name==='AbortError'?'Moyenne interrompue ; les objectifs prouvés restent exacts.':'Calcul de la moyenne interrompu.');}finally{task.cleanup();scheduleRootMetadata()}
 }
 async function recoverTargets(j,my){
  const pending=goalState(j.curve,j).relevant.filter(t=>t.percent===null);if(!pending.length)return;const task=childWork();
@@ -1704,7 +1797,7 @@ async function recoverTargets(j,my){
   j.curve=j.curve.map(t=>t.percent===null?(x.curve.find(row=>row.target===t.target&&row.percent!==null)||t):t);
   const box=out.querySelector('#objectives');if(!box)return;const preferred=Number(box.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal);const focused=box.contains(document.activeElement)?document.activeElement?.dataset.selectGoal:null;const guidebox=out.querySelector('#guidebox');if(guidebox&&box.contains(guidebox))out.append(guidebox);box.innerHTML=objectiveHTML(j,false,preferred);bindObjectives(box,j);bindGuides(box,j);reconcileGuideOrigin();markAdvanced();if(scanView?.expanded)displayScan(scanView.a,scanView.b,scanView.result);if(focused)box.querySelector('[data-select-goal="'+focused+'"]')?.focus();
   for(const t of goalState(j.curve,j).relevant.filter(t=>t.percent===null))setGoalStatus(t.target,'Non abouti dans le délai');
-  if(goalState(j.curve,j).unresolved)retryStatus('Certains objectifs restent non conclus.',()=>recoverTargets(j,my));else{clearWork();rememberRecent(n.value.trim(),s.value.trim(),j);scheduleGuideWarm(j,my);scheduleBackgroundComparison();}
+  if(goalState(j.curve,j).unresolved)retryStatus('Certains objectifs restent non conclus.',()=>recoverTargets(j,my));else{clearWork();rememberRecent(n.value.trim(),s.value.trim(),j);scheduleGuideWarm(j,my);scheduleBackgroundComparison();prepareRootMetadata(j,my);}
  }catch(e){if(my===seq){for(const t of pending)setGoalStatus(t.target,'Calcul interrompu');retryStatus('Recherche interrompue ; les probabilités prouvées restent disponibles.',()=>recoverTargets(j,my));}}finally{task.cleanup()}
 }
 
@@ -1759,7 +1852,7 @@ function clearEntryError(){for(const el of [n,s]){el.removeAttribute('aria-inval
 function showEntryError(v){status.innerHTML='<span class="error">'+esc(v.error)+'</span>';for(const el of v.fields){el.setAttribute('aria-invalid','true');el.setAttribute('aria-describedby','status')}}
 const client=String(Math.random()).slice(2);
 async function go(deep=false,fromHistory=false){
- stopBackgroundComparison();clearTimeout(guideWarmTimer);guideWarm=null;
+ stopRootMetadata(true);stopBackgroundComparison();clearTimeout(guideWarmTimer);guideWarm=null;
  if(guideState)closeGuide(guideState,false);
  const a=n.value.trim(),b=s.value.trim(),my=++seq;if(controller)controller.abort();scanView=null;clearEntryError();updateMissing();
  if(!a||!b){status.textContent=entryHint();clearResults();return}
@@ -1878,7 +1971,7 @@ function closeGuide(g,restoreFocus=true){
  if(box){box.onclose=null;box.oncancel=null;box.onclick=null;if(box.open)box.close();box.hidden=true;box.replaceChildren();}
  if(g.previousOverflow!==undefined)document.documentElement.style.overflow=g.previousOverflow;
  syncGuideButtons();
- if(restoreFocus&&g.origin?.isConnected){g.origin.focus({preventScroll:true});if(window.scrollY!==g.pageScroll)window.scrollTo(0,g.pageScroll);scheduleBackgroundComparison();}
+ if(restoreFocus&&g.origin?.isConnected){g.origin.focus({preventScroll:true});if(window.scrollY!==g.pageScroll)window.scrollTo(0,g.pageScroll);scheduleBackgroundComparison();scheduleRootMetadata();}
 }
 async function beginGuide(j,target,origin){
  if(!origin.isConnected||out.inert)return;
@@ -1886,7 +1979,7 @@ async function beginGuide(j,target,origin){
  const safety=origin.dataset.safety==='true',guaranteed=Number(origin.dataset.guaranteed)||0;
  if(guideState&&guideState.n===j.north&&guideState.s===j.south&&guideState.target===target&&!!guideState.safety===safety&&guideState.origin===origin){closeGuide(guideState,false);return;}
  if(guideState)closeGuide(guideState,false);
- stopBackgroundComparison();clearTimeout(guideWarmTimer);
+ stopRootMetadata();stopBackgroundComparison();clearTimeout(guideWarmTimer);
  const g={n:j.north,s:j.south,target,safety,guaranteed,observed:[],confirmed:[],origin,goalPanel:origin.closest('.objective-goal')?.dataset.goal,request:0,last:null};
  const saved=guideResumes.get(resumeGuideKey(g));if(saved){g.observed=saved.observed.map(x=>[...x]);g.confirmed=saved.confirmed.map(x=>[...x]);g.last=saved.last;g.resumeScroll=saved.scrollTop;}
  guideState=g;if(guideWarm?.key!==guideKey(g))guideWarm=null;const box=placeGuideBox(origin);syncGuideButtons();
@@ -2029,7 +2122,7 @@ function displayScan(a,b,j){
  saveComparison(a,b,j);scanView={a,b,result:j,expanded:true};el.innerHTML=scanHTML(j);
 }
 
-function invalidateInput(){stopBackgroundComparison();clearTimeout(guideWarmTimer);guideWarm=null;if(guideState)closeGuide(guideState,false);++seq;if(controller)controller.abort();apiFetch('/api/cancel?client='+client+'&generation='+seq).catch(()=>{});freezeResults();}
+function invalidateInput(){stopRootMetadata(true);stopBackgroundComparison();clearTimeout(guideWarmTimer);guideWarm=null;if(guideState)closeGuide(guideState,false);++seq;if(controller)controller.abort();apiFetch('/api/cancel?client='+client+'&generation='+seq).catch(()=>{});freezeResults();}
 function changed(event){scanView=null;clearEntryError();status.textContent='';clearWork();invalidateInput();if(event.target.value.includes('/')){let a=event.target.value.split('/',2);n.value=a[0].trim();s.value=a[1].trim()}updateMissing();clearTimeout(timer);timer=setTimeout(()=>{timer=null;go()},450)}// The French honor letters are uppercase; x (small card) and X (ten) differ.
 const composingInputs=new WeakSet();
 function orderHandText(value){

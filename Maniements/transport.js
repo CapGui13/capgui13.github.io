@@ -78,17 +78,17 @@
  // without occupying the main worker (which is needed for bidding the guide
  // and new combinations). Its result is cached by the UI; its older snapshot
  // must NEVER replace the primary worker's numerical cache.
- window.backgroundScan=async function(a,b,options={}){
+ async function backgroundRequest(payload,options={},timeout=110000){
   const signal=options.signal;if(signal?.aborted)throw abortError();await restored;if(signal?.aborted)throw abortError();
   return new Promise((resolve,reject)=>{
    let finished=false;const w=new Worker(new URL('worker.mjs',document.baseURI),{type:'module'});
    const cleanup=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);w.terminate()};
    const done=(value,error)=>{if(finished)return;finished=true;cleanup();error?reject(error):resolve(value)};
-   const abort=()=>done(null,abortError()),timer=setTimeout(()=>done(null,new Error('Comparaison interrompue.')),110000);
+   const abort=()=>done(null,abortError()),timer=setTimeout(()=>done(null,new Error(payload.action==='scan'?'Comparaison interrompue.':'Calcul interrompu.')),timeout);
    signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted){abort();return;}
    w.onmessage=({data:m})=>{
     if(finished)return;
-    if(m?.type==='ready'){w.postMessage({type:'request',id:1,generation:0,payload:{action:'scan',n:a,s:b,quick:false,objectives_only:true}});return;}
+    if(m?.type==='ready'){w.postMessage({type:'request',id:1,generation:0,payload});return;}
     if(m?.type==='progress'){options.onProgress?.(m.value);return;}
     if(m?.type==='fatal'){done(null,new Error(m.error));return;}
     if(m?.type==='result'){done(reply(m.result.body,m.result.status));}
@@ -96,7 +96,12 @@
    w.onerror=()=>done(null,new Error('Comparaison interrompue.'));
    w.postMessage({type:'init',cache:stored});
   });
- };
+ }
+ window.backgroundScan=(a,b,options={})=>backgroundRequest({action:'scan',n:a,s:b,quick:false,objectives_only:true},options);
+ // Presentation-only recovery uses the already persisted solver proofs in
+ // its own disposable worker. Like comparisons, it must never persist that
+ // worker's stale copy of the primary numerical snapshot.
+ window.backgroundRootMetadata=(a,b,targets,options={})=>backgroundRequest({action:'root-metadata',n:a,s:b,targets},options,12000);
  // Warm up the local runtime as soon as the page is opened; typing before
  // initialization does not unnecessarily restart it. User input cancels
  // any genuinely active old request by terminating the Worker.
