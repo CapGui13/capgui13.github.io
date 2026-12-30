@@ -464,3 +464,7 @@ Les explications déjà construites à partir d'une preuve publique identique so
 ## Révision V98 — accélération de la première rédaction
 
 La recherche rédactionnelle du deuxième tour traite les intersections des observations publiques de 65 à 128 bits en quatre mots de 32 bits ; le chemin BigInt reste utilisé en deçà et au-delà. Les preuves, les choix et leur ordre, les budgets de recherche et les textes restent inchangés. 514 résultats réels identiques, 30,0 % de temps de projection cumulé évité et 39,4 % sur 60 comparaisons difficiles à froid. Voir AUDIT_V98.md.
+
+## Révision V99 — jeu en tête : conditions sur les honneurs
+
+La ligne de jeu en tête est aussi projetée lorsque le certificat porte sur la disposition des honneurs, si chaque allocation et chaque réponse légale attestent le même masque exact. AR107632 / 4, 7 levées : « Tirer en tête » au lieu de trois tours conditionnels superflus. 20 projections corrigées sur 514, règles numériques et parcours inchangés. Voir AUDIT_V99.md.
