@@ -2,7 +2,7 @@
 
 Ce document est la référence fonctionnelle du projet. Il conserve les décisions de conception à appliquer aux prochaines versions. Il ne remplace ni les preuves du moteur ni le [journal des versions et de déploiement](README_DEPLOIEMENT.md). Si une nouvelle décision modifie une ancienne règle, actualiser ce document plutôt que maintenir des consignes contradictoires. Les éléments en cours ne doivent pas être présentés comme achevés tant que leur recette et leur publication ne sont pas vérifiées.
 
-Dernière révision : 28 décembre 2026.
+Dernière révision : 30 décembre 2026.
 
 ## 1. Finalité et modèle de calcul
 
@@ -16,7 +16,7 @@ Dernière révision : 28 décembre 2026.
 
 **Distinguer ce qui est naturellement acquis de ce qui nécessite une technique pour être garanti.**
 
-- Calculer le plancher du jeu naturel (honneurs et longueur), avec une référence élémentaire jouant en tête et affranchissant les cartes, sans gaspiller artificiellement des honneurs. Le plancher est une garantie démontrée de cette ligne simple ; il ne doit jamais dépasser la garantie exacte du solveur. Ne pas confondre ce plancher avec le maximum garanti par une stratégie optimisée.
+- Calculer le plancher du jeu naturel (honneurs et longueur), avec une référence élémentaire jouant en tête et affranchissant les cartes, sans gaspiller artificiellement des honneurs. Le plancher est une garantie démontrée de cette ligne simple ; il ne doit jamais dépasser la garantie exacte du solveur. Ne pas confondre ce plancher avec le maximum garanti par une stratégie optimisée. Un déblocage élémentaire entre cartes déjà maîtresses (Roi sec face à As et petites cartes, par exemple) appartient au jeu naturel : on ne doit pas compter l’écrasement inutile du Roi par l’As. La nouvelle borne doit être prouvée pour toutes les réalisations compatibles avant de masquer un objectif supplémentaire avec des x.
 - Ne pas afficher un objectif inutile en deçà de ce plancher, ni un objectif impossible. Afficher tous les objectifs utiles supérieurs au plancher. Un objectif garanti à 100 % grâce à un vrai maniement doit avoir sa propre case, son explication, et son parcours pli par pli.
 - Les intitulés des cases sous « Probabilités par objectif » sont simplement « 6 levées », « 5 levées », « 4 levées », etc. Mathématiquement, chaque chiffre reste une probabilité de réaliser **au moins** ce nombre de levées.
 - Le tag discret **MS**, contour et lettres en rouge vif, centré optiquement sur la ligne de l’objectif (le nombre de levées garde sa couleur normale) est réservé à un objectif à 100 % au-dessus du plancher naturel. Pour une saisie générique, conserver également le badge MS lorsque la sécurité à 100 % est conditionnelle à certaines petites cartes, avec la plage clairement indiquée. Si la preuve est incomplète, ne pas annoncer une garantie absolue. Ne pas qualifier de maniement de sécurité un objectif à 5 ou 6 levées simplement parce qu'une garantie inférieure naturellement acquise est conservée.

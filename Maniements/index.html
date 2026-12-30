@@ -1661,23 +1661,56 @@ function goalTools(d,target){return '<div class="goal-tools"><button class="guid
 function suite(d,target){return goalTools(d,target??0)}
 const lev=x=>x+' levée'+(x===1?'':'s');
 // Each threshold has its own optimal strategy; never derive it from a MAX distribution.
-// Reference natural play: always lead the highest remaining allied card,
-// following with the smallest card in the other hand. This is a fixed,
-// observation-independent cash/promotion/length strategy, not an impasse.
+// Reference natural play: cash/promotion/length, following low. Test
+// both the standard highest-first order and an elementary honor unblock.
+// Both are fixed, observation-independent strategies, not an impasse.
 // A single opposing hand can reproduce every loss of any split: it can
 // play the winning opponent card when one exists and keep the extra cards.
 // Compute its exact worst case with mandatory follow (not a loose matching).
-const naturalTrickMemo=new Map();
-function naturalTricks(j,guaranteed){
+const naturalTrickMemo=new Map(),naturalGenericMemo=new Map();
+const naturalRanks=['2','3','4','5','6','7','8','9','10','V','D','R','A'];
+function naturalCashFloors(north,south){
+ const key=north+'|'+south;if(naturalTrickMemo.has(key))return naturalTrickMemo.get(key);
+ const parse=h=>(h.match(/10|[ARDV2-9]/g)||[]).map(r=>naturalRanks.indexOf(r)).sort((a,b)=>a-b);
+ const a=parse(north),b=parse(south),known=[...a,...b];if(new Set(known).size!==known.length)return null;
+ const missing=(1<<13)-1-known.reduce((m,r)=>m|(1<<r),0),top=missing?31-Math.clz32(missing):-1;
+ function sequence(unblock){const x=[...a],y=[...b],maxima=[];while(x.length||y.length){let lead=(x.at(-1)??-1)>(y.at(-1)??-1)?x:y,other=lead===x?y:x;
+  // When cashing the highest card would swallow a natural master in the
+  // other hand, cash that master first if the long hand can follow lower.
+  // The card is above EVERY missing rank: no finesse, inference or guess.
+  if(unblock&&other.length&&other[0]>top&&lead[0]<other.at(-1))[lead,other]=[other,lead];
+  maxima.push(lead.pop());if(other.length)other.shift();
+ }return maxima;}
+ function minimum(maxima){const memo=new Map();function worst(i,mask){if(i===maxima.length)return 0;if(!mask)return maxima.length-i;const key=i*8192+mask;if(memo.has(key))return memo.get(key);let win=Infinity;for(let r=0;r<13;r++)if(mask&(1<<r))win=Math.min(win,Number(maxima[i]>r)+worst(i+1,mask^(1<<r)));memo.set(key,win);return win;}return worst(0,missing);}
+ const ordinary=sequence(false),safe=sequence(true),plain=minimum(ordinary),unblocked=ordinary.every((r,i)=>r===safe[i])?plain:Math.max(plain,minimum(safe));
+ const result={plain,unblocked};if(naturalTrickMemo.size>=128)naturalTrickMemo.delete(naturalTrickMemo.keys().next().value);naturalTrickMemo.set(key,result);return result;
+}
+function naturalTricks(j,guaranteed,inputs=null){
  if(!j||typeof j.north!=='string'||typeof j.south!=='string')return guaranteed;
- const key=j.north+'|'+j.south;if(naturalTrickMemo.has(key))return Math.min(guaranteed,naturalTrickMemo.get(key));
- const ranks=['2','3','4','5','6','7','8','9','10','V','D','R','A'];
- const parse=h=>(h.match(/10|[ARDV2-9]/g)||[]).map(r=>ranks.indexOf(r)).sort((a,b)=>a-b);
- const a=parse(j.north),b=parse(j.south),known=[...a,...b];if(new Set(known).size!==known.length)return guaranteed;
- const maxima=[];while(a.length||b.length){const lead=(a.at(-1)??-1)>(b.at(-1)??-1)?a:b,other=lead===a?b:a;maxima.push(lead.pop());if(other.length)other.shift();}
- const missing=(1<<13)-1-known.reduce((m,r)=>m|(1<<r),0),memo=new Map();
- function worst(i,mask){if(i===maxima.length)return 0;if(!mask)return maxima.length-i;const key=i*8192+mask;if(memo.has(key))return memo.get(key);let win=Infinity;for(let r=0;r<13;r++)if(mask&(1<<r))win=Math.min(win,Number(maxima[i]>r)+worst(i+1,mask^(1<<r)));memo.set(key,win);return win;}
- const result=worst(0,missing);if(naturalTrickMemo.size>=128)naturalTrickMemo.delete(naturalTrickMemo.keys().next().value);naturalTrickMemo.set(key,result);return Math.min(guaranteed,result);
+ const pair=naturalCashFloors(j.north,j.south);if(!pair)return guaranteed;
+ let floor=pair.unblocked;
+ if(j.pattern?.generic&&floor>pair.plain){
+  // An unspecified small card may change the subsequent natural length
+  // tricks. Only hide a NEW objective if EVERY compatible realization
+  // guarantees it with ordinary play; never turn a representative into
+  // a universal guarantee. Validate the current input against the result.
+  const raw=inputs||(typeof n!=='undefined'&&typeof s!=='undefined'?[n.value,s.value]:null);
+  if(!raw||typeof handInfo!=='function')return Math.min(guaranteed,pair.plain);
+  const hands=raw.map(handInfo);if(hands.some(h=>h.error)||hands[0].cards.some(c=>hands[1].cards.includes(c)))return Math.min(guaranteed,pair.plain);
+  const free=naturalRanks.slice(0,6).filter(r=>!hands.some(h=>h.cards.includes(r))),counts=hands.map(h=>h.xs);
+  const ordered=cards=>naturalRanks.filter(r=>cards.includes(r)).reverse().join('');
+  if(counts[0]+counts[1]>free.length||ordered([...hands[0].cards,...free.slice(0,counts[0])])!==(j.north==='-'?'':j.north)||ordered([...hands[1].cards,...free.slice(counts[0],counts[0]+counts[1])])!==(j.south==='-'?'':j.south))return Math.min(guaranteed,pair.plain);
+  const key=JSON.stringify([j.north,j.south,...hands.map(h=>[h.cards.slice().sort(),h.xs])]);
+  if(naturalGenericMemo.has(key))return Math.min(guaranteed,naturalGenericMemo.get(key));
+  const choose=(arr,k)=>k===0?[[]]:arr.flatMap((v,i)=>choose(arr.slice(i+1),k-1).map(rest=>[v,...rest]));
+  outer:for(const x of choose(free,counts[0]))for(const y of choose(free.filter(r=>!x.includes(r)),counts[1])){
+   const f=naturalCashFloors(ordered([...hands[0].cards,...x]),ordered([...hands[1].cards,...y]));
+   floor=Math.min(floor,f?.unblocked??pair.plain);if(floor<=pair.plain)break outer;
+  }
+  floor=Math.max(pair.plain,floor);
+  if(naturalGenericMemo.size>=64)naturalGenericMemo.delete(naturalGenericMemo.keys().next().value);naturalGenericMemo.set(key,floor);
+ }
+ return Math.min(guaranteed,floor);
 }
 function goalState(curve,j){
  const ordered=[...curve].sort((a,b)=>b.target-a.target);
@@ -1688,7 +1721,8 @@ function goalState(curve,j){
  const relevant=ordered.filter(t=>t.target>natural&&t.target<impossible&&(t.percent===100||t.percent>0&&t.percent<100||t.percent===null&&t.target>guaranteed));
  const unresolved=ordered.some(t=>t.percent===null&&t.target>guaranteed&&t.target<impossible);
  const maxUnresolved=relevant.some(t=>t.percent===null&&(!possible||t.target>possible.target));
- return {relevant,possible,guaranteed,natural,unresolved,maxUnresolved};
+ const elementaryUnblock=typeof j?.north==='string'&&typeof j?.south==='string'&&natural>(naturalCashFloors(j.north,j.south)?.plain??natural);
+ return {relevant,possible,guaranteed,natural,unresolved,maxUnresolved,elementaryUnblock};
 }
 function goalPct(p){return p===100?'100 %':p>0&&p<.005?'Moins de 0,01 %':p<100&&p>=99.995?'Plus de 99,99 %':pct(p);}
 // Every valid safety certificate preserves the proven optimum for this
@@ -1844,6 +1878,7 @@ function objectiveHTML(j,progress=false,preferred=null,preview=false){
  let h='<h2 class="objectives-title">Probabilités par objectif</h2>';
  if(g.maxUnresolved||progress){h+='<p class="muted">Maximum réalisable : '+(g.possible?'au moins '+lev(g.possible.target)+' ; maximum à confirmer.':'à confirmer.')+'</p>';}
  else if(!g.possible)h+='<p>Aucune levée réalisable'+(genericUnknown?' dans l’exemple de calcul':'')+' contre une défense optimale.</p>';
+ else if(!g.relevant.length&&genericUnknown&&g.elementaryUnblock&&g.natural===g.possible.target)h+='<p>'+lev(g.natural)+(g.natural===1?' garantie':' garanties')+' par le jeu en tête.</p>';
  else if(!g.relevant.length)h+='<p>Maximum réalisable : '+lev(g.possible.target)+(genericUnknown||Object.keys(alerts).length?' dans l’exemple de calcul.':(g.possible.target===1?' garantie.':' garanties.')+' Aucun maniement à rechercher.')+'</p>';
 
  const selectable=progress?[]:g.relevant.filter(t=>t.percent!==null);
