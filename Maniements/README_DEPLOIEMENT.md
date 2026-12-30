@@ -436,3 +436,7 @@ Regroupement des conditions exactes de position et de longueur, y compris les pa
 ## Révision V91 — copies de cache inutiles supprimées
 
 Les Workers facultatifs de sécurité et de comparaison des petites cartes ne renvoient plus les snapshots numériques jetés auparavant. La rédaction de sécurité seule ne reçoit plus le snapshot principal. Les neuf tâches de recette rendent exactement les mêmes résultats, avec 6,94 Mo de copies locales de snapshot évitées ; aucune modification du moteur ni du code des probabilités. Préemption, reprise et migration hors-ligne vérifiées. Voir [AUDIT_V91.md](AUDIT_V91.md).
+
+## Révision V92 — comparaisons certifiées de petites cartes
+
+L'archive locale V3 ajoute 173 courbes entièrement certifiées indépendamment : 34 des 63 familles génériques encore sur le repli sont désormais résolues sans Worker. 27 310/27 339 familles, 157 nouvelles saisies partielles dans l'échantillon ciblé. Deux saisies réelles auparavant partielles après 60 s sont devenues exhaustives en moins de 0,4 s après le résultat principal sur le navigateur de recette. Moteur, règles, saisie, guide et cache numérique inchangés. Voir [AUDIT_V92.md](AUDIT_V92.md).
