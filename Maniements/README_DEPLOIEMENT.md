@@ -444,3 +444,7 @@ L'archive locale V3 ajoute 173 courbes entièrement certifiées indépendamment 
 ## Révision V93 — garanties de sécurité cohérentes avec les petites cartes
 
 Synchronisation de 63 familles de la table des seuils avec la preuve V3 : 236 réalisations et 48 garanties globales supplémentaires, sans changement du moteur, des courbes ni des alertes stratégiques. A/D1085x : 2 levées de 86,88 à 100 %, MS conditionnel avec le 7. Plus de 513 000 seuils contrôlés dans les deux orientations, aucune incohérence sur les entrées exhaustivement certifiées. Recette réelle et migration hors-ligne : [AUDIT_V93.md](AUDIT_V93.md).
+
+## Révision V94 — alertes stratégiques sur saisies partiellement précisées
+
+14 nouveaux couples de témoins certifiés indépendamment, qui identifient un vrai changement de départ optimal lorsque le premier couple n'est plus compatible. 234 346 saisies orientées contrôlées : 36 alertes supplémentaires, aucune ancienne altérée. V8 / A92x (2 levées) : 57,51 points entre deux réalisations ; probabilités et moteur inchangés. Voir AUDIT_V94.md.
