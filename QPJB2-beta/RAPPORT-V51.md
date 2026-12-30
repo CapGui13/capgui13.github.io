@@ -1,0 +1,7 @@
+# QPJB2 V5.1 — bilan clavier et remise à zéro
+
+- Sur le bilan d'une séance, Entrée déclenche le bouton Continuer (ou Retour au parcours si terminé). Une frappe maintenue, les champs de saisie et une autre commande explicitement focusée ne sont pas détournés.
+- Bouton « Effacer la progression » sur l'accueil. Confirmation explicite, Annuler par défaut, Échap annule. Le texte précise le mode concerné. La remise à zéro ne modifie que l'état courant de ce mode (test ou élève) : aucune suppression des données de l'autre mode, d'autres applications ou des sauvegardes exportées. Une écriture locale est vérifiée avant de remplacer l'état affiché ; en cas d'erreur, afficher la cause et conserver la progression. Le stockage de l'ancien mode n'est pas réimporté après une remise à zéro valide.
+- Les 95 séances, les 1457 situations, le corrigé, les scores, la disposition V5.0, les clés de stockage et la reprise de séance restent inchangés.
+
+Recette Chromium réelle 1366, 375, 320 : Entrée au bilan élève et test, annulation par Échap et Entrée, confirmation et remise au début, isolation des deux modes et d'une clé tiers, rechargement après reset avec anciennes clés présentes, échec de sauvegarde simulé et conservation. Non-régression V5.0 complète : 1457 situations dont 1405 saisies et 52 statuts, clavier physique, 20 mises en page. Vérification du SHA256 de data.js identique à V5.0 : 7165a662415b68dbf900260e867b7d311db14f0b7af911003ae388cb829144d0.
