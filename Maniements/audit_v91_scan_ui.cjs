@@ -1,0 +1,14 @@
+const {chromium}=require('playwright'),assert=require('assert/strict');
+(async()=>{const b=await chromium.launch({executablePath:process.env.CHROMIUM,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']});
+const p=await b.newPage({viewport:{width:375,height:667}});let errors=[];p.on('pageerror',e=>errors.push(e.message));
+await p.goto(process.env.MANIEMENTS_URL);await p.evaluate(()=>{window.fastRankScan=async()=>null;window.scans=[];const f=backgroundScan;window.backgroundScan=async(...args)=>{const job={n:args[0],s:args[1],done:false,aborted:false};scans.push(job);args[2].signal.addEventListener('abort',()=>{job.aborted=true},{once:true});try{return await f(...args)}finally{job.done=true}}});
+await p.locator('#n').fill('D4');await p.locator('#s').fill('98753x');
+await p.waitForFunction(()=>centralWork.hidden&&!out.inert&&!out.querySelector('[data-hybrid-preview]')&&!!out.querySelector('#objectives'),null,{timeout:45000});
+await p.locator('[data-select-goal="2"]:not([disabled])').click();
+await p.waitForFunction(()=>scans.length&&!scans[0].done,null,{timeout:15000});
+await p.locator('#detailgoal2 .guide:not(.safety-guide)').first().click();await p.waitForFunction(()=>guideState?.last?.interactive,null,{timeout:20000});
+assert(await p.evaluate(()=>scans[0].aborted&&scans[0].done));await p.locator('#closeGuide').click();
+await p.waitForFunction(()=>scanView?.result?.curve_counts?.every(x=>x===scanView.result.total),null,{timeout:45000});
+const result=await p.evaluate(()=>({calls:scans,summary:document.querySelector('#scanresult')?.textContent,scan:scanView.result}));assert(result.calls.length===2&&result.calls[1].done&&!result.calls[1].aborted);assert(await p.locator('#n').inputValue()==='D4');assert(await p.locator('#s').inputValue()==='98753x');
+await p.locator('[data-select-goal="4"]:not([disabled])').click();assert.equal(await p.evaluate(()=>scans.length),2);assert.deepEqual(errors,[]);console.log(JSON.stringify({scans:result.calls,curve:result.scan.curve,total:result.scan.total,summary:result.summary,errors}));await b.close();
+})().catch(e=>{console.error(e);process.exit(1)});

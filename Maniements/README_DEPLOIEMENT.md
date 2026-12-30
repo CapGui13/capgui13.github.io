@@ -432,3 +432,7 @@ Lorsque le témoin public démontre que le joueur n'a plus qu'une petite carte d
 ## Révision V90 — honneurs et longueur d'une même main
 
 Regroupement des conditions exactes de position et de longueur, y compris les paires de clauses miroirs. Exemple : « A et R dans une même main de 3 cartes » au lieu de deux descriptions identiques chez chacun des défenseurs. 1 265 152 allocations vérifiées, 10 recettes A/B, aucune modification du moteur. Voir [AUDIT_V90.md](AUDIT_V90.md).
+
+## Révision V91 — copies de cache inutiles supprimées
+
+Les Workers facultatifs de sécurité et de comparaison des petites cartes ne renvoient plus les snapshots numériques jetés auparavant. La rédaction de sécurité seule ne reçoit plus le snapshot principal. Les neuf tâches de recette rendent exactement les mêmes résultats, avec 6,94 Mo de copies locales de snapshot évitées ; aucune modification du moteur ni du code des probabilités. Préemption, reprise et migration hors-ligne vérifiées. Voir [AUDIT_V91.md](AUDIT_V91.md).

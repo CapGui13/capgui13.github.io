@@ -98,7 +98,11 @@
     if(m?.type==='result'){done(reply(m.result.body,m.result.status));}
    };
    w.onerror=()=>done(null,new Error('Comparaison interrompue.'));
-   w.postMessage({type:'init',cache:stored});
+   // A safety-only projection depends on its supplied certificate, not
+   // the primary numerical snapshot. Legacy witness recovery and scans
+   // still read the complete snapshot; the disposable worker never saves it.
+   const safetyOnly=payload.action==='root-metadata'&&Array.isArray(payload.targets)&&payload.targets.length===0;
+   w.postMessage({type:'init',cache:safetyOnly?'':stored,disposable:true,reportProgress:typeof options.onProgress==='function'});
   });
  }
  window.backgroundScan=(a,b,options={})=>backgroundRequest({action:'scan',n:a,s:b,quick:false,objectives_only:true},options);

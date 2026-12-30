@@ -2050,8 +2050,8 @@ function scheduleBackgroundComparison(a=n.value.trim(),b=s.value.trim()){
  if(!window.backgroundScan){el.textContent='Comparaison indisponible.';return;}
  backgroundTimer=setTimeout(()=>{
   backgroundTimer=null;if(generation!==seq||document.hidden||guideState||!el.isConnected||backgroundComparison)return;
-  const entry={key,a,b,controller:new AbortController(),progress:null};backgroundComparison=entry;
-  entry.promise=(async()=>{const signal=entry.controller.signal,started=performance.now();const exact=await window.fastRankScan?.(handInfo(a),handInfo(b),{signal});if(signal.aborted)throw new DOMException('Calcul annulé','AbortError');if(exact)return {ok:true,json:async()=>exact};const delay=Math.max(0,520-(performance.now()-started));if(delay)await new Promise(resolve=>setTimeout(resolve,delay));if(signal.aborted)throw new DOMException('Calcul annulé','AbortError');return window.backgroundScan(a,b,{signal,onProgress:p=>{entry.progress=p}});})()
+  const entry={key,a,b,controller:new AbortController()};backgroundComparison=entry;
+  entry.promise=(async()=>{const signal=entry.controller.signal,started=performance.now();const exact=await window.fastRankScan?.(handInfo(a),handInfo(b),{signal});if(signal.aborted)throw new DOMException('Calcul annulé','AbortError');if(exact)return {ok:true,json:async()=>exact};const delay=Math.max(0,520-(performance.now()-started));if(delay)await new Promise(resolve=>setTimeout(resolve,delay));if(signal.aborted)throw new DOMException('Calcul annulé','AbortError');return window.backgroundScan(a,b,{signal});})()
    .then(async r=>{const result=await r.json();if(generation===seq&&el.isConnected&&!entry.controller.signal.aborted){if(r.ok)displayScan(a,b,result);else el.textContent='Comparaison non aboutie.';}return r;})
    .catch(e=>{if(generation===seq&&el.isConnected&&!entry.controller.signal.aborted)el.textContent='Comparaison non aboutie.';})
    .finally(()=>{if(backgroundComparison===entry){backgroundComparison=null;if(rootMetadataContext?.my===generation){rootMetadataContext.waitAttempts=0;scheduleRootMetadata();}}});
