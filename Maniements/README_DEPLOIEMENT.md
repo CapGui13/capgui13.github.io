@@ -456,3 +456,7 @@ R / Axx : le Roi et l’As sont deux levées naturelles, et non un objectif à 1
 ## Révision V96 — fournitures forcées et observations adverses symétriques
 
 La mention de la petite carte singleton obligatoirement fournie disparaît des conseils certifiés (objectifs et moyenne), sans modifier les décisions. Deux observations adverses identiques et symétriques sont formulées « l’un des adversaires ». D962 / 3, 1 levée : « présenter le 9 », puis les mêmes branches formulées plus brièvement. Voir AUDIT_V96.md.
+
+## Révision V97 — réutiliser les explications certifiées
+
+Les explications déjà construites à partir d'une preuve publique identique sont conservées dans un cache mémoire borné à 32 entrées. Lorsqu'une métadonnée enrichit un objectif, seuls ses détails sont reprojetés. Même HTML sur 514 résultats réels, même moteur, mêmes décisions, pas de nouveau cache persistant. Les retours à une combinaison complexe évitent de recalculer la rédaction ; voir AUDIT_V97.md.

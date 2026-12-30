@@ -757,8 +757,20 @@ function certifiedNaturalCash(d,j,target){
 // previous trick. Compile a readable, short decision list only when every
 // reachable observation resolves to the same exact lead as in the witness.
 // No second-round response is inferred from the departure alone.
+const secondPlanMemo=new Map();
 function certifiedSecondPlan(d,j,publicObservations=null,preferredPairs=null,includePlayed=false){
  const rows=cachedSecondRows(d),obs=publicObservations||firstRoundTeachingObservations(d,j);if(!rows||!obs||rows.length<2)return null;
+ // The validated observations and departures are all the public evidence
+ // used by the prose search. Metadata arriving asynchronously changes this
+ // key whenever that evidence changes. No numerical results are cached here.
+ const key=JSON.stringify([j.north,j.south,!!j.pattern?.generic,rows,obs,preferredPairs?[...preferredPairs]:null,includePlayed]);
+ if(secondPlanMemo.has(key)){const value=secondPlanMemo.get(key);secondPlanMemo.delete(key);secondPlanMemo.set(key,value);return structuredClone(value);}
+ const value=computeCertifiedSecondPlan(rows,obs,j,preferredPairs,includePlayed);
+ if(secondPlanMemo.size>=32)secondPlanMemo.delete(secondPlanMemo.keys().next().value);
+ secondPlanMemo.set(key,structuredClone(value));
+ return value;
+}
+function computeCertifiedSecondPlan(rows,obs,j,preferredPairs,includePlayed){
  const assignment=new Map();rows.forEach((row,i)=>row.pairs.forEach(p=>assignment.set(p.join('/'),i)));
  const cls=obs.map(o=>assignment.get(o.cards.join('/')));if(cls.some(i=>i===undefined))return null;
  const classes=rows.map((_,i)=>obs.reduce((m,o,k)=>cls[k]===i?m|(1n<<BigInt(k)):m,0n)),all=(1n<<BigInt(obs.length))-1n;
@@ -1879,7 +1891,7 @@ function goalDetail(t,j,guarantee={certified:t.percent===100}){
  if(r?.alternative&&Number.isFinite(r.alternative.percent)&&Math.abs(r.alternative.percent-t.percent)<1e-8)h+='<div class="alt">Autre départ pour '+lev(t.target)+' : '+esc(simplifyAlternativeDeparture(r.alternative.title,j))+' — '+goalPct(r.alternative.percent)+(r.alternative.continuation?'<p>'+esc(clarifyFirstTrick(r.alternative.continuation))+'</p>':'')+'</div>';
  return h;
 }
-function objectiveHTML(j,progress=false,preferred=null,preview=false){
+function objectiveHTML(j,progress=false,preferred=null,preview=false,detailTargets=null){
  const g=goalState(j.curve,j),a=handInfo(n.value),b=handInfo(s.value),alerts=spotAlertRows(a,b);
  const genericUnknown=!!j.pattern?.generic&&!j.pattern?.invariant;
  const analysis=!progress&&j.pattern?.generic&&typeof boundaryAnalysis==='function'?boundaryAnalysis(a,b,j.curve,j.pattern.total):{rows:{},guaranteed:0};
@@ -1930,7 +1942,7 @@ function objectiveHTML(j,progress=false,preferred=null,preview=false){
   const hasNotice=boundary[target]&&boundary[target].min!==boundary[target].max;
   h+='<p class="spot-warning hidden-goal-warning">'+(hasNotice?'':'<b>Au moins '+lev(Number(target))+' :</b> ')+esc(hasNotice?'Le maniement optimal peut changer (écart constaté entre deux réalisations : '+Number(gap).toFixed(2).replace('.',',')+' points).':spotAlertText(gap))+'</p>';
  }
- for(const t of g.relevant){h+='<div class="goal objective-goal'+(t.target===selected?' selected':'')+'" id="goalpanel'+t.target+'" data-goal="'+t.target+'"><div class="head"><b>Pour faire '+lev(t.target)+'</b><span class="num" id="goal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span>'+boundaryBadge(t)+'</div><div id="detailgoal'+t.target+'">'+(t.percent===null||progress?'':preview?'<div class="calc-status hybrid-wait" aria-live="polite"><span>Calcul en cours</span>'+progressHTML('Calcul en cours')+'</div>':goalDetail(t,j,guaranteeDetail(t)))+'</div></div>';}
+ for(const t of g.relevant){h+='<div class="goal objective-goal'+(t.target===selected?' selected':'')+'" id="goalpanel'+t.target+'" data-goal="'+t.target+'"><div class="head"><b>Pour faire '+lev(t.target)+'</b><span class="num" id="goal'+t.target+'">'+value(t)+'</span><span class="goal-meta spot-warning" data-spot-target="'+t.target+'">'+(t.percent!==null?esc(spotAlertText(alerts[t.target])):'')+'</span>'+boundaryBadge(t)+'</div><div id="detailgoal'+t.target+'">'+(t.percent===null||progress||detailTargets&&!detailTargets.has(t.target)?'':preview?'<div class="calc-status hybrid-wait" aria-live="polite"><span>Calcul en cours</span>'+progressHTML('Calcul en cours')+'</div>':goalDetail(t,j,guaranteeDetail(t)))+'</div></div>';}
  return h;
 }
 function bindObjectives(container,j){
@@ -2180,7 +2192,7 @@ function mergeRootMetadata(j,result,requested){
 }
 function refreshRootAdvice(j,targets){
  const box=out.querySelector('#objectives');if(!box||!targets.length)return;
- const pref=selectedScanTarget(),tmp=document.createElement('div');tmp.innerHTML=objectiveHTML(j,false,pref);
+ const pref=selectedScanTarget(),tmp=document.createElement('div');tmp.innerHTML=objectiveHTML(j,false,pref,false,new Set(targets.map(Number)));
  const scroll=window.scrollY;
  for(const target of targets){
   const current=box.querySelector('#detailgoal'+target),fresh=tmp.querySelector('#detailgoal'+target);if(!current||!fresh)continue;
