@@ -440,3 +440,7 @@ Les Workers facultatifs de sécurité et de comparaison des petites cartes ne re
 ## Révision V92 — comparaisons certifiées de petites cartes
 
 L'archive locale V3 ajoute 173 courbes entièrement certifiées indépendamment : 34 des 63 familles génériques encore sur le repli sont désormais résolues sans Worker. 27 310/27 339 familles, 157 nouvelles saisies partielles dans l'échantillon ciblé. Deux saisies réelles auparavant partielles après 60 s sont devenues exhaustives en moins de 0,4 s après le résultat principal sur le navigateur de recette. Moteur, règles, saisie, guide et cache numérique inchangés. Voir [AUDIT_V92.md](AUDIT_V92.md).
+
+## Révision V93 — garanties de sécurité cohérentes avec les petites cartes
+
+Synchronisation de 63 familles de la table des seuils avec la preuve V3 : 236 réalisations et 48 garanties globales supplémentaires, sans changement du moteur, des courbes ni des alertes stratégiques. A/D1085x : 2 levées de 86,88 à 100 %, MS conditionnel avec le 7. Plus de 513 000 seuils contrôlés dans les deux orientations, aucune incohérence sur les entrées exhaustivement certifiées. Recette réelle et migration hors-ligne : [AUDIT_V93.md](AUDIT_V93.md).

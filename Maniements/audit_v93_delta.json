@@ -1,0 +1,632 @@
+{
+  "counts": {
+    "families": 27339,
+    "covered": 27310,
+    "changedFamilies": 63,
+    "rangeRowsAdded": 8,
+    "rangeRowsExtended": 33,
+    "guaranteesAdded": 48,
+    "variantsAdded": 236,
+    "partialFamiliesExtended": 10
+  },
+  "delta": [
+    {
+      "key": "ADXx|x",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "RVXxx|-",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "RD9x|x",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "x|RV9xx",
+      "previousGuarantee": 0,
+      "guaranteed": 0,
+      "rows": [
+        {
+          "target": 1,
+          "before": 36,
+          "after": 42
+        }
+      ]
+    },
+    {
+      "key": "RV9xxx|-",
+      "previousGuarantee": 0,
+      "guaranteed": 0,
+      "rows": [
+        {
+          "target": 1,
+          "before": 18,
+          "after": 20
+        },
+        {
+          "target": 2,
+          "before": 18,
+          "after": 20
+        },
+        {
+          "target": 4,
+          "before": 18,
+          "after": 20
+        }
+      ]
+    },
+    {
+      "key": "DV9xx|-",
+      "previousGuarantee": 0,
+      "guaranteed": 0,
+      "rows": [
+        {
+          "target": 1,
+          "before": 14,
+          "after": 15
+        },
+        {
+          "target": 3,
+          "before": 14,
+          "after": 15
+        }
+      ]
+    },
+    {
+      "key": "D9|Vxxx",
+      "previousGuarantee": 0,
+      "guaranteed": 0,
+      "rows": [
+        {
+          "target": 2,
+          "before": 10,
+          "after": 20
+        }
+      ]
+    },
+    {
+      "key": "9x|RDVx",
+      "previousGuarantee": 0,
+      "guaranteed": 2,
+      "rows": []
+    },
+    {
+      "key": "RX9xx|-",
+      "previousGuarantee": 0,
+      "guaranteed": 0,
+      "rows": [
+        {
+          "target": 1,
+          "before": 12,
+          "after": 13
+        }
+      ]
+    },
+    {
+      "key": "DXxx|A9x",
+      "previousGuarantee": 0,
+      "guaranteed": 2,
+      "rows": [
+        {
+          "target": 4,
+          "before": 47,
+          "after": 60
+        }
+      ]
+    },
+    {
+      "key": "Dxxx|V9",
+      "previousGuarantee": 0,
+      "guaranteed": 0,
+      "rows": [
+        {
+          "target": 2,
+          "before": 10,
+          "after": 20
+        }
+      ]
+    },
+    {
+      "key": "D9xx|AXx",
+      "previousGuarantee": 0,
+      "guaranteed": 2,
+      "rows": [
+        {
+          "target": 4,
+          "before": 47,
+          "after": 60
+        }
+      ]
+    },
+    {
+      "key": "x|DX8x",
+      "previousGuarantee": 0,
+      "guaranteed": 0,
+      "rows": [
+        {
+          "target": 2,
+          "before": 26,
+          "after": 30
+        }
+      ]
+    },
+    {
+      "key": "ADX8x|-",
+      "previousGuarantee": 0,
+      "guaranteed": 0,
+      "rows": [
+        {
+          "target": 1,
+          "before": 0,
+          "after": 4
+        }
+      ]
+    },
+    {
+      "key": "X8|RDxx",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": [
+        {
+          "target": 3,
+          "before": 13,
+          "after": 15
+        }
+      ]
+    },
+    {
+      "key": "AX8x|Vx",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "X8|AVxx",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": [
+        {
+          "target": 3,
+          "before": 8,
+          "after": 15
+        }
+      ]
+    },
+    {
+      "key": "RX8x|V",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": [
+        {
+          "target": 3,
+          "before": 5,
+          "after": 6
+        }
+      ]
+    },
+    {
+      "key": "RX8x|Vx",
+      "previousGuarantee": 0,
+      "guaranteed": 0,
+      "rows": [
+        {
+          "target": 1,
+          "before": 0,
+          "after": 28
+        }
+      ]
+    },
+    {
+      "key": "X8|RVxx",
+      "previousGuarantee": 0,
+      "guaranteed": 0,
+      "rows": [
+        {
+          "target": 1,
+          "before": 0,
+          "after": 13
+        },
+        {
+          "target": 3,
+          "before": 11,
+          "after": 13
+        }
+      ]
+    },
+    {
+      "key": "X8|DVxx",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "D8xx|RX",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "A8|DXxx",
+      "previousGuarantee": 0,
+      "guaranteed": 0,
+      "rows": [
+        {
+          "target": 1,
+          "before": 0,
+          "after": 9
+        }
+      ]
+    },
+    {
+      "key": "8|ADXx",
+      "previousGuarantee": 0,
+      "guaranteed": 0,
+      "rows": [
+        {
+          "target": 1,
+          "before": 0,
+          "after": 5
+        }
+      ]
+    },
+    {
+      "key": "A8|VXxx",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "R8|VXxx",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "D8|VXxx",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "RDxx|98",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": [
+        {
+          "target": 3,
+          "before": 13,
+          "after": 15
+        }
+      ]
+    },
+    {
+      "key": "D8|R9xx",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": [
+        {
+          "target": 3,
+          "before": 12,
+          "after": 15
+        }
+      ]
+    },
+    {
+      "key": "D8xx|R9",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": [
+        {
+          "target": 3,
+          "before": 12,
+          "after": 15
+        }
+      ]
+    },
+    {
+      "key": "A8|D9xx",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "8x|RD9x",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "D9|AV8x",
+      "previousGuarantee": 0,
+      "guaranteed": 2,
+      "rows": [
+        {
+          "target": 4,
+          "before": 3,
+          "after": 6
+        }
+      ]
+    },
+    {
+      "key": "AR8x|V9",
+      "previousGuarantee": 0,
+      "guaranteed": 2,
+      "rows": []
+    },
+    {
+      "key": "RV9x|8",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": [
+        {
+          "target": 3,
+          "before": 5,
+          "after": 6
+        }
+      ]
+    },
+    {
+      "key": "D8|V9xx",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "D8xx|V9",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "V9|AD8x",
+      "previousGuarantee": 0,
+      "guaranteed": 2,
+      "rows": [
+        {
+          "target": 4,
+          "before": 3,
+          "after": 6
+        }
+      ]
+    },
+    {
+      "key": "8x|DV9x",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "A8|DV9x",
+      "previousGuarantee": 0,
+      "guaranteed": 2,
+      "rows": []
+    },
+    {
+      "key": "DX|R8xx",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "D8x|AXx",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": [
+        {
+          "target": 3,
+          "before": 26,
+          "after": 30
+        }
+      ]
+    },
+    {
+      "key": "Xx|RD8x",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "V8|AXxx",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": [
+        {
+          "target": 3,
+          "before": 8,
+          "after": 15
+        }
+      ]
+    },
+    {
+      "key": "Xx|AV8x",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "RXxx|V8",
+      "previousGuarantee": 0,
+      "guaranteed": 0,
+      "rows": [
+        {
+          "target": 1,
+          "before": 0,
+          "after": 13
+        },
+        {
+          "target": 3,
+          "before": 11,
+          "after": 13
+        }
+      ]
+    },
+    {
+      "key": "X|RV8x",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": [
+        {
+          "target": 3,
+          "before": 5,
+          "after": 6
+        }
+      ]
+    },
+    {
+      "key": "Xx|RV8x",
+      "previousGuarantee": 0,
+      "guaranteed": 0,
+      "rows": [
+        {
+          "target": 1,
+          "before": 0,
+          "after": 28
+        }
+      ]
+    },
+    {
+      "key": "DXxx|V8",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "DX8xx|A",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": [
+        {
+          "target": 2,
+          "before": 10,
+          "after": 15
+        },
+        {
+          "target": 4,
+          "before": 10,
+          "after": 15
+        }
+      ]
+    },
+    {
+      "key": "Ax|DX8x",
+      "previousGuarantee": 0,
+      "guaranteed": 0,
+      "rows": [
+        {
+          "target": 1,
+          "before": 0,
+          "after": 7
+        }
+      ]
+    },
+    {
+      "key": "D9|R8xx",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": [
+        {
+          "target": 3,
+          "before": 12,
+          "after": 15
+        }
+      ]
+    },
+    {
+      "key": "D9xx|R8",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": [
+        {
+          "target": 3,
+          "before": 12,
+          "after": 15
+        }
+      ]
+    },
+    {
+      "key": "A9|D8xx",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "9x|RD8x",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "D8|AV9x",
+      "previousGuarantee": 0,
+      "guaranteed": 2,
+      "rows": [
+        {
+          "target": 4,
+          "before": 3,
+          "after": 6
+        }
+      ]
+    },
+    {
+      "key": "AR9x|V8",
+      "previousGuarantee": 0,
+      "guaranteed": 2,
+      "rows": []
+    },
+    {
+      "key": "RV8x|9",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": [
+        {
+          "target": 3,
+          "before": 5,
+          "after": 6
+        }
+      ]
+    },
+    {
+      "key": "D9|V8xx",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "D9xx|V8",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "V8|AD9x",
+      "previousGuarantee": 0,
+      "guaranteed": 2,
+      "rows": [
+        {
+          "target": 4,
+          "before": 3,
+          "after": 6
+        }
+      ]
+    },
+    {
+      "key": "9x|DV8x",
+      "previousGuarantee": 0,
+      "guaranteed": 1,
+      "rows": []
+    },
+    {
+      "key": "A9|DV8x",
+      "previousGuarantee": 0,
+      "guaranteed": 2,
+      "rows": []
+    }
+  ]
+}
