@@ -452,3 +452,7 @@ Synchronisation de 63 familles de la table des seuils avec la preuve V3 : 236 r�
 ## Révision V95 — ne pas confondre déblocage naturel et maniement de sécurité
 
 R / Axx : le Roi et l’As sont deux levées naturelles, et non un objectif à 100 % nécessitant un maniement. Le second ordre fixe de jeu en tête préserve les maîtresses qui seraient écrasées, sans impasse ni observation de la défense. 14 449 paires concrètes non orientées améliorent leur plancher, 731 424 répartitions vérifiées indépendamment et 16 409 saisies génériques/partielles contrôlées. Les véritables objectifs, badges MS et probabilités restent inchangés. Voir AUDIT_V95.md.
+
+## Révision V96 — fournitures forcées et observations adverses symétriques
+
+La mention de la petite carte singleton obligatoirement fournie disparaît des conseils certifiés (objectifs et moyenne), sans modifier les décisions. Deux observations adverses identiques et symétriques sont formulées « l’un des adversaires ». D962 / 3, 1 levée : « présenter le 9 », puis les mêmes branches formulées plus brièvement. Voir AUDIT_V96.md.
