@@ -460,3 +460,7 @@ La mention de la petite carte singleton obligatoirement fournie disparaît des c
 ## Révision V97 — réutiliser les explications certifiées
 
 Les explications déjà construites à partir d'une preuve publique identique sont conservées dans un cache mémoire borné à 32 entrées. Lorsqu'une métadonnée enrichit un objectif, seuls ses détails sont reprojetés. Même HTML sur 514 résultats réels, même moteur, mêmes décisions, pas de nouveau cache persistant. Les retours à une combinaison complexe évitent de recalculer la rédaction ; voir AUDIT_V97.md.
+
+## Révision V98 — accélération de la première rédaction
+
+La recherche rédactionnelle du deuxième tour traite les intersections des observations publiques de 65 à 128 bits en quatre mots de 32 bits ; le chemin BigInt reste utilisé en deçà et au-delà. Les preuves, les choix et leur ordre, les budgets de recherche et les textes restent inchangés. 514 résultats réels identiques, 30,0 % de temps de projection cumulé évité et 39,4 % sur 60 comparaisons difficiles à froid. Voir AUDIT_V98.md.

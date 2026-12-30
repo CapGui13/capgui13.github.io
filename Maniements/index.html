@@ -830,6 +830,28 @@ function computeCertifiedSecondPlan(rows,obs,j,preferredPairs,includePlayed){
  // Reuse masks and prune by public coverage; no optimization of bridge
  // probabilities is performed here. The bounded search is for prose only.
  const pool=[...masks].filter(([,label])=>label.length<=78).map(([m,label])=>({m,label})),memo=new Map();let calls=0;
+ // Use the word path only for 65–128 observations. On smaller tables,
+ // the original BigInt loop is faster than constructing word keys.
+ // Keep the original BigInt predicates and search budget; intersect four
+ // 32-bit words and infer a possible class from the first set observation.
+ // Accept only if every word is a subset of that same class.
+ const words=m=>[Number(m&0xffffffffn)|0,Number(m>>32n&0xffffffffn)|0,Number(m>>64n&0xffffffffn)|0,Number(m>>96n&0xffffffffn)|0];
+ const fast=obs.length>64&&obs.length<=128,parts=fast?classes.map(words):null;
+ if(fast)for(const p of pool)p.words=words(p.m);
+ const pop32=x=>{x=x-((x>>>1)&0x55555555);x=(x&0x33333333)+((x>>>2)&0x33333333);return (((x+(x>>>4))&0x0f0f0f0f)*0x01010101)>>>24;};
+ const bit=x=>31-Math.clz32(x&-x);
+ function fastOptions(left){
+  const [a,b,c,d]=words(left),options=new Map();
+  for(const p of pool){
+   const w=p.words,x=a&w[0],y=b&w[1],z=c&w[2],v=d&w[3];
+   if(!(x|y|z|v)||x===a&&y===b&&z===c&&v===d)continue;
+   const idx=cls[x?bit(x):y?32+bit(y):z?64+bit(z):96+bit(v)],t=parts[idx];
+   if((x&~t[0])||(y&~t[1])||(z&~t[2])||(v&~t[3]))continue;
+   const key=x+','+y+','+z+','+v,old=options.get(key);
+   if(!old||p.label.length<old.condition.length)options.set(key,{condition:p.label,idx,mask:p.m,words:[x,y,z,v],size:pop32(x)+pop32(y)+pop32(z)+pop32(v)});
+  }
+  return [...options.values()].sort((a,b)=>b.size-a.size||a.condition.length-b.condition.length).slice(0,12).map(o=>({...o,hit:o.words.reduce((m,w,i)=>m|(BigInt(w>>>0)<<BigInt(32*i)),0n)}));
+ }
  function solve(left,depth){
   const done=classes.findIndex(m=>(left&m)===left);if(done>=0)return [{condition:'Sinon',idx:done,mask:left}];
   if(depth<=1||++calls>300)return null;
@@ -847,7 +869,20 @@ function computeCertifiedSecondPlan(rows,obs,j,preferredPairs,includePlayed){
   }
   memo.set(key,best);return best;
  }
- let rules=solve(all,5);
+ function solveWords(left,depth){
+  const done=classes.findIndex(m=>(left&m)===left);if(done>=0)return [{condition:'Sinon',idx:done,mask:left}];
+  if(depth<=1||++calls>300)return null;
+  const key=left.toString()+'/'+depth;if(memo.has(key))return memo.get(key);
+  let best=null,score=Infinity;
+  for(const o of fastOptions(left)){
+   const tail=solveWords(left^o.hit,depth-1);if(!tail)continue;
+   const candidate=[o,...tail],cost=candidate.length*30+candidate.reduce((n,x)=>n+x.condition.length,0);
+   if(cost<score){best=candidate;score=cost;}
+   if(best?.length===2&&score<90)break;
+  }
+  memo.set(key,best);return best;
+ }
+ let rules=fast?solveWords(all,5):solve(all,5);
  // Prefer a short partition into disjoint exact action classes if available.
  // A high card falling with a low card or a void is a common bridge
  // observation; the other defender's card must be distinct from the rank.
