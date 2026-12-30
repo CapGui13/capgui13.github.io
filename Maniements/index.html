@@ -257,12 +257,48 @@ function condClause(c,atoms){
  }
  return [...Array.from(groups.values(),g=>condPosition(c,g.ranks,g.side)),...rest].join(' + ');
 }
+// Exact disjunction of position or split atoms, not a simultaneous
+// requirement. Group only homogeneous alternatives with the same side.
+function condAtomAlternatives(c,atoms){
+ if(!atoms.length)return null;
+ if(atoms.every(a=>a.kind==='split')){
+  const splits=[...new Set(atoms.map(a=>a.counts.join('/')))].sort((a,b)=>parseInt(a)-parseInt(b));
+  return splits.length>1?'répartition '+splits.join(' ou '):null;
+ }
+ const side=atoms[0].side,placed=condCanPlace(c,[atoms[0].rank]);
+ if(!atoms.every(a=>a.kind==='position'&&a.side===side&&condCanPlace(c,[a.rank])===placed))return null;
+ const ranks=[...new Set(atoms.map(a=>a.rank))].sort((a,b)=>b-a);
+ if(ranks.length<2)return null;
+ const labels=ranks.map(condRank),name=labels.slice(0,-1).join(', ')+' ou '+labels.at(-1);
+ return name+' '+(placed?(side==='back'?'mal ':'')+'placé':condPlace(c,side));
+}
 function condFormula(c){
  const rows=c.clauses.map(x=>normalizedConditionAtoms(c,x));const key=a=>JSON.stringify(a);let result=[];
  while(rows.length){
   const first=rows.shift();let best=-1,common=[];
   const symmetric=rows.findIndex(x=>symmetricCondition(first,x)!==null);
   if(symmetric>=0){result.push(symmetricCondition(first,rows.splice(symmetric,1)[0]));continue;}
+  // The repeated exact intersection can be factored out of a union.
+  // Choose only one differing atom per clause of identical length.
+  const factored=[];
+  for(let k=0;k<first.length;k++){
+   const shared=first.filter((_,i)=>i!==k),included=[],alternatives=[first[k]];
+   for(let i=0;i<rows.length;i++){
+    const row=rows[i];if(row.length!==first.length||!shared.every(a=>row.some(b=>key(a)===key(b))))continue;
+    const rest=row.filter(a=>!shared.some(b=>key(a)===key(b)));
+    if(rest.length!==1||!condAtomAlternatives(c,[first[k],rest[0]]))continue;
+    included.push(i);alternatives.push(rest[0]);
+   }
+   const phrase=condAtomAlternatives(c,alternatives);if(!phrase)continue;
+   const text=shared.length?condClause(c,shared)+' + ('+phrase+')':phrase;
+   const previous=[first,...included.map(i=>rows[i])].map(a=>condClause(c,a)).join(' ; ou ');
+   if(text.length<previous.length)factored.push({included,text,gain:previous.length-text.length});
+  }
+  if(factored.length){
+   const {included,text}=factored.sort((a,b)=>b.gain-a.gain)[0];
+   for(const i of included.slice().sort((a,b)=>b-a))rows.splice(i,1);
+   result.push(text);continue;
+  }
   if(first.length===1&&first[0].kind==='split'){
    const splits=[first[0].counts];for(let i=rows.length-1;i>=0;i--)if(rows[i].length===1&&rows[i][0].kind==='split')splits.push(rows.splice(i,1)[0][0].counts);
    result.push('répartition '+splits.map(x=>x.join('/')).sort((a,b)=>parseInt(a)-parseInt(b)).join(' ou '));continue;

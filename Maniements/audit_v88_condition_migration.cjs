@@ -1,0 +1,31 @@
+const {chromium}=require('playwright'),assert=require('assert/strict'),fs=require('fs');
+(async()=>{let b=await chromium.launch({executablePath:process.env.CHROMIUM,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']});
+const context=await b.newContext(),page=await context.newPage();let errors=[];page.on('pageerror',e=>errors.push(e.message));const url='http://127.0.0.1:18759/Maniements/';
+await page.goto(url);await page.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');
+await page.locator('#n').fill('RX97653');await page.locator('#s').fill('82');
+const target=page.locator('#detailgoal5'),goal=page.locator('[data-select-goal="5"]:not([disabled])');await target.locator('.objective-advice p').first().waitFor({state:'attached',timeout:45000});await goal.click();
+const old=await target.innerText();assert(old.includes('V chez le premier adversaire')&&old.includes('A chez le premier adversaire'));
+await page.evaluate(async()=>{const cache=await caches.open('other-app-v1');await cache.put('/unrelated-test',new Response('intact'));});
+await page.waitForTimeout(3000);
+async function getState(p){return p.evaluate(async()=>{
+ const dbs=await indexedDB.databases(),records={};for(const d of dbs){const db=await new Promise((resolve,reject)=>{let r=indexedDB.open(d.name);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+  for(const name of db.objectStoreNames){const tx=db.transaction(name),store=tx.objectStore(name),rows=await new Promise((resolve,reject)=>{let r=store.getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});records[d.name+'/'+name]=rows.map(x=>JSON.stringify(x));}db.close();}
+ return {cache:await caches.keys(),db:dbs,records,other:await (await caches.match('/unrelated-test'))?.text()};
+})}
+const before=await getState(page);assert(before.cache.some(x=>x.includes('87-guide-cache')));assert(before.other==='intact');
+await page.waitForLoadState('networkidle');await page.waitForTimeout(1500);
+await page.evaluate(()=>{window.swChanged=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{window.swChanged=true},{once:true})});
+fs.copyFileSync('repo/Maniements/index.html','migration-site/Maniements/index.html');fs.copyFileSync('repo/Maniements/sw.js','migration-site/Maniements/sw.js');
+await page.waitForTimeout(1200);await page.evaluate(async()=>{await (await navigator.serviceWorker.getRegistration()).update()});
+await page.waitForFunction(()=>window.swChanged&&navigator.serviceWorker.controller?.state==='activated',null,{timeout:30000});
+await page.waitForLoadState('networkidle');await page.waitForTimeout(1500);
+const justMigrated=await getState(page);assert(justMigrated.cache.some(x=>x.includes('88-factor-conditions')));assert(justMigrated.other==='intact');
+await page.close();
+await context.setOffline(true);
+const p=await context.newPage();p.on('pageerror',e=>errors.push(e.message));await p.goto(url);await p.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');
+await p.locator('#n').fill('RX97653');await p.locator('#s').fill('82');const d=p.locator('#detailgoal5'),g=p.locator('[data-select-goal="5"]:not([disabled])');await d.locator('.objective-advice p').first().waitFor({state:'attached',timeout:30000});await g.click();
+const now=await d.innerText();assert(now.includes('A, D ou V chez le premier adversaire'));
+const after=await getState(p);assert(after.other==='intact');assert.deepEqual(before.db,after.db);
+let kept=0;for(const [k,rows] of Object.entries(before.records)){for(const row of rows){assert(after.records[k].includes(row),'previous record lost '+k);kept++;}}
+assert(kept>0);assert(after.cache.some(x=>x.includes('88-factor-conditions')));assert.deepEqual(errors,[]);
+console.log(JSON.stringify({before:before.cache,justMigrated:justMigrated.cache,after:after.cache,databases:after.db,kept,other:after.other,old:old.slice(0,200),now:now.slice(0,200),errors}));await b.close()})().catch(e=>{console.error(e);process.exit(1)});

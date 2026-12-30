@@ -420,3 +420,7 @@ Le conseil principal précise désormais la petite carte certifiée lorsqu'une a
 ## Révision V87 — retour arrière instantané du parcours
 
 Mémoire bornée des états publics exacts déjà visités, limitée au parcours ouvert : le retour arrière et le rejeu ne déclenchent plus de calcul lorsqu'une réponse complète a déjà été obtenue. La sécurité, les places vacantes, la moyenne, les résultats partiels et les changements de combinaison restent séparés. Chromium : 45 → 1 requête Worker sur 48 retours/rejeux, sans changement du moteur. Voir `AUDIT_V87.md`.
+
+## Révision V88 — conditions de réussite regroupées
+
+Les disjonctions d'honneurs ou de répartitions sont factorisées quand leurs autres critères sont rigoureusement identiques. Exemple : « A, D ou V chez le premier adversaire » plutôt que trois formulations séparées. La condition certifiée, le moteur et les choix du guide sont inchangés. 166 016 allocations contrôlées indépendamment, 11 recettes A/B réelles et migration hors-ligne vérifiée (cache numérique conservé). Voir `AUDIT_V88.md`.
