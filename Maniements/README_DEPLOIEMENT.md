@@ -424,3 +424,7 @@ Mémoire bornée des états publics exacts déjà visités, limitée au parcours
 ## Révision V88 — conditions de réussite regroupées
 
 Les disjonctions d'honneurs ou de répartitions sont factorisées quand leurs autres critères sont rigoureusement identiques. Exemple : « A, D ou V chez le premier adversaire » plutôt que trois formulations séparées. La condition certifiée, le moteur et les choix du guide sont inchangés. 166 016 allocations contrôlées indépendamment, 11 recettes A/B réelles et migration hors-ligne vérifiée (cache numérique conservé). Voir `AUDIT_V88.md`.
+
+## Révision V89 — petite carte singleton au départ
+
+Lorsque le témoin public démontre que le joueur n'a plus qu'une petite carte dans sa main, écrire « jouer le 7 » plutôt que « jouer petit depuis 7 ». Conserver intégralement les formulations des x. 702 projections raccourcies sur 17 544, 40 tables de départ de deuxième tour mieux formulées ; même choix prouvé pour chaque réponse. Recettes A/B, parcours et migration hors-ligne vérifiées. Voir `AUDIT_V89.md`.

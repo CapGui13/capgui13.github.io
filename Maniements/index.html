@@ -855,7 +855,7 @@ function certifiedSecondPlan(d,j,publicObservations=null,preferredPairs=null,inc
    const side=source===j.north?0:1,played=associated[0].played[side];
    if(played!==null&&associated.every(o=>o.played[side]===played)){
     const left=holding.filter(r=>r!==played).map(r=>educationalRanks[r]).join('');
-    if(left)return 'Jouer petit depuis '+left+'.';
+    if(left)return !j.pattern?.generic&&left===educationalRanks[rank]?'Jouer '+name+'.':'Jouer petit depuis '+left+'.';
    }
   }
   return 'Jouer '+name+'.';
@@ -971,7 +971,8 @@ function legacyFirstPlan(d,j,w){
  // 'Petit' is safe for contiguous source cards; otherwise state the
  // precise certified rank when known, not all the little cards.
  const small=source.filter(r=>r<=5),smallEquivalent=small.length&&small.at(-1)-small[0]+1===small.length;
- const lowLead=root!==null&&!smallEquivalent?'Jouer '+educationalName(root):'Jouer petit';
+ const singleton=source.length===1&&root!==null&&!j.pattern?.generic;
+ const lowLead=root!==null&&(!smallEquivalent||singleton)?'Jouer '+educationalName(root):'Jouer petit';
  const ambiguous=low&&root===null&&!smallEquivalent;
  const replyAction=r=>r===-1?'défausser de l’autre main':r===smallest&&r<=5?'fournir la plus petite carte':'mettre '+educationalName(r);
  const choices=[...new Set(w.replies.values())].sort((a,b)=>a-b);
@@ -1005,7 +1006,7 @@ function legacyFirstPlan(d,j,w){
   }
   // An explicit economic rule is clearer than enumerating every honour
   // when there is no conventional fork (or the chosen policy is unusual).
-  propose(lowLead+' depuis '+sourceName+(other.length>1?' et fournir la plus petite carte de l’autre main':''),a=>smallest);
+  propose(lowLead+(singleton?'':' depuis '+sourceName)+(other.length>1?' et fournir la plus petite carte de l’autre main':''),a=>smallest);
  }else{
   const canCash=root>=9&&!w.missing.some(r=>r>root)&&(!other.length||other.some(r=>r<root));
   propose((canCash?'Tirer ':'Présenter ')+educationalName(root)+(smallest>=root?' en fournissant '+educationalName(smallest)+' de l’autre main':''),a=>smallest);
@@ -1727,7 +1728,7 @@ function computeSafetyTeachingPlan(plan,s,t,j){
   const sameSide=source===owner,prior=sameSide?a:b,opposite=sameSide?b:a;
   const possible=prior<0?[-1]:opposite<0?(active.length?active:[-1]):[-1,...active];
   const secondReplies=readReplies(row.replies,possible,left[1-source]);if(!secondReplies)return null;
-  const hand={north:left[0].slice().reverse().map(r=>educationalRanks[r]).join('')||'-',south:left[1].slice().reverse().map(r=>educationalRanks[r]).join('')||'-'};
+  const hand={north:left[0].slice().reverse().map(r=>educationalRanks[r]).join('')||'-',south:left[1].slice().reverse().map(r=>educationalRanks[r]).join('')||'-',pattern:j.pattern};
   const turn=legacyFirstPlan({},hand,{owner:source,holdings:left,missing:active,replies:secondReplies,rootCandidates:[rank]});if(!turn)return null;
   let action=renderTurn(turn);
   const k=JSON.stringify([row.lead,action]);if(!groups.has(k))groups.set(k,{lead:row.lead,action,conditions:[{pairs:[]}]});
