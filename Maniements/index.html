@@ -238,13 +238,33 @@ function symmetricCondition(a,b){
   if(x.kind==='short')return condRanks(x.ranks)+' '+condDry(x.ranks)+(x.ranks.length===1?' indifféremment d’un côté ou de l’autre':' du même côté');
   if(x.kind==='rankLength')return condRankLength(x)+', d’un côté ou de l’autre';
  }
+ // A rank with a known length and one or more positions in that
+ // same hand: a mirrored pair says that hand may be either defender.
+ // This keeps the length tied to the honours, not to an arbitrary side.
+ const measured=a.filter(x=>x.kind==='rankLength'),positions=a.filter(x=>x.kind==='position');
+ if(measured.length===1&&positions.length===a.length-1&&positions.length){
+  const m=measured[0],ranks=[m.rank,...positions.map(x=>x.rank)];
+  if(positions.every(x=>x.side===m.side)&&new Set(ranks).size===ranks.length&&m.count>=ranks.length)
+   return condRanks(ranks)+' dans une même main de '+m.count+' cartes';
+ }
  if(a.length===2&&a.every(x=>x.kind==='position')&&a[0].rank!==a[1].rank){
   return condRanks(a.map(x=>x.rank))+(a[0].side===a[1].side?' du même côté':' séparés');
  }
  return null;
 }
 function condClause(c,atoms){
- const groups=new Map(),rest=[];
+ const groups=new Map(),rest=[];let compact=null;
+ // Combine a length with the ranks required in precisely that hand;
+ // keep every opposite-hand position and other condition unchanged.
+ const lengths=atoms.filter(a=>a.kind==='rankLength');
+ if(lengths.length===1){
+  const m=lengths[0],positions=atoms.filter(a=>a.kind==='position'&&a.side===m.side),ranks=[m.rank,...positions.map(x=>x.rank)];
+  if(positions.length&&new Set(ranks).size===ranks.length&&m.count>=ranks.length){
+   const text=ranks.length===m.count?condRanks(ranks)+' '+condDry(ranks)+' '+condPlace(c,m.side):condRanks(ranks)+' dans '+m.count+' cartes '+condPlace(c,m.side);
+   const other=atoms.filter(a=>a!==m&&!positions.includes(a));
+   compact=[text,...(other.length?[condClause(c,other)]:[])].join(' + ');
+  }
+ }
  for(const a of atoms){
   if(a.kind==='position'){
    const k=a.side+'|'+condCanPlace(c,[a.rank]);if(!groups.has(k))groups.set(k,{side:a.side,ranks:[]});groups.get(k).ranks.push(a.rank);
@@ -255,7 +275,8 @@ function condClause(c,atoms){
   else if(a.kind==='split')rest.push('répartition '+a.counts.join('/'));
   else if(a.kind==='count')rest.push(a.count+' carte'+(a.count===1?'':'s')+' '+condPlace(c,a.side));
  }
- return [...Array.from(groups.values(),g=>condPosition(c,g.ranks,g.side)),...rest].join(' + ');
+ const original=[...Array.from(groups.values(),g=>condPosition(c,g.ranks,g.side)),...rest].join(' + ');
+ return compact&&compact.length<original.length?compact:original;
 }
 // Exact disjunction of position or split atoms, not a simultaneous
 // requirement. Group only homogeneous alternatives with the same side.

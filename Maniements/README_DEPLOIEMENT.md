@@ -428,3 +428,7 @@ Les disjonctions d'honneurs ou de répartitions sont factorisées quand leurs au
 ## Révision V89 — petite carte singleton au départ
 
 Lorsque le témoin public démontre que le joueur n'a plus qu'une petite carte dans sa main, écrire « jouer le 7 » plutôt que « jouer petit depuis 7 ». Conserver intégralement les formulations des x. 702 projections raccourcies sur 17 544, 40 tables de départ de deuxième tour mieux formulées ; même choix prouvé pour chaque réponse. Recettes A/B, parcours et migration hors-ligne vérifiées. Voir `AUDIT_V89.md`.
+
+## Révision V90 — honneurs et longueur d'une même main
+
+Regroupement des conditions exactes de position et de longueur, y compris les paires de clauses miroirs. Exemple : « A et R dans une même main de 3 cartes » au lieu de deux descriptions identiques chez chacun des défenseurs. 1 265 152 allocations vérifiées, 10 recettes A/B, aucune modification du moteur. Voir [AUDIT_V90.md](AUDIT_V90.md).
