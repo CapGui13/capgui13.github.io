@@ -500,3 +500,14 @@ la fourchette exacte à deux cartes, même dans une main longue, lorsque
 la table publique complète certifie la réponse et les exceptions.
 81 objectifs raccourcis (−17,3 %), 531 réponses vérifiées, conditions,
 probabilités et suites ultérieures inchangées. Voir AUDIT_V105.md.
+
+## Révision V106 — reconnaître un objectif perdu après chicane
+
+Une preuve bornée sur les cartes restantes après le premier pli
+certifié permet d'identifier les cas où la chicane rend le seuil
+hors d'atteinte, sans déduire cette impossibilité d'un simple
+masque de réussite. Dix objectifs clarifiés ; 7 352 historiques
+contrôlés. La garantie conditionnelle apparaît au niveau de
+l'objectif, avant les maniements recommandés et alternatifs.
+Aucune modification de moteur, de résultats ni de guide.
+Voir AUDIT_V106.md.

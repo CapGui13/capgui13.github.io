@@ -1488,6 +1488,70 @@ function secondRoundFallback(d,j){
  }
  return 'La suite dépend du premier pli : suivre le parcours guidé.';
 }
+// Once a defender has shown out, every outstanding rank has a known
+// owner. Check reachability from the finished FIRST trick with the exact
+// exhibited departure and reply, not the success mask of one policy.
+// The small, bounded perfect-information recursion applies only to
+// this public fact, never to an unobserved layout or a generic holding.
+const voidReachMemo=new Map();
+function oneDefenderCanReach(n,s,v,defender,need,budget,memo){
+ if(need<=0)return true;
+ const count=m=>{let k=0;while(m){m&=m-1;k++;}return k;};
+ if(need>Math.max(count(n),count(s)))return false;
+ if(!v)return true;
+ const key=n+s*8192+v*67108864+need*549755813888;
+ if(memo.has(key))return memo.get(key);
+ if(--budget.left<0)throw Error('budget');
+ const cards=m=>{const out=[];while(m){const bit=m&-m;out.push(bit);m^=bit;}return out.length?out:[0];};
+ const defenders=cards(v),our=[n,s],othercards=[cards(s),cards(n)];
+ let ok=false;
+ for(let a=0;a<2&&!ok;a++){
+  if(!our[a])continue;
+  const firstSeat=a*2,before=(firstSeat+1)%4===defender;
+  for(const first of cards(our[a])){
+   const next=(second,def)=>{const left=[n,s];left[a]^=first;left[1-a]^=second;
+    return oneDefenderCanReach(left[0],left[1],v^def,defender,need-Number(Math.max(first,second)>def),budget,memo);};
+   if(before?defenders.every(def=>othercards[a].some(second=>next(second,def))):othercards[a].some(second=>defenders.every(def=>next(second,def)))){ok=true;break;}
+  }
+ }
+ memo.set(key,ok);return ok;
+}
+function provedVoidImpossible(d,j,target){
+ if(j.pattern?.generic||!Number.isInteger(target)||target<1||!(d.percent>0&&d.percent<100))return null;
+ const w=legacyPublicWitness(d,j);if(!w?.observations||w.rootCandidates.length!==1||!w.missing.length)return null;
+ const rank=w.rootCandidates[0],key=JSON.stringify([j.north,j.south,target,w.owner,rank,[...w.replies]]);
+ if(voidReachMemo.has(key))return voidReachMemo.get(key);
+ const masks=w.holdings.map(h=>h.reduce((m,r)=>m|(1<<r),0)),missing=w.missing.reduce((m,r)=>m|(1<<r),0),bit=r=>r<0?0:1<<r;
+ if(!(masks[w.owner]&bit(rank)))return null;
+ const budget={left:30000},memos=[new Map(),new Map()],result=[];
+ try{
+  for(let side=0;side<2;side++){
+   const defender=(2*w.owner+(side===0?3:1))%4,memo=memos[side];let impossible=true;
+   for(const r of w.missing){
+    const first=side===0?-1:r,last=side===0?r:-1,reply=w.replies.get(first),own=[...masks];
+    if(!Number.isInteger(reply)||reply<0&&own[1-w.owner]||reply>=0&&!(own[1-w.owner]&bit(reply)))return null;
+    own[w.owner]^=bit(rank);own[1-w.owner]^=bit(reply);
+    const won=Number(Math.max(rank,reply)>Math.max(first,last));
+    if(oneDefenderCanReach(own[0],own[1],missing^bit(r),defender,target-won,budget,memo)){impossible=false;break;}
+   }
+   result.push(impossible);
+  }
+ }catch(_){return null;}
+ if(voidReachMemo.size>=128)voidReachMemo.delete(voidReachMemo.keys().next().value);
+ voidReachMemo.set(key,result);return result;
+}
+function voidOnlyCondition(condition){
+ const clean=condition.replace(/^Si /i,'').replace(/ au premier (?:tour|pli)$/i,'').trim();
+ if(/^(?:l’un des adversaires (?:a défaussé|défausse|ne fournit pas)|le premier adversaire a défaussé ou le dernier adversaire a défaussé)$/i.test(clean))return [0,1];
+ if(/^(?:le premier adversaire (?:a défaussé|défausse|ne fournit pas)|défausse du 1er adversaire)$/i.test(clean))return [0];
+ if(/^(?:le dernier adversaire (?:a défaussé|défausse|ne fournit pas)|défausse du dernier adversaire)$/i.test(clean))return [1];
+ return null;
+}
+function replaceLostVoidLine(line,proof){
+ const m=line.match(/^((?:Si\b.*?)), (.+)$/);if(!m)return line;
+ const sides=voidOnlyCondition(m[1]);
+ return sides&&proof&&sides.every(k=>proof[k])?m[1]+', l’objectif est hors d’atteinte.':line;
+}
 function commonCashRound(d,lines){
  const rows=cachedSecondRows(d);if(!rows||rows.length!==1||lines.length<2)return null;
  const rank=educationalName(rows[0].lead[1]);
@@ -1957,6 +2021,13 @@ function objectiveAdvice(d,j,target){
  }
  if(!special&&!naturalCash&&!legacyFirst){first=omitForcedSmallFollower(first,d,j);lines=omitRoutineSingletonContinuation(first,lines,d,j);}
  const common=!special&&!naturalCash&&!legacyFirst?commonCashRound(d,lines):null;
+ // Only inspect pure void branches, or the common third-round fallback
+ // which explicitly corresponds to the complementary chicane case.
+ const explicitVoid=(certifiedPlan?.rules||[]).some(r=>voidOnlyCondition(r.condition))||lines.some(l=>{const m=l.match(/^((?:Si\b.*?)), /);return m&&voidOnlyCondition(m[1]);});
+ const commonVoid=common?.third.length===2&&/^Si les deux adversaires ont fourni au premier tour, tirer /.test(common.third[0])&&common.third[1]==='Sinon, suivre le parcours guidé.';
+ const voidProof=!special&&!naturalCash&&(explicitVoid||commonVoid)?provedVoidImpossible(d,j,target):null;
+ if(voidProof&&!common)lines=lines.map(line=>replaceLostVoidLine(line,voidProof));
+ 
  const spotDeparture=!special&&!naturalCash?preciseSpotDeparture(first,d,j,target):null;
  if(spotDeparture)first=spotDeparture.title;
  const lowerFirst=x=>x.charAt(0).toLowerCase()+x.slice(1);
@@ -1971,15 +2042,19 @@ function objectiveAdvice(d,j,target){
  else if(certifiedPlan){
   const replies=legacyFirst?[]:certifiedFirstReplies(d,j,first,certifiedPlan);
   if(replies.length)h+='<ul class="suites-list">'+replies.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';
-  if(certifiedPlan.rules)h+='<div class="advice-round"><p>Au deuxième tour, choisir le départ selon le premier pli'+(certifiedPlan.rules.length>2?' (dans cet ordre)':'')+' :</p><ul class="suites-list">'+certifiedPlan.rules.map(r=>'<li>'+esc((r.condition==='Sinon'?'Sinon':'Si '+r.condition)+' : '+lowerFirst(r.action))+'</li>').join('')+'</ul></div>';
+  if(certifiedPlan.rules)h+='<div class="advice-round"><p>Au deuxième tour, choisir le départ selon le premier pli'+(certifiedPlan.rules.length>2?' (dans cet ordre)':'')+' :</p><ul class="suites-list">'+certifiedPlan.rules.map(r=>'<li>'+esc((r.condition==='Sinon'?'Sinon':'Si '+r.condition)+' : '+(voidProof&&voidOnlyCondition(r.condition)?.every(k=>voidProof[k])?'objectif hors d’atteinte.':lowerFirst(r.action)))+'</li>').join('')+'</ul></div>';
   else {
    h+='<p class="advice-round">Au deuxième tour, '+(certifiedPlan.preview?.winningAll?esc(lowerFirst(certifiedPlan.preview.action).replace(/\.$/,'')+' dans les configurations gagnantes ci-dessus.'):certifiedPlan.preview?esc((legacyFirst?'par exemple, ':'')+'si '+certifiedPlan.preview.condition+', '+lowerFirst(certifiedPlan.preview.action)):'choisir le départ selon les cartes du premier pli.')+'</p>';
    h+='<details class="advice-round"><summary>Tous les départs du deuxième tour</summary><ul class="suites-list">'+certifiedPlan.groups.map(g=>'<li><b>'+esc(g.action)+'</b><ul class="suites-list nested-suites">'+g.conditions.map(c=>'<li>'+esc(c)+'</li>').join('')+'</ul></li>').join('')+'</ul></details>';
   }
   h+='<p>Le pli par pli détaille ensuite les cartes à fournir.</p>';
  }else if(common){
+  if(commonVoid&&voidProof?.every(Boolean)){
+   h+='<p class="advice-round">Si l’un des adversaires a défaussé au premier tour, l’objectif est hors d’atteinte.</p><p class="advice-round">Sinon, au deuxième tour, '+esc(lowerFirst(common.second))+'</p><p class="advice-round">Au troisième tour, '+esc(common.third[0].replace(/^Si les deux adversaires ont fourni au premier tour, /,''))+'</p>';
+  }else{
   h+='<p class="advice-round">Au deuxième tour, '+esc(lowerFirst(common.second))+'</p>';
   if(common.third.length)h+='<details class="advice-round"><summary>Au troisième tour, selon le premier pli (premier cas applicable)</summary><ul class="suites-list">'+common.third.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul></details>';
+  }
  }else if(legacyFirst){
   if(lines.length)h+='<div class="advice-round"><p>Au deuxième tour, indication partielle :</p><ul class="suites-list">'+lines.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul><p>Les autres cas se jouent dans le parcours pli par pli.</p></div>';
  }else if(lines.length>1){
@@ -2185,9 +2260,9 @@ function goalDetail(t,j,guarantee={certified:t.percent===100}){
  const guide=d.guide_target??t.target;
  // A proven threshold may have an exact witness even if rendering its prose timed out.
  let h=d.title?objectiveAdvice({...d,guide_target:guide},j,t.target):(t.percent===100?'':conditionHTML(d.success_conditions)||'<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>')+'<p class="muted">Premier coup non détaillé ; consulter le parcours guidé de cet objectif.</p><button class="guide" data-target="'+guide+'">Jouer pli par pli</button>';
- if(guarantee.conditional)h='<div class="safety-card"><h4>Garantie conditionnelle</h4><p>'+esc(guarantee.explanation)+'</p></div>'+h;
- else if(t.percent===100&&guarantee.certified)h='<div class="safety-card"><h4>Maniement de sécurité</h4><p>Garantit '+esc(lev(t.target))+(j.pattern?.generic&&!j.pattern?.invariant?' pour chaque réalisation avec son maniement optimal. Le conseil ci-dessous correspond à l’exemple.':'.')+' Le maniement est nécessaire pour dépasser les levées garanties par le jeu en tête.</p></div>'+h;
- else if(t.percent===100)h='<div class="safety-card"><h4>Garantie à confirmer</h4><p>100 % dans l’exemple de calcul. Précisez les petites cartes pour vérifier la garantie.</p></div>'+h;
+ const conditionalHTML=guarantee.conditional?'<div class="safety-card"><h4>Garantie conditionnelle</h4><p>'+esc(guarantee.explanation)+'</p></div>':'';
+ if(!guarantee.conditional&&t.percent===100&&guarantee.certified)h='<div class="safety-card"><h4>Maniement de sécurité</h4><p>Garantit '+esc(lev(t.target))+(j.pattern?.generic&&!j.pattern?.invariant?' pour chaque réalisation avec son maniement optimal. Le conseil ci-dessous correspond à l’exemple.':'.')+' Le maniement est nécessaire pour dépasser les levées garanties par le jeu en tête.</p></div>'+h;
+ else if(!guarantee.conditional&&t.percent===100)h='<div class="safety-card"><h4>Garantie à confirmer</h4><p>100 % dans l’exemple de calcul. Précisez les petites cartes pour vérifier la garantie.</p></div>'+h;
  const preference=safetyPreference(d,t,j),safety=safetyHTML(d.safety,t,j,!!preference,d.safety_teaching);
  if(preference&&safety){
   // The success conditions belong to the ORIGINAL witness. Never present
@@ -2197,7 +2272,7 @@ function goalDetail(t,j,guarantee={certified:t.percent===100}){
   h=safety+'<details class="conditions-details alternate-optimal"'+(preference.strict?'':' open')+'><summary>'+esc(label)+'</summary>'+reason+h+'</details>';
  }else h+=safety;
  if(r?.alternative&&Number.isFinite(r.alternative.percent)&&Math.abs(r.alternative.percent-t.percent)<1e-8)h+='<div class="alt">Autre départ pour '+lev(t.target)+' : '+esc(simplifyAlternativeDeparture(r.alternative.title,j))+' — '+goalPct(r.alternative.percent)+(r.alternative.continuation?'<p>'+esc(clarifyFirstTrick(r.alternative.continuation))+'</p>':'')+'</div>';
- return h;
+ return conditionalHTML+h;
 }
 function objectiveHTML(j,progress=false,preferred=null,preview=false,detailTargets=null){
  const g=goalState(j.curve,j),a=handInfo(n.value),b=handInfo(s.value),alerts=spotAlertRows(a,b);
