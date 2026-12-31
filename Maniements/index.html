@@ -2017,7 +2017,23 @@ function objectiveAdvice(d,j,target){
   lines=['Si D ou V est tombé, tirer le Roi.','Sinon, jouer petit vers la fourchette R-9.'];
   reason=[];
  }
- const special=exactExample||cashExample||probeExample||doubleExample||forcedExample||forkSafetyExample||arNineExample;
+ // 7 cards, two top honors in the long hand and the third with 10 in
+ // the short hand. The independently certified policy wins whenever V
+ // is at most third, including 3/3, and when all six missing cards are
+ // in front of the short-hand fork. The latter is the easily missed 6/0.
+ const longIndex=pair.findIndex(h=>/^[ARD]{2}[2-7]{2}$/.test(h));
+ const longHonors=longIndex>=0?pair[longIndex].slice(0,2):'';
+ const shortHolding=longIndex>=0?pair[1-longIndex]:'', shortHonor=shortHolding[0];
+ const valetSevenExample=target===4&&/^[ARD]10[2-7]$/.test(shortHolding)&&new Set(longHonors+shortHonor).size===3&&
+   Math.abs(Number(d.percent)-100*883/1610)<1e-8;
+ const honorName=r=>({A:'l’As',R:'le Roi',D:'la Dame'})[r]||'';
+ const firstOpponent=longIndex===0?'Est':'Ouest',lastOpponent=longIndex===0?'Ouest':'Est';
+ if(valetSevenExample){
+  reason=['V au plus troisième, ou V sixième en '+firstOpponent+'.'];
+  first='Tirer '+honorName(longHonors[0])+'.';
+  lines=[];
+ }
+ const special=exactExample||cashExample||probeExample||doubleExample||forcedExample||forkSafetyExample||arNineExample||valetSevenExample;
  const naturalCash=!special?certifiedNaturalCash(d,j,target):null;
  let certifiedPlan=null,legacyFirst=null,legacySingle=null;
  if(naturalCash){first=naturalCash;lines=[];}
@@ -2077,7 +2093,9 @@ function objectiveAdvice(d,j,target){
  h+='<div class="advice objective-advice"><p>'+esc(t?.target_policy===true?conciseTeachingAction(firstLine):firstLine)+'</p>';
  if((legacyFirst||modernFirst)?.rules.length)h+='<ul class="suites-list">'+(legacyFirst||modernFirst).rules.map(r=>'<li>'+esc(r.condition+' : '+r.action+'.')+'</li>').join('')+'</ul>';
  if(spotDeparture)h+='<p class="muted spot-effect">'+esc(preciseSpotNotice(spotDeparture))+'</p>';
- if(legacySingle)h+='<p class="advice-round">Au deuxième tour, '+esc(lowerFirst(legacySingle))+'</p><p>Le pli par pli détaille ensuite la carte à fournir.</p>';
+ if(valetSevenExample){
+  h+='<div class="advice-round"><p>Au deuxième tour, selon le premier pli :</p><ul class="suites-list"><li>'+esc('Si '+lastOpponent+' a défaussé et V est encore dehors : jouer petit vers la fourchette '+shortHonor+'-10 (10 si '+firstOpponent+' fournit petit, '+shortHonor+' sur V). Encaisser l’autre carte de la fourchette, puis '+honorName(longHonors[1])+'.')+'</li><li>'+esc('Sinon, tirer '+honorName(shortHonor)+'. Si le Valet est tombé, tirer le 10 avant '+honorName(longHonors[1])+' ; sinon tirer '+honorName(longHonors[1])+' au troisième tour.')+'</li></ul></div>';
+ }else if(legacySingle)h+='<p class="advice-round">Au deuxième tour, '+esc(lowerFirst(legacySingle))+'</p><p>Le pli par pli détaille ensuite la carte à fournir.</p>';
  else if(certifiedPlan){
   const replies=legacyFirst?[]:certifiedFirstReplies(d,j,first,certifiedPlan);
   if(replies.length)h+='<ul class="suites-list">'+replies.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';

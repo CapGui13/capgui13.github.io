@@ -561,3 +561,15 @@ gagnant reste dans l'historique compact. Le dernier pli terminé reste visible
 à la fin de la couleur. Huit recettes A/B et la migration d'anciens caches
 confirment l'identité des états, choix, probabilités et de l'historique.
 Voir AUDIT_V111.md.
+
+
+## Révision V112 — le Valet sixième à sept cartes
+
+Pour quatre levées avec deux gros honneurs quatrièmes et un honneur-10
+troisième en face (petites cartes 2–7), la condition et la suite du mauvais
+partage 6–0 sont désormais lisibles. En cas de chicane derrière la
+fourchette au premier pli, jouer vers celle-ci plutôt que citer de façon
+opaque une petite carte déterminée. 360 réalisations orientées certifiées
+par le solveur natif, politique indépendante sur 11 520 répartitions
+et rotation. Aucun changement de probabilité ni de parcours.
+Voir AUDIT_V112.md.
