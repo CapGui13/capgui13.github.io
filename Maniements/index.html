@@ -2839,6 +2839,47 @@ function cacheableGuide(g,j,key){
  return j.complete===true&&exact(j.best_fraction)&&j.choices.length>0&&
   j.choices.every(c=>exact(c.fraction)&&['optimal','worse'].includes(c.quality));
 }
+// An exact declarer choice already certifies the value immediately after
+// playing that card, before any defender observation. In the ordinary model
+// all allocations of the outstanding suit are admissible unless a defender
+// has shown out. Only these deterministic defender turns can be projected;
+// never skip a new observation, the mean, joint safety or vacant places.
+function exactDefenderAfterChoice(g){
+ const j=g.last,h=g.observed,prior=g.confirmed;
+ if(g.safety||g.vacancies||!Number.isInteger(g.target)||g.target<=0||!j?.interactive||j.finished||j.phase!=='declarer'||!Array.isArray(j.history)||!Array.isArray(prior)||!Array.isArray(h)||h.length!==prior.length+1||JSON.stringify(j.history)!==JSON.stringify(prior)||JSON.stringify(h.slice(0,-1))!==JSON.stringify(prior)||!Array.isArray(j.choices)||!Number.isInteger(j.won)||j.won<0||j.won>Math.floor(prior.length/4))return null;
+ const part=prior.length%4;if(part!==0&&part!==2)return null;
+ const step=h[h.length-1];if(!Array.isArray(step)||step.length!==2)return null;
+ const [owner,card]=step;if(![0,2].includes(owner)||part&&owner!==(prior[prior.length-2]?.[0]+2)%4||part&&j.seat!==owner||!part&&j.seat!==null)return null;
+ const choices=j.choices.filter(c=>c.seat===owner&&c.card===card);
+ if(choices.length!==1||!['optimal','worse'].includes(choices[0].quality))return null;
+ const f=choices[0].fraction;if(typeof f!=='string'||!/^\d{1,20}(?:\/[1-9]\d{0,19})?$/.test(f))return null;
+ const [num,den=1n]=f.split('/').map(BigInt);if(num>den)return null;
+ const parse=x=>x==='-'?[]:typeof x==='string'&&/^(?:10|[ARDV2-9])+$/.test(x)?x.match(/10|[ARDV2-9]/g):null;
+ const hands=[parse(g.n),parse(g.s)];if(hands.some(x=>!x))return null;
+ const own=hands.flat();if(!own.length||own.length!==new Set(own).size||g.target>Math.max(...hands.map(x=>x.length)))return null;
+ const missing=RANKS_UI.filter(x=>!own.includes(x)),outstanding=new Set(missing),shown=new Set();
+ const remaining=hands.map(x=>new Set(x));
+ for(const row of prior){
+  if(!Array.isArray(row)||row.length!==2||![0,1,2,3].includes(row[0]))return null;
+  const [s,r]=row;
+  if(s%2===0){const held=remaining[s/2];if(r==='chicane'?held.size!==0:!held.delete(r))return null;}
+  else if(r==='chicane')shown.add(s);
+  else if(shown.has(s)||!outstanding.delete(r))return null;
+ }
+ if(shown.size===2&&outstanding.size)return null;
+ const possible={1:shown.has(1)?[]:[...outstanding],3:shown.has(3)?[]:[...outstanding]},voids=[1,3].filter(s=>shown.has(s));
+ if(!j.possible||JSON.stringify(j.possible[1])!==JSON.stringify(possible[1])||JSON.stringify(j.possible[3])!==JSON.stringify(possible[3])||JSON.stringify(j.voids)!==JSON.stringify(voids))return null;
+ const held=remaining[owner/2];if(card==='chicane'?held.size!==0:!held.delete(card))return null;
+ const seat=owner+1,other=4-seat;
+ const defenders=[...possible[seat]].reverse().map(card=>({seat,card}));
+ // Chicane is legal in at least one compatible world unless the other
+ // defender has already shown out and unplayed external cards remain.
+ if(!shown.has(other)||outstanding.size===0)defenders.push({seat,card:'chicane'});
+ if(!defenders.length)return null;
+ const objective_status=j.won>=g.target?'achieved':g.target-j.won>Math.max(...remaining.map(x=>x.size))+1?'impossible':'unknown';
+ if(objective_status==='achieved'&&num!==den||objective_status==='impossible'&&num!==0n)return null;
+ return {interactive:true,history:h.map(x=>[...x]),won:j.won,finished:false,possible,choices:defenders,voids,objective_status,phase:'defender',seat,best_fraction:f};
+}
 function rememberedGuide(g,key){
  const hit=g.memo.get(key);if(!hit)return null;g.memo.delete(key);g.memo.set(key,hit);return hit;
 }
@@ -3059,8 +3100,8 @@ function guidePreview(g){
 }
 async function guideMove(){
  const box=out.querySelector('#guidebox'),g=guideState;if(!box||!g)return;const request=++g.request;
- const key=guideMemoKey(g),hit=(!g.observed.length&&g.rootResult)||rememberedGuide(g,key);
- if(hit){g.last=hit;g.confirmed=g.observed.map(x=>[...x]);renderGuideModal(box,g,hit);(box.querySelector('.observed-card:not(:disabled)')||box.querySelector('#undoGuide:not(:disabled)')||box.querySelector('#closeGuide'))?.focus({preventScroll:true});return;}
+ const key=guideMemoKey(g),hit=(!g.observed.length&&g.rootResult)||rememberedGuide(g,key)||exactDefenderAfterChoice(g);
+ if(hit){rememberExactGuide(g,key,hit);g.last=hit;g.confirmed=g.observed.map(x=>[...x]);renderGuideModal(box,g,hit);(box.querySelector('.observed-card:not(:disabled)')||box.querySelector('#undoGuide:not(:disabled)')||box.querySelector('#closeGuide'))?.focus({preventScroll:true});return;}
  renderGuideModal(box,g,guidePreview(g),'',true);
  try{
   const {ok,j}=await getGuideResponse(g);if(g!==guideState||request!==g.request||!box.isConnected)return;if(!ok){g.observed=[...g.confirmed];renderGuideModal(box,g,g.last,j.error);return;}

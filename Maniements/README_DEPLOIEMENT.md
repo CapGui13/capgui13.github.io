@@ -480,3 +480,7 @@ Synthèse des longueurs limites, des rangs ensemble et séparés et des rangs re
 ## Révision V102 — reprise fluide des parcours
 
 Les états exacts déjà visités sont conservés avec le parcours lors de sa fermeture ; un même calcul encore en cours n'est pas lancé deux fois à la réouverture. 24 → 5 demandes au solveur sur 4 parcours, 20 retours et 4 réouvertures pendant calcul ; une réponse partielle doit toujours être recalculée. La sécurité, les places vacantes et la moyenne restent séparées, avec mémoire bornée. Aucun changement de moteur, de résultats ni de cache persistant. Voir AUDIT_V102.md.
+
+## Révision V103 — passage instantané au défenseur
+
+Quand un coup du déclarant possède une fraction exacte dans le parcours ordinaire, le défenseur suivant peut jouer immédiatement : sa main possible, ses cartes légales et sa chicane éventuelle dérivent de la même information publique, et la fraction est celle du coup effectivement choisi. Le calcul du prochain choix du déclarant après une observation adverse reste inchangé. Les modes conjoint, moyenne et places vacantes ne sont pas modifiés. 41 924 états et 287 861 répartitions contrôlés, 58 teneurs distinctes. Voir AUDIT_V103.md.
