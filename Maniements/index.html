@@ -3089,14 +3089,43 @@ function bindGuideControls(box,g,busy=false){
  for(const btn of box.querySelectorAll('.observed-card'))btn.onclick=()=>next(Number(btn.dataset.seat),btn.dataset.card);
  const input=box.querySelector('#defcard');if(input){bindCardInput(input);box.querySelector('#submitCard').onclick=()=>next(g.last?.seat,input.value.trim());input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!composingInputs.has(input))next(g.last?.seat,input.value.trim())}}
 }
+// The public ownership constraints require no strategic solve. In the
+// vacant-place model, a remaining card can be on a side exactly when that
+// side has at least one free place and the two capacities admit the rest.
+// Replay observations, including an undo, rather than copying old greying.
 function guidePreview(g){
  if(!g.last||JSON.stringify(g.observed)===JSON.stringify(g.confirmed))return g.last;
- const history=g.observed.map(x=>[...x]),own=(g.n+g.s).match(/10|[ARDV2-9]/g)||[],missing=RANKS_UI.filter(r=>!own.includes(r)),played=new Set(history.filter(x=>x[1]!=='chicane').map(x=>x[1]));
- const voids=[...new Set(history.filter(x=>x[1]==='chicane').map(x=>x[0]))],possible={};
- for(const seat of [1,3])possible[seat]=voids.includes(seat)?[]:missing.filter(r=>!played.has(r));
- let won=0;for(let i=0;i+3<history.length;i+=4){const w=history.slice(i,i+4).filter(x=>x[1]!=='chicane').reduce((a,b)=>!a||RANKS_UI.indexOf(b[1])<RANKS_UI.indexOf(a[1])?b:a,null);if(w&&w[0]%2===0)won++;}
- const part=history.length%4,seat=part?(history[history.length-part][0]+part)%4:null;
- return {history,possible,voids,won,seat,phase:seat==null||seat%2===0?'declarer':'defender',finished:false,choices:[],complete:false,objective_status:'unknown'};
+ const history=g.observed.map(x=>[...x]),parse=x=>x==='-'?[]:typeof x==='string'&&/^(?:10|[ARDV2-9])+$/.test(x)?x.match(/10|[ARDV2-9]/g):null;
+ const hands=[parse(g.n),parse(g.s)];if(hands.some(h=>!h))return null;
+ const own=hands.flat();if(!own.length||new Set(own).size!==own.length)return null;
+ const missing=RANKS_UI.filter(r=>!own.includes(r)),outside=new Set(missing),remaining=hands.map(h=>new Set(h));
+ const initial=g.vacancies||[13,13];if(!Array.isArray(initial)||initial.length!==2||initial.some(v=>!Number.isInteger(v)||v<0||v>13))return null;
+ const capacity={3:initial[0],1:initial[1]},voids=new Set();
+ const available=seat=>voids.has(seat)?0:capacity[seat];
+ const feasible=()=>capacity[1]>=0&&capacity[3]>=0&&outside.size<=available(1)+available(3);
+ if(!feasible())return null;
+ let leader=null,won=0;
+ for(let i=0;i<history.length;i++){
+  const row=history[i];if(!Array.isArray(row)||row.length!==2)return null;
+  const [seat,r]=row,part=i%4;
+  if(![0,1,2,3].includes(seat))return null;
+  if(part===0){if(seat%2||!remaining[seat/2].size)return null;leader=seat;}
+  else if(seat!==(leader+part)%4)return null;
+  if(seat%2===0){const held=remaining[seat/2];if(r==='chicane'?held.size!==0:!held.delete(r))return null;}
+  else if(r==='chicane')voids.add(seat);
+  else{if(voids.has(seat)||!outside.delete(r))return null;capacity[seat]--;}
+  if(!feasible())return null;
+  if(part===3){
+   const winner=history.slice(i-3,i+1).filter(x=>x[1]!=='chicane').reduce((a,b)=>!a||RANKS_UI.indexOf(b[1])<RANKS_UI.indexOf(a[1])?b:a,null);
+   if(winner&&winner[0]%2===0)won++;
+  }
+ }
+ const possible={1:available(1)>0?[...outside]:[],3:available(3)>0?[...outside]:[]};
+ const part=history.length%4,seat=part?(leader+part)%4:null,finished=part===0&&!remaining.some(h=>h.size);
+ const objective_status=g.target>0?(won>=g.target?'achieved':g.target-won>Math.max(...remaining.map(h=>h.size))+Number(!!part)?'impossible':'unknown'):'unknown';
+ // Never project a strategic fraction, choice, or joint safety certificate
+ // through an observation. Only arithmetic of played tricks is displayed.
+ return {history,possible,voids:[1,3].filter(s=>voids.has(s)),won,seat,phase:finished?'finished':seat==null||seat%2===0?'declarer':'defender',finished,choices:[],complete:false,objective_status};
 }
 async function guideMove(){
  const box=out.querySelector('#guidebox'),g=guideState;if(!box||!g)return;const request=++g.request;

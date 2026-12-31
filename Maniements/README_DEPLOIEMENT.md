@@ -484,3 +484,11 @@ Les états exacts déjà visités sont conservés avec le parcours lors de sa fe
 ## Révision V103 — passage instantané au défenseur
 
 Quand un coup du déclarant possède une fraction exacte dans le parcours ordinaire, le défenseur suivant peut jouer immédiatement : sa main possible, ses cartes légales et sa chicane éventuelle dérivent de la même information publique, et la fraction est celle du coup effectivement choisi. Le calcul du prochain choix du déclarant après une observation adverse reste inchangé. Les modes conjoint, moyenne et places vacantes ne sont pas modifiés. 41 924 états et 287 861 répartitions contrôlés, 58 teneurs distinctes. Voir AUDIT_V103.md.
+
+## Révision V104 — cartes adverses grisées immédiatement
+
+La prévisualisation du pli par pli tient compte des places vacantes déjà
+consommées et des chicanes, y compris au retour arrière. Elle ne réaffiche
+plus les cartes devenues impossibles pendant le calcul. 143 304 états
+vérifiés, dont 4 855 anciens affichages erronés corrigés ; aucun changement
+de stratégie, du moteur ou des caches d'états exacts. Voir AUDIT_V104.md.
