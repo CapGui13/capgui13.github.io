@@ -362,9 +362,92 @@ function groupedConditionWorlds(c){
  if(sets.size!==c.world_count||!sets.size||sets.size===full+1)return null;
  return {ranks,hi,lo,full,sets,rows};
 }
+// Search a compact, exact condition using mirror-invariant bridge facts.
+// This is presentation only: retain all original configurations and require
+// equality of the complete success or failure masks, never just their size.
+function symmetricGroupedSummary(c,prior){
+ if(prior&&['exact','failure'].includes(prior.kind)&&prior.text.length<55)return prior;
+ const o=groupedConditionWorlds(c);if(!o||o.ranks.length>8)return prior;
+ const {ranks,hi,full,sets}=o,m=ranks.length;
+ if(hi.length<2)return prior;
+ const words=Array.from({length:full+1},(_,w)=>1n<<BigInt(w)),univ=(1n<<BigInt(full+1))-1n;
+ let success=0n;for(const w of sets)success|=words[w];
+ const fail=univ^success;
+ const rank=r=>condRank(r),names=rs=>rs.slice().sort((a,b)=>b-a).map(rank).join(' et ');
+ const count=Array(m+1).fill(0n),hc=Array(hi.length+1).fill(0n),pos=new Map(hi.map(r=>[r,0n]));
+ for(let w=0;w<=full;w++){
+  let n=0,h=0;for(let i=0;i<m;i++)if(w&(1<<i)){n++;const r=ranks[i];if(pos.has(r)){h++;pos.set(r,pos.get(r)|words[w]);}}
+  count[n]|=words[w];hc[h]|=words[w];
+ }
+ const ge=Array(m+1).fill(0n);for(let n=m;n>=0;n--)ge[n]=count[n]|(ge[n+1]||0n);
+ const length=(s,k,mode)=>{
+  if(mode==='exact')return count[s?k:m-k];
+  if(mode==='ge')return s?ge[k]:univ^ge[m-k+1];
+  return s?univ^ge[k+1]:ge[m-k];
+ };
+ const holder=(r,k,mode)=>(pos.get(r)&length(true,k,mode))|((univ^pos.get(r))&length(false,k,mode));
+ const atoms=new Map();
+ const add=(text,mask,sym)=>{
+  if(!mask||mask===univ)return;
+  const old=atoms.get(mask);if(!old||(!old.sym&&sym)||old.sym===sym&&text.length<old.text.length)atoms.set(mask,{mask,text,sym});
+ };
+ // Rank separation and length of the actual holder, not an arbitrary side.
+ for(let i=0;i<hi.length;i++)for(let j=i+1;j<hi.length;j++){
+  const a=hi[i],b=hi[j],n=names([a,b]),both=univ^(pos.get(a)^pos.get(b));
+  add(n+' ensemble',both,true);
+  add(n+' séparés',univ^both,true);
+  for(let k=2;k<m;k++){
+   add(n+' dans une même main de '+k+' cartes',both&holder(a,k,'exact'),true);
+   if(k>2)add(n+' dans une même main d’au moins '+k+' cartes',both&holder(a,k,'ge'),true);
+  }
+ }
+ for(const a of hi)for(let k=2;k<m;k++){
+  const ord=['','','second','troisième','quatrième','cinquième','sixième','septième','huitième'][k];
+  add(rank(a)+' '+(k===2&&a===10?'seconde':ord)+' d’un côté ou de l’autre',holder(a,k,'exact'),true);
+  if(k>2)add(rank(a)+' au moins '+ord+' d’un côté ou de l’autre',holder(a,k,'ge'),true);
+ }
+ for(let k=0;k<=Math.floor(m/2);k++)add('répartition '+(m-k)+'/'+k,count[k]|count[m-k],false);
+ // Directional context can combine with a mirror-invariant fact.
+ for(const a of hi)for(const frontSide of [true,false]){
+  const side='en '+(condSide(c,frontSide?'front':'back')===3?'Ouest':'Est');
+  add(rank(a)+' '+side,frontSide?pos.get(a):univ^pos.get(a),false);
+ }
+ // A precise count of the significant ranks, with a length constraint.
+ if(hi.length>=3&&hi.length<=5)for(const frontSide of [true,false]){
+  const side='en '+(condSide(c,frontSide?'front':'back')===3?'Ouest':'Est');
+  const group=hi.slice().sort((a,b)=>b-a).map(rank).join(', ').replace(/, ([^,]+)$/,' et $1');
+  for(let n=1;n<hi.length;n++){
+   const quantity=n===1?'une seule':'exactement '+n,mask=hc[frontSide?n:hi.length-n];
+   add(quantity+' des cartes '+group+' '+side,mask,false);
+   for(let k=2;k<m;k++){
+    add('au moins '+k+' cartes '+side+' dont '+quantity+' des cartes '+group,mask&length(frontSide,k,'ge'),false);
+    add('au plus '+k+' cartes '+side+' dont '+quantity+' des cartes '+group,mask&length(frontSide,k,'le'),false);
+   }
+  }
+ }
+ const all=[...atoms.values()],syms=all.filter(a=>a.sym);let best=null;
+ function consider(mask,text){
+  let kind=mask===success?'exact':mask===fail?'failure':null;if(!kind)return;
+  if(best){
+   // Prefer success at comparable length and require a substantial gain
+   // before replacing a complete certified expression.
+   const oldCost=best.text.length+(best.kind==='failure'?20:0),cost=text.length+(kind==='failure'?20:0);
+   if(cost>=oldCost)return;
+  }else if(text.length>130)return;
+  best={kind,text,worlds:words.flatMap((bit,w)=>mask&bit?[w]:[])};
+ }
+ for(const a of syms){consider(a.mask,a.text);for(const b of all){if(a===b)continue;const both=a.mask&b.mask,either=a.mask|b.mask;if(both===success||both===fail)consider(both,a.text+' + '+b.text);if(either===success||either===fail)consider(either,a.text+' ; ou '+b.text);}}
+ if(!best)return prior;
+ if(prior&&['exact','failure'].includes(prior.kind)){
+  const oldCost=prior.text.length+(prior.kind==='failure'?20:0),cost=best.text.length+(best.kind==='failure'?20:0);
+  if(cost+12>=oldCost)return prior;
+ }
+ return best;
+}
+
 function groupedConditionSummary(c){
  if(groupedConditionMemo.has(c))return groupedConditionMemo.get(c);
- const result=groupedConditionSummaryRaw(c);groupedConditionMemo.set(c,result);return result;
+ const result=symmetricGroupedSummary(c,groupedConditionSummaryRaw(c));groupedConditionMemo.set(c,result);return result;
 }
 function groupedConditionSummaryRaw(c){
  const o=groupedConditionWorlds(c);if(!o)return null;

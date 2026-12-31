@@ -468,3 +468,7 @@ La recherche rédactionnelle du deuxième tour traite les intersections des obse
 ## Révision V99 — jeu en tête : conditions sur les honneurs
 
 La ligne de jeu en tête est aussi projetée lorsque le certificat porte sur la disposition des honneurs, si chaque allocation et chaque réponse légale attestent le même masque exact. AR107632 / 4, 7 levées : « Tirer en tête » au lieu de trois tours conditionnels superflus. 20 projections corrigées sur 514, règles numériques et parcours inchangés. Voir AUDIT_V99.md.
+
+## Révision V100 — conditions groupées plus naturelles
+
+17 résumés de conditions simplifiés sur 514 résultats réels, 1 766 → 1 059 caractères, avec égalité exacte des masques gagnants ou perdants. Le code numérique, les choix du guide, les archives et les caches persistants restent inchangés. Voir AUDIT_V100.md.
