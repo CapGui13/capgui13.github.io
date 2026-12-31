@@ -3090,7 +3090,7 @@ function showGuideModal(box,g){
  box.showModal();
 }
 function renderGuideModal(box,g,j,message='',busy=false){
- const scroll=box.open?box.scrollTop:(g.resumeScroll||0);box.innerHTML=guideHTML(g,j,message);
+ const scroll=box.open?box.scrollTop:(g.resumeScroll||0);box.innerHTML=guideHTML(g,j,message,busy);
  if(busy){box.querySelector('.guide-state').textContent='Calcul de la suite exacte…';box.querySelector('.guide-state').insertAdjacentHTML('afterend',progressHTML('Calcul en cours'));}
  bindGuideControls(box,g,busy);showGuideModal(box,g);box.scrollTop=scroll;
 }
@@ -3200,7 +3200,7 @@ function guideCurrentProbability(g,j){
  const help=g.safety?'Probabilité optimale pour l’objectif supérieur seul, sans imposer la garantie inférieure.':'Probabilité optimale d’atteindre cet objectif, compte tenu des cartes observées.';
  return '<span class="guide-probability" title="'+esc(help)+'" aria-label="'+esc(help+' '+(value==='—'?'Non déterminée.':value))+'">'+label+' : <b>'+esc(value)+'</b></span>';
 }
-function guideHTML(g,j,message=''){
+function guideHTML(g,j,message='',busy=false){
  const objective=Number(g.goalPanel)||g.target;
  let h='<div class="guide-inline"><div class="guide-heading"><h3 id="guide-title">'+(objective?'Objectif : '+lev(objective):'Objectif : moyenne maximale')+'</h3><button id="closeGuide" aria-label="Fermer le parcours guidé">Fermer ×</button></div>';
  if(g.vacancies)h+='<p class="muted">Places vacantes : Ouest '+g.vacancies[0]+' · Est '+g.vacancies[1]+'.</p>';
@@ -3209,9 +3209,14 @@ function guideHTML(g,j,message=''){
  if(j.objective_status==='impossible')outcome='<p class="guide-objective-impossible">L’objectif est hors d’atteinte dans cette situation.</p>';
  else if(j.objective_status==='achieved')outcome='<p class="guide-objective-achieved">Objectif atteint.</p>';
 for(let i=0;i<j.history.length;i+=4)tricks.push(j.history.slice(i,i+4));
- const latest=tricks.at(-1),number=Math.max(1,tricks.length);
+ // Keep the just-observed fourth card visible during evaluation.
+ // Once the next lead is available, show the current (empty) trick, not
+ // the preceding winner; the latter remains in the compact history.
+ const latest=tricks.at(-1);
+ const advance=!busy&&!j.finished&&j.phase==='declarer'&&j.history.length>0&&j.history.length%4===0;
+ const number=advance?tricks.length+1:Math.max(1,tricks.length);
  h+='<p class="guide-counter">'+lev(j.won)+' gagnée'+(j.won===1?'':'s')+guideCurrentProbability(g,j)+'</p>';
- h+='<div class="guide-live">'+guideLiveTable(g,j,latest||[],number)+'<div class="guide-live-actions">';
+ h+='<div class="guide-live">'+guideLiveTable(g,j,advance?[]:latest||[],number)+'<div class="guide-live-actions">';
  if(j.finished)h+='<b>Terminé : '+lev(j.won)+'.</b>';
  else if(j.seat!=null)h+='<details class="suite guide-keyboard"><summary>Saisie clavier</summary><label for="defcard">Carte fournie (– si chicane)</label><input id="defcard" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" style="width:7em"><button id="submitCard">Continuer</button></details>';
  h+='</div></div>';

@@ -550,3 +550,14 @@ l’historique certifié, et ne peut pas contaminer le préchauffage initial.
 Les nouveaux choix attendent toujours une évaluation exacte. Aucun
 changement de moteur, de résultats ni de schéma de cache persistant.
 Voir AUDIT_V110.md.
+
+
+## Révision V111 — afficher le pli en cours
+
+Après chaque quatrième carte, le diagramme reste visible pendant
+l'évaluation. Dès que la suite exacte permet un nouveau départ, il affiche
+le numéro du nouveau pli, sans cartes jouées ; le pli précédent avec son
+gagnant reste dans l'historique compact. Le dernier pli terminé reste visible
+à la fin de la couleur. Huit recettes A/B et la migration d'anciens caches
+confirment l'identité des états, choix, probabilités et de l'historique.
+Voir AUDIT_V111.md.
