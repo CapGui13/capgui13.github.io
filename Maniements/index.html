@@ -3031,7 +3031,7 @@ async function getGuideResponse(g){
  if(!g.observed.length&&guideWarm?.key===guideKey(g)){
   const entry=guideWarm,r=await entry.promise;
   if(guideState!==g)throw new DOMException('Calcul annulé','AbortError');
-  if(r)return r;
+  if(r&&Array.isArray(r.j?.history)&&JSON.stringify(r.j.history)===guideMemoKey(g))return r;
  }
  // Coalesce only identical public histories in this calculation generation.
  // A close/reopen must not queue a second solve behind the first one.
@@ -3045,7 +3045,10 @@ async function getGuideResponse(g){
   guidePending.set(pendingKey,pending);
  }
  const r=await pending;
- if(r.ok&&!g.observed.length&&guideState===g&&(r.j.phase!=='declarer'||r.j.complete))guideWarm={key:guideKey(g),promise:Promise.resolve(r)};
+ // A late continuation must never become the initial warm result after
+ // the player has undone or cleared the pending observation. The request's
+ // captured history, not the mutable current history, certifies its role.
+ if(r.ok&&generation===seq&&history==='[]'&&guideMemoKey(g)===history&&guideState===g&&cacheableGuide(g,r.j,history))guideWarm={key:guideKey(g),promise:Promise.resolve(r)};
  return r;
 }
 
@@ -3218,8 +3221,11 @@ for(let i=0;i<j.history.length;i+=4)tricks.push(j.history.slice(i,i+4));
  h+=outcome+'<p class="guide-state '+(message?'error':'muted')+'" aria-live="polite">'+esc(message)+'</p><div class="guide-controls">'+(!j&&message?'<button id="retryGuide">Réessayer</button>':j?.phase==='declarer'&&!j.complete?'<button id="retryGuide">Poursuivre l’évaluation</button>':'')+'</div>'+past+'</div>';return h
 }
 function bindGuideControls(box,g,busy=false){
- box.querySelector('#closeGuide').onclick=()=>closeGuide(g);const back=box.querySelector('#undoGuide');if(back)back.onclick=()=>{g.observed.pop();guideMove()};const reset=box.querySelector('#resetGuide');if(reset)reset.onclick=()=>{g.observed=[];guideMove()};const retry=box.querySelector('#retryGuide');if(retry)retry.onclick=()=>guideMove();
- if(busy){for(const b of box.querySelectorAll('.observed-card,#defcard,#submitCard,#undoGuide,#resetGuide,#retryGuide'))b.disabled=true;return}
+ box.querySelector('#closeGuide').onclick=()=>closeGuide(g);const back=box.querySelector('#undoGuide');if(back)back.onclick=()=>{if(g===guideState&&g.observed.length){g.observed.pop();guideMove()}};const reset=box.querySelector('#resetGuide');if(reset)reset.onclick=()=>{if(g===guideState&&g.observed.length){g.observed=[];guideMove()}};const retry=box.querySelector('#retryGuide');if(retry)retry.onclick=()=>guideMove();
+ // A new card needs the exact current response. Undo and clear only
+ // edit the public history and are safe while a previous answer is pending.
+ // guideMove's monotonically increasing request ID rejects stale replies.
+ if(busy){for(const b of box.querySelectorAll('.observed-card,#defcard,#submitCard,#retryGuide'))b.disabled=true;return}
  const next=(seat,card)=>{if(g===guideState&&Number.isInteger(seat)&&card){g.observed.push([seat,card]);guideMove()}};
  for(const btn of box.querySelectorAll('.observed-card'))btn.onclick=()=>next(Number(btn.dataset.seat),btn.dataset.card);
  const input=box.querySelector('#defcard');if(input){bindCardInput(input);box.querySelector('#submitCard').onclick=()=>next(g.last?.seat,input.value.trim());input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!composingInputs.has(input))next(g.last?.seat,input.value.trim())}}

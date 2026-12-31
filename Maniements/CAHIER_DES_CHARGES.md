@@ -141,3 +141,12 @@ revenir à la table certifiée des départs du deuxième tour, sans inventer
 une continuation. Ne pas appliquer une projection de teneur concrète aux x,
 aux garanties conjointes ou à un certificat incomplet. Les conditions,
 probabilités, départs initiaux et le parcours restent inchangés.
+
+## Révision V110 — retour en arrière pendant un calcul
+
+Dans le pli par pli, les boutons Revenir en arrière et Effacer demeurent
+utilisables dès qu’une carte a été choisie, même pendant le calcul exact de
+la suite. Les nouveaux choix restent désactivés tant que le calcul n’est
+pas terminé. Une ancienne réponse ne doit jamais écraser l’historique
+corrigé ni être considérée comme l’état initial préchauffé. Les mémos
+exacts conservent leurs clés et les politiques du moteur restent inchangées.

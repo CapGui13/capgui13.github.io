@@ -540,3 +540,13 @@ deuxième tour remplace la formulation erronée. 42 objectifs corrigés dans
 contrôlés indépendamment par le solveur natif. Aucun changement de moteur,
 de probabilités, de conditions de réussite ou de cache de résultats.
 Voir AUDIT_V109.md.
+
+## Révision V110 — corriger immédiatement une carte
+
+Revenir en arrière et Effacer restent utilisables pendant le calcul d’une
+suite. L’état exact déjà mémorisé réapparaît sans attendre la réponse
+précédente. La réponse tardive est isolée par l’identifiant de demande et
+l’historique certifié, et ne peut pas contaminer le préchauffage initial.
+Les nouveaux choix attendent toujours une évaluation exacte. Aucun
+changement de moteur, de résultats ni de schéma de cache persistant.
+Voir AUDIT_V110.md.
