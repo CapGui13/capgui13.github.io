@@ -2033,7 +2033,17 @@ function objectiveAdvice(d,j,target){
   first='Tirer '+honorName(longHonors[0])+'.';
   lines=[];
  }
- const special=exactExample||cashExample||probeExample||doubleExample||forcedExample||forkSafetyExample||arNineExample||valetSevenExample;
+ // Eight cards: the same split top honors, but both hands four cards.
+ // The policy cashes the pair of honors before a possible finesse of V.
+ // Restrict the family to the fully certified spots and exact probability.
+ const valetEightExample=target===4&&/^[ARD]10[2-7]{2}$/.test(shortHolding)&&new Set(longHonors+shortHonor).size===3&&
+   Math.abs(Number(d.percent)-100*399/460)<1e-8;
+ if(valetEightExample){
+  reason=['V en '+firstOpponent+', ou V au plus troisième en '+lastOpponent+'.'];
+  first='Tirer '+honorName(longHonors[0])+'.';
+  lines=[];
+ }
+ const special=exactExample||cashExample||probeExample||doubleExample||forcedExample||forkSafetyExample||arNineExample||valetSevenExample||valetEightExample;
  const naturalCash=!special?certifiedNaturalCash(d,j,target):null;
  let certifiedPlan=null,legacyFirst=null,legacySingle=null;
  if(naturalCash){first=naturalCash;lines=[];}
@@ -2095,6 +2105,8 @@ function objectiveAdvice(d,j,target){
  if(spotDeparture)h+='<p class="muted spot-effect">'+esc(preciseSpotNotice(spotDeparture))+'</p>';
  if(valetSevenExample){
   h+='<div class="advice-round"><p>Au deuxième tour, selon le premier pli :</p><ul class="suites-list"><li>'+esc('Si '+lastOpponent+' a défaussé et V est encore dehors : jouer petit vers la fourchette '+shortHonor+'-10 (10 si '+firstOpponent+' fournit petit, '+shortHonor+' sur V). Encaisser l’autre carte de la fourchette, puis '+honorName(longHonors[1])+'.')+'</li><li>'+esc('Sinon, tirer '+honorName(shortHonor)+'. Si le Valet est tombé, tirer le 10 avant '+honorName(longHonors[1])+' ; sinon tirer '+honorName(longHonors[1])+' au troisième tour.')+'</li></ul></div>';
+ }else if(valetEightExample){
+  h+='<p class="advice-round">Au deuxième tour, tirer '+esc(honorName(longHonors[1]))+'.</p><div class="advice-round"><p>Au troisième tour :</p><ul class="suites-list"><li>'+esc('Si V est tombé, tirer les deux cartes restantes de la fourchette '+shortHonor+'-10.')+'</li><li>'+esc('Sinon, jouer petit vers la fourchette '+shortHonor+'-10 : mettre '+shortHonor+' sur V ou si '+firstOpponent+' défausse, le 10 sinon. Encaisser ensuite l’autre carte.')+'</li></ul></div>';
  }else if(legacySingle)h+='<p class="advice-round">Au deuxième tour, '+esc(lowerFirst(legacySingle))+'</p><p>Le pli par pli détaille ensuite la carte à fournir.</p>';
  else if(certifiedPlan){
   const replies=legacyFirst?[]:certifiedFirstReplies(d,j,first,certifiedPlan);

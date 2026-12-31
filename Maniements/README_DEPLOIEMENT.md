@@ -573,3 +573,12 @@ opaque une petite carte déterminée. 360 réalisations orientées certifiées
 par le solveur natif, politique indépendante sur 11 520 répartitions
 et rotation. Aucun changement de probabilité ni de parcours.
 Voir AUDIT_V112.md.
+
+## Révision V113 — le troisième tour à huit cartes
+
+La famille RDxx/A10xx, ARxx/D10xx, ADxx/R10xx (petites cartes
+2–7) dispose désormais d'une explication complète : tirer les deux
+honneurs puis, si V est encore dehors, jouer vers la fourchette
+honneur-10. Condition de réussite par siège explicitée. Preuves :
+540 orientations natives, 8 640 répartitions indépendantes et rotation.
+Moteur et guide inchangés. Voir AUDIT_V113.md.
