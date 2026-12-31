@@ -119,3 +119,12 @@ ne pas répéter ces probabilités dans le comparateur. Les deux certificats
 complets doivent concorder en taille et bornes, le représentant être
 cohérent. Conserver l’exemple concret, toute note tactique et les résumés
 plus informatifs ou partiels.
+
+## Révision V108 — exemples stratégiques certifiés
+
+Une alerte de changement du maniement peut être illustrée par deux exemples
+concrets compatibles avec toutes les cartes saisies, si chaque départ légal
+est certifié et que les mains de départ optimales sont disjointes. Rendre
+explicites les cartes, la main et la probabilité de chaque exemple ; ne pas
+transformer cette illustration en règle générale. Sans preuve suffisante,
+conserver l'alerte originale. Les saisies et le guide ne changent pas.

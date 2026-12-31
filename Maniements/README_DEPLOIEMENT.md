@@ -520,3 +520,11 @@ le comparateur ne répète plus les mêmes bornes par rang. La preuve complète,
 le nombre de réalisations et les bornes du calcul doivent concorder. L’exemple
 de calcul, les conseils, les notes tactiques et les comparaisons plus riches
 ou incomplètes restent affichés. Voir AUDIT_V107.md.
+
+## Révision V108 — exemples de départs selon les petites cartes
+
+Lorsqu'une alerte existante est accompagnée de deux réalisations compatibles
+et de mains de départ optimales opposées, afficher les cartes optimales et
+leurs probabilités sous l'objectif. Chaque exemple est contrôlé avec tous
+les départs du solveur natif, sans changement des conseils, des résultats ni
+de l'alerte d'origine. Les autres alertes restent inchangées. Voir AUDIT_V108.md.
