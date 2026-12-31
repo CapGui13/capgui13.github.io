@@ -476,3 +476,7 @@ La ligne de jeu en tête est aussi projetée lorsque le certificat porte sur la 
 ## Révision V101 — conditions exactes à plusieurs clauses
 
 Synthèse des longueurs limites, des rangs ensemble et séparés et des rangs requis dans une main courte à partir des clauses exactes. L'égalité des masques est vérifiée indépendamment de la probabilité. 65 certificats reformulés sur 448 certificats à clauses examinés ; les courbes et politiques du solveur ne changent pas. Voir AUDIT_V101.md.
+
+## Révision V102 — reprise fluide des parcours
+
+Les états exacts déjà visités sont conservés avec le parcours lors de sa fermeture ; un même calcul encore en cours n'est pas lancé deux fois à la réouverture. 24 → 5 demandes au solveur sur 4 parcours, 20 retours et 4 réouvertures pendant calcul ; une réponse partielle doit toujours être recalculée. La sécurité, les places vacantes et la moyenne restent séparées, avec mémoire bornée. Aucun changement de moteur, de résultats ni de cache persistant. Voir AUDIT_V102.md.

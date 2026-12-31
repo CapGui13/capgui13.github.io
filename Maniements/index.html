@@ -2761,6 +2761,7 @@ async function go(deep=false,fromHistory=false){
 }
 const compass=['Main haute','Est','Main basse','Ouest'],compassShort=['Haut','Est','Bas','Ouest'];let guideState=null;const guideResumes=new Map();
 let guideWarm=null,guideWarmTimer=null;
+const guidePending=new Map();
 function actualGuideTarget(origin,target){return Number(origin?.closest('.objective-goal')?.dataset.goal)||target;}
 function guideVacancies(btn){return btn?.dataset.vacW!=null&&btn?.dataset.vacE!=null?[Number(btn.dataset.vacW),Number(btn.dataset.vacE)]:null;}
 function guideKey(g){return JSON.stringify([seq,g.n,g.s,g.target,!!g.safety,g.vacancies||null]);}
@@ -2822,7 +2823,8 @@ function scheduleGuideWarm(j,my){
 // A guide session is tied to one immutable concrete hand, goal, safety
 // certificate and vacant-place hypothesis. Revisit exact public histories
 // instantly; do not retain timeouts, missing certificates or partial values.
-// The bounded in-memory cache is thrown away on close or input changes.
+// Keep the bounded exact memo with the saved progress, including across
+// close/reopen. No persistent storage or sharing between distinct guides.
 function guideMemoKey(g){return JSON.stringify(g.observed);}
 function cacheableGuide(g,j,key){
  if(!j?.interactive||!Array.isArray(j.history)||JSON.stringify(j.history)!==key||
@@ -2844,6 +2846,7 @@ function rememberExactGuide(g,key,j){
  if(!cacheableGuide(g,j,key))return;
  g.memo.delete(key);g.memo.set(key,j);
  if(g.memo.size>64)g.memo.delete(g.memo.keys().next().value);
+ trimGuideMemos(g.memo);
 }
 async function getGuideResponse(g){
  if(!g.observed.length&&g.rootResult)return {ok:true,j:g.rootResult};
@@ -2854,7 +2857,18 @@ async function getGuideResponse(g){
   if(guideState!==g)throw new DOMException('Calcul annulé','AbortError');
   if(r)return r;
  }
- const r=await requestGuide(g);
+ // Coalesce only identical public histories in this calculation generation.
+ // A close/reopen must not queue a second solve behind the first one.
+ const history=guideMemoKey(g),generation=seq,pendingKey=JSON.stringify([guideKey(g),history]);
+ let pending=guidePending.get(pendingKey);
+ if(!pending){
+  pending=requestGuide(g).then(r=>{
+   if(r.ok&&generation===seq)rememberExactGuide(g,history,r.j);
+   return r;
+  }).finally(()=>{if(guidePending.get(pendingKey)===pending)guidePending.delete(pendingKey);});
+  guidePending.set(pendingKey,pending);
+ }
+ const r=await pending;
  if(r.ok&&!g.observed.length&&guideState===g&&(r.j.phase!=='declarer'||r.j.complete))guideWarm={key:guideKey(g),promise:Promise.resolve(r)};
  return r;
 }
@@ -2871,8 +2885,21 @@ function resumeGuideKey(g){return JSON.stringify([g.n,g.s,g.target,!!g.safety,g.
 function rememberGuideProgress(g,box){
  if(!g.last&&!g.observed.length)return;
  const key=resumeGuideKey(g);guideResumes.delete(key);
- guideResumes.set(key,{observed:g.observed.map(x=>[...x]),confirmed:g.confirmed.map(x=>[...x]),last:g.last,scrollTop:box?.scrollTop||0});
+ guideResumes.set(key,{observed:g.observed.map(x=>[...x]),confirmed:g.confirmed.map(x=>[...x]),last:g.last,scrollTop:box?.scrollTop||0,memo:g.memo});
  if(guideResumes.size>20)guideResumes.delete(guideResumes.keys().next().value);
+ // Across resumed guides retain at most 128 exact states; preserve progress
+ // and the latest displayed response even when old memo states are evicted.
+ trimGuideMemos();
+}
+function trimGuideMemos(active=null){
+ const memos=new Set([...guideResumes.values()].map(entry=>entry.memo));
+ if(active)memos.add(active);
+ if(guideState?.memo)memos.add(guideState.memo);
+ let count=0;for(const memo of memos)count+=memo.size;
+ for(const memo of memos){
+  while(count>128&&memo.size){memo.delete(memo.keys().next().value);count--;}
+  if(count<=128)break;
+ }
 }
 function showGuideModal(box,g){
  if(box.open)return;
@@ -2911,7 +2938,7 @@ async function beginGuide(j,target,origin){
  stopDepartureWork();stopRootMetadata();stopBackgroundComparison();clearTimeout(guideWarmTimer);
  const g={n:j.north,s:j.south,target,safety,guaranteed,vacancies,observed:[],confirmed:[],origin,goalPanel:origin.closest('.objective-goal')?.dataset.goal,request:0,last:null,memo:new Map()};
  g.rootResult=initialGuideFromRoot(j,g);
- const saved=guideResumes.get(resumeGuideKey(g));if(saved){g.observed=saved.observed.map(x=>[...x]);g.confirmed=saved.confirmed.map(x=>[...x]);g.last=saved.last;g.resumeScroll=saved.scrollTop;}
+ const saved=guideResumes.get(resumeGuideKey(g));if(saved){g.observed=saved.observed.map(x=>[...x]);g.confirmed=saved.confirmed.map(x=>[...x]);g.last=saved.last;g.resumeScroll=saved.scrollTop;g.memo=saved.memo;}
  guideState=g;if(guideWarm?.key!==guideKey(g))guideWarm=null;const box=placeGuideBox(origin);syncGuideButtons();
  if(box&&g.last&&JSON.stringify(g.observed)===JSON.stringify(g.confirmed)){renderGuideModal(box,g,g.last);return;}
  await guideMove();
