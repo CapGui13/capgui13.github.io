@@ -511,3 +511,12 @@ contrôlés. La garantie conditionnelle apparaît au niveau de
 l'objectif, avant les maniements recommandés et alternatifs.
 Aucune modification de moteur, de résultats ni de guide.
 Voir AUDIT_V106.md.
+
+## Révision V107 — éviter les répétitions du comparateur
+
+Quand une garantie conditionnelle visible décrit exactement deux valeurs
+(100 % si la condition est satisfaite, une seule autre probabilité sinon),
+le comparateur ne répète plus les mêmes bornes par rang. La preuve complète,
+le nombre de réalisations et les bornes du calcul doivent concorder. L’exemple
+de calcul, les conseils, les notes tactiques et les comparaisons plus riches
+ou incomplètes restent affichés. Voir AUDIT_V107.md.

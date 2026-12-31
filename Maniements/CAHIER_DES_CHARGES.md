@@ -111,3 +111,11 @@ Ne pas répéter le même rang avec sa longueur chez Est et chez Ouest lorsque l
 ## Révision V101 — conditions à clauses exactes
 
 Le même principe s'applique aux certificats à clauses : condenser les longueurs répétées (par exemple A au plus troisième, ou A et R dans une même main d'au plus 3 cartes), et les conditions associant un rang à l'un de deux autres. Une condition compacte n'est admise que si son masque est exactement le certificat complet de réussite ou son complément, pas une simple égalité de probabilité. La recherche est bornée, la formulation précédente reste le repli, et aucune alternative supplémentaire n'est ajoutée au-delà du nombre d'alternatives initial. Voir AUDIT_V101.md.
+
+**Précision V107** — Si une garantie conditionnelle réellement affichée
+pour l’objectif décrit exactement la probabilité de toutes les réalisations
+avec deux valeurs (100 % sous la condition prouvée, une seule valeur sinon),
+ne pas répéter ces probabilités dans le comparateur. Les deux certificats
+complets doivent concorder en taille et bornes, le représentant être
+cohérent. Conserver l’exemple concret, toute note tactique et les résumés
+plus informatifs ou partiels.

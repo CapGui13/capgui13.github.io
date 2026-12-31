@@ -2260,7 +2260,7 @@ function goalDetail(t,j,guarantee={certified:t.percent===100}){
  const guide=d.guide_target??t.target;
  // A proven threshold may have an exact witness even if rendering its prose timed out.
  let h=d.title?objectiveAdvice({...d,guide_target:guide},j,t.target):(t.percent===100?'':conditionHTML(d.success_conditions)||'<p class="condition-reason"><b>Conditions :</b> non détaillées pour ce résultat.</p>')+'<p class="muted">Premier coup non détaillé ; consulter le parcours guidé de cet objectif.</p><button class="guide" data-target="'+guide+'">Jouer pli par pli</button>';
- const conditionalHTML=guarantee.conditional?'<div class="safety-card"><h4>Garantie conditionnelle</h4><p>'+esc(guarantee.explanation)+'</p></div>':'';
+ const conditionalHTML=guarantee.conditional?'<div class="safety-card"'+(guarantee.binarySpotRange?' data-binary-spot-range="'+guarantee.binarySpotRange.join('/')+'"':'')+'><h4>Garantie conditionnelle</h4><p>'+esc(guarantee.explanation)+'</p></div>':'';
  if(!guarantee.conditional&&t.percent===100&&guarantee.certified)h='<div class="safety-card"><h4>Maniement de sécurité</h4><p>Garantit '+esc(lev(t.target))+(j.pattern?.generic&&!j.pattern?.invariant?' pour chaque réalisation avec son maniement optimal. Le conseil ci-dessous correspond à l’exemple.':'.')+' Le maniement est nécessaire pour dépasser les levées garanties par le jeu en tête.</p></div>'+h;
  else if(!guarantee.conditional&&t.percent===100)h='<div class="safety-card"><h4>Garantie à confirmer</h4><p>100 % dans l’exemple de calcul. Précisez les petites cartes pour vérifier la garantie.</p></div>'+h;
  const preference=safetyPreference(d,t,j),safety=safetyHTML(d.safety,t,j,!!preference,d.safety_teaching);
@@ -2292,7 +2292,11 @@ function objectiveHTML(j,progress=false,preferred=null,preview=false,detailTarge
    explanation+=' ; sinon '+(lo===hi?goalPct(lo):formatRange(lo,hi));
    if(a.cards.length+a.xs+b.cards.length+b.xs===8&&others.every(v=>Math.abs(v-100*451/460)<1e-8))explanation+=' (risque sur un partage 5/0 du mauvais côté)';
   }else explanation+=' ; précisez les petites cartes pour vérifier la garantie';
-  return {conditional:true,certified:false,explanation:explanation+'.'};
+  // The complete predicate plus a single value when it is false describes
+  // every concrete probability. The scan may suppress its duplicate ranges
+  // only if this exact certificate is actually visible for the chosen goal.
+  const binarySpotRange=rule&&row.complete&&others.length&&others.every(v=>v===others[0])&&(Math.round(t.percent*BOUNDARY_DEN/100)===Math.round(others[0]*BOUNDARY_DEN/100)||t.percent===100)?[row.count,Math.round(others[0]*BOUNDARY_DEN/100)]:null;
+  return {conditional:true,certified:false,explanation:explanation+'.',binarySpotRange};
  }
  let h='<h2 class="objectives-title">Probabilités par objectif</h2>';
  if(g.maxUnresolved||progress){h+='<p class="muted">Maximum réalisable : '+(g.possible?'au moins '+lev(g.possible.target)+' ; maximum à confirmer.':'à confirmer.')+'</p>';}
@@ -3229,6 +3233,12 @@ function scanHTML(j,target=selectedScanTarget()){
  // redundant line when all compatible realizations have been certified.
  // The concrete calculation example remains visible for the advice/guide.
  if(exact&&v[0]===v[1])return '';
+ // A complete, visible conditional guarantee with exactly two values
+ // already specifies the probability for EVERY realization. Listing the
+ // same bounds for 7, 6, etc. adds no information. Retain the reference
+ // hand and all tactical notes; never hide a partial or richer comparison.
+ const binary=out.querySelector('#detailgoal'+target+' [data-binary-spot-range]')?.dataset.binarySpotRange;
+ if(exact&&binary===j.total+'/'+Math.round(v[0]*10400600/100)&&v[1]===100)return '';
  const range=x=>{const [lo,hi]=x.map(normalize);return lo===hi?goalPct(lo):goalPct(lo)+' à '+goalPct(hi)};
  let h='<div class="scan-objective" data-scan-goal="'+target+'"><p><b>'+lev(target)+' :</b> '+(exact?range(v)+'.':'valeurs constatées : '+range(v)+' (comparaison partielle).')+'</p>';
  if(v[0]!==v[1]){
