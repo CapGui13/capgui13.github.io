@@ -1943,8 +1943,16 @@ function objectiveAdvice(d,j,target){
   const w=legacyPublicWitness(d,j);
   if(w?.observations&&w.rootCandidates.length===1){
    const proposal=legacyFirstPlan(d,j,w);
-   if(proposal&&!proposal.ambiguous&&proposal.forks?.length===2&&
-      w.holdings[1-w.owner].length===2&&!/fourchette/i.test(unsimplifiedFirst)&&proposal.score<unsimplifiedFirst.length){modernFirst=proposal;first=proposal.title;}
+   if(proposal&&!proposal.ambiguous&&proposal.forks?.length===2){
+    // Several old teaching titles list adjacent honors which are never
+    // selected, or say merely "prendre si possible". A complete witness
+    // proves the actual two-card fork even in a long destination hand.
+    // Replace only a currently longer fork presentation (including all
+    // exceptional replies); leave already concise and non-fork texts alone.
+    const existingCase=w.holdings[1-w.owner].length===2&&!/fourchette/i.test(unsimplifiedFirst)&&proposal.score<unsimplifiedFirst.length;
+    const clearerFork=/fourchette/i.test(unsimplifiedFirst)&&proposal.score<first.length;
+    if(existingCase||clearerFork){modernFirst=proposal;first=proposal.title;}
+   }
   }
  }
  if(!special&&!naturalCash&&!legacyFirst){first=omitForcedSmallFollower(first,d,j);lines=omitRoutineSingletonContinuation(first,lines,d,j);}

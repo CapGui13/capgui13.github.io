@@ -492,3 +492,11 @@ consommées et des chicanes, y compris au retour arrière. Elle ne réaffiche
 plus les cartes devenues impossibles pendant le calcul. 143 304 états
 vérifiés, dont 4 855 anciens affichages erronés corrigés ; aucun changement
 de stratégie, du moteur ou des caches d'états exacts. Voir AUDIT_V104.md.
+
+## Révision V105 — nommer la vraie fourchette
+
+Les conseils modernes trop verbeux peuvent désormais être remplacés par
+la fourchette exacte à deux cartes, même dans une main longue, lorsque
+la table publique complète certifie la réponse et les exceptions.
+81 objectifs raccourcis (−17,3 %), 531 réponses vérifiées, conditions,
+probabilités et suites ultérieures inchangées. Voir AUDIT_V105.md.
