@@ -1,0 +1,6 @@
+const fs=require('fs'),{chromium}=require('playwright'),assert=require('assert/strict');
+(async()=>{let b=await chromium.launch({executablePath:process.env.CHROMIUM,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']});let p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.goto('http://127.0.0.1:18863/candidate-site/Maniements/');
+await p.evaluate(()=>{window.capturedClauses=[];const render=conditionHTML;conditionHTML=function(c){const html=render(c),memo=c&&clauseCompactMemo.get(c);if(memo&&!singleClauseFailure(c))capturedClauses.push({c,formula:condFormula(c),compact:memo,html});return html;};});
+let rows=fs.readFileSync('render-corpus.jsonl','utf8').trim().split('\n').map(JSON.parse).map(x=>x.body),out=[];assert.equal(rows.length,514);
+for(let i=0;i<rows.length;i+=8){let batch=rows.slice(i,i+8),found=await p.evaluate(batch=>batch.map(j=>{n.value=j.north;s.value=j.south;capturedClauses.length=0;objectiveHTML(j);return {n:j.north,s:j.south,certs:capturedClauses.slice()};}),batch);out.push(...found);}
+assert.deepEqual(errors,[]);fs.writeFileSync('captured-formulas.json',JSON.stringify(out));console.log({captured:out.reduce((n,x)=>n+x.certs.length,0),payloads:out.filter(x=>x.certs.length).length});await b.close()})().catch(e=>{console.error(e);process.exit(1)});

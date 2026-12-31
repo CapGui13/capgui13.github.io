@@ -472,3 +472,7 @@ La ligne de jeu en tête est aussi projetée lorsque le certificat porte sur la 
 ## Révision V100 — conditions groupées plus naturelles
 
 17 résumés de conditions simplifiés sur 514 résultats réels, 1 766 → 1 059 caractères, avec égalité exacte des masques gagnants ou perdants. Le code numérique, les choix du guide, les archives et les caches persistants restent inchangés. Voir AUDIT_V100.md.
+
+## Révision V101 — conditions exactes à plusieurs clauses
+
+Synthèse des longueurs limites, des rangs ensemble et séparés et des rangs requis dans une main courte à partir des clauses exactes. L'égalité des masques est vérifiée indépendamment de la probabilité. 65 certificats reformulés sur 448 certificats à clauses examinés ; les courbes et politiques du solveur ne changent pas. Voir AUDIT_V101.md.

@@ -641,11 +641,139 @@ function singleClauseFailure(c){
  const text=h.length===0?'chicane '+condPlace(c,side):condRanks(h)+' '+condDry(h)+' '+(condCanPlace(c,h)?(side==='back'?'mal ':'')+condPlaced(h):condPlace(c,side));
  return {text,front:fail.front,back:fail.back};
 }
+// A clause certificate is a union of exact, public predicates. Synthesize
+// shorter bridge expressions from its complete truth table, not from its
+// probability. The original formula is always the conservative fallback.
+const clauseCompactMemo=new WeakMap();
+function compactClauseSummary(c,formula){
+ if(clauseCompactMemo.has(c))return clauseCompactMemo.get(c);
+ const result=compactClauseSummaryRaw(c,formula);clauseCompactMemo.set(c,result);return result;
+}
+function compactClauseSummaryRaw(c,formula){
+ const rs=c?.missing,m=rs?.length;
+ if(!m||m>8||typeof formula!=='string'||formula.length<65||!Array.isArray(rs)||new Set(rs).size!==m||rs.some(r=>!Number.isInteger(r)||r<0||r>12)||![1,3].includes(c.front_seat)||!Array.isArray(c.clauses)||!c.clauses.length)return null;
+ const valid=a=>{
+  if(!a||typeof a!=='object')return false;
+  if(a.kind==='split')return Array.isArray(a.counts)&&a.counts.length===2&&a.counts.every(n=>Number.isInteger(n)&&n>=0)&&a.counts[0]+a.counts[1]===m;
+  if(!['front','back'].includes(a.side))return false;
+  if(a.kind==='position')return rs.includes(a.rank);
+  if(a.kind==='count')return Number.isInteger(a.count)&&a.count>=0&&a.count<=m;
+  if(a.kind==='short')return Array.isArray(a.ranks)&&a.ranks.length<=m&&new Set(a.ranks).size===a.ranks.length&&a.ranks.every(r=>rs.includes(r));
+  return false;
+ };
+ if(c.clauses.some(cl=>!Array.isArray(cl)||!cl.length||cl.some(a=>!valid(a))))return null;
+ const full=(1<<m)-1,univ=(1n<<BigInt(full+1))-1n,bits=Array.from({length:full+1},(_,w)=>1n<<BigInt(w));
+ const count=Array(m+1).fill(0n),pos=new Map(rs.map(r=>[r,0n]));
+ for(let w=0;w<=full;w++){let n=0;for(let i=0;i<m;i++)if(w&(1<<i)){n++;pos.set(rs[i],pos.get(rs[i])|bits[w]);}count[n]|=bits[w];}
+ const sideCount=(k,s)=>count[s==='front'?k:m-k],position=(r,s)=>s==='front'?pos.get(r):univ^pos.get(r);
+ const holding=(ranks,s)=>ranks.reduce((a,r)=>a&position(r,s),univ);
+ const lengths=Object.fromEntries(['front','back'].map(s=>[s,Array.from({length:m+1},(_,min)=>Array.from({length:m+1},(_,max)=>{let b=0n;for(let k=min;k<=max;k++)b|=sideCount(k,s);return b;}))]));
+ const length=(s,min,max)=>lengths[s][min][max];
+ const atom=a=>a.kind==='split'?count[a.counts[0]]|count[a.counts[1]]:a.kind==='count'?sideCount(a.count,a.side):a.kind==='position'?position(a.rank,a.side):holding(a.ranks,a.side)&sideCount(a.ranks.length,a.side);
+ const original=c.clauses.map(cl=>cl.reduce((mask,a)=>mask&atom(a),univ)),success=original.reduce((a,b)=>a|b,0n),fail=univ^success;
+ if(!success||!fail)return null;
+ const pool=new Map(),add=(mask,text)=>{
+  if(!mask||mask===univ||text.length>formula.length||((mask&success)!==mask&&(mask&fail)!==mask))return;
+  const old=pool.get(mask);if(!old||text.length<old.text.length)pool.set(mask,{mask,text});
+ };
+ const sides=['front','back'],sideName=s=>condPlace(c,s);
+ const list=(rr,join='et')=>{const a=rr.slice().sort((a,b)=>b-a).map(condRank);return a.length===1?a[0]:a.slice(0,-1).join(', ')+' '+join+' '+a.at(-1)};
+ // Only ranks occurring in the certificate are useful for compact
+ // comparisons. Include every such spot as well as the important honors.
+ const named=rs.filter(r=>r>=6||c.clauses.some(cl=>cl.some(a=>a.rank===r||a.ranks?.includes(r))));
+ const rsGroups=[];
+ for(let z=1;z<(1<<named.length);z++){const rr=named.filter((_,i)=>z&(1<<i));if(rr.length<=2)rsGroups.push(rr);}
+ const ord=['','sec','second','troisième','quatrième','cinquième','sixième','septième','huitième'];
+ // Retain exact original clauses, so a compact fact may replace several
+ // clauses while another, genuinely different condition stays unchanged.
+ for(let i=0;i<original.length;i++)add(original[i],condClause(c,normalizedConditionAtoms(c,c.clauses[i])));
+ for(let a=0;a<=Math.floor(m/2);a++)for(let b=a;b<=Math.floor(m/2);b++){
+  let mask=0n,labels=[];for(let k=a;k<=b;k++){mask|=count[k]|count[m-k];labels.push((m-k)+'/'+k);}
+  add(mask,'répartition '+labels.reverse().join(' ou '));
+ }
+ for(const rr of rsGroups){
+  const n=rr.length,names=list(rr),anyNames=list(rr,'ou');
+  const same=holding(rr,'front')|holding(rr,'back');
+  if(n>=2)add(same,names+' ensemble');
+  if(n===2)add(univ^same,names+' séparés');
+  for(const s of sides){
+   const all=holding(rr,s),any=rr.reduce((a,r)=>a|position(r,s),0n);
+   add(all,names+' '+sideName(s));if(n>1)add(any,anyNames+' '+sideName(s));
+   for(let k=n;k<=m;k++){
+    const exact=length(s,k,k),ge=length(s,k,m),le=length(s,n,k);
+    if(n===1){
+     const numeral=k===1?(rr[0]===10?'sèche':'sec'):k===2&&rr[0]===10?'seconde':ord[k];
+     add(all&exact,names+' '+numeral+' '+sideName(s));
+     if(k>=2&&k<m){add(all&ge,names+' au moins '+numeral+' '+sideName(s));add(all&le,names+' au plus '+numeral+' '+sideName(s));}
+    }else{
+     add(all&exact,names+(k===n?' secs':' dans '+k+' cartes')+' '+sideName(s));
+     if(k>n&&k<m){add(all&ge,names+' dans une main d’au moins '+k+' cartes '+sideName(s));add(all&le,names+' dans une main d’au plus '+k+' cartes '+sideName(s));}
+     // Distinguish an OR of ranks from several ranks in one hand.
+     if(n>=2&&k<m){add(any&exact,k+' carte'+(k>1?'s':'')+' '+sideName(s)+' dont '+anyNames);}
+    }
+   }
+  }
+  for(let k=n;k<=m;k++){
+   let exact=0n,ge=0n,le=0n;
+   for(const s of sides){const all=holding(rr,s);exact|=all&length(s,k,k);ge|=all&length(s,k,m);le|=all&length(s,n,k);}
+   if(n===1){const numeral=k===1?(rr[0]===10?'sèche':'sec'):k===2&&rr[0]===10?'seconde':ord[k];add(exact,names+' '+numeral+' d’un côté ou de l’autre');if(k>=2&&k<m){add(ge,names+' au moins '+numeral+' d’un côté ou de l’autre');add(le,names+' au plus '+numeral+' d’un côté ou de l’autre');}}
+   else{add(exact,names+(k===n?' secs du même côté':' dans une même main de '+k+' cartes'));if(k>n&&k<m){add(ge,names+' dans une même main d’au moins '+k+' cartes');add(le,names+' dans une même main d’au plus '+k+' cartes');}}
+  }
+ }
+ // A mandatory rank plus either of two others, with an exact or
+ // bounded length. This often replaces three repeated clauses of the
+ // form R-9 or D-9 doubleton/third in a 3/3 layout.
+ if(formula.length>=120&&named.length<=6)for(const s of sides)for(const r of named)for(let i=0;i<named.length;i++)for(let j=i+1;j<named.length;j++){
+  const a=named[i],b=named[j];if(r===a||r===b)continue;
+  const mask=position(r,s)&(position(a,s)|position(b,s)),group=condRank(r)+' et au moins l’une des cartes '+list([a,b],'ou');
+  for(let k=2;k<m;k++){
+   add(mask&length(s,k,k),k+' cartes '+sideName(s)+' dont '+group);
+   if(k>2)add(mask&length(s,2,k),'au plus '+k+' cartes '+sideName(s)+' dont '+group);
+   if(k>2)add(mask&length(s,k,m),'au moins '+k+' cartes '+sideName(s)+' dont '+group);
+  }
+ }
+ for(const s of sides)for(let k=0;k<=m;k++){add(sideCount(k,s),k===0?'chicane '+sideName(s):k+' carte'+(k===1?'':'s')+' '+sideName(s));if(k>0&&k<m){add(length(s,k,m),'au moins '+k+' carte'+(k===1?'':'s')+' '+sideName(s));add(length(s,0,k),'au plus '+k+' carte'+(k===1?'':'s')+' '+sideName(s));}}
+ const options=[...pool.values()],pop=x=>{let n=0;for(;x;x&=x-1n)n++;return n;};
+ let best=null,bestCost=formula.length-14;const maxTerms=formula.split(' ; ou ').length;
+ for(const [target,kind] of [[success,'exact'],[fail,'failure']]){
+  const choices=options.filter(a=>(a.mask&target)===a.mask).map(a=>({...a,size:pop(a.mask)})).sort((a,b)=>b.size-a.size||a.text.length-b.text.length);
+  const penalty=kind==='failure'?20:0;
+  const consider=(covered,terms)=>{if(covered!==target||terms.length>maxTerms)return;const text=terms.map(a=>a.text).join(' ; ou '),cost=text.length+penalty;if(cost<bestCost){bestCost=cost;best={kind,text,worlds:bits.flatMap((bit,i)=>target&bit?[i]:[])};}};
+  for(let i=0;i<choices.length;i++){
+   const a=choices[i];consider(a.mask,[a]);if(a.mask===target||a.text.length+penalty>=bestCost)continue;
+   for(let j=i+1;j<choices.length;j++){
+    const b=choices[j],union=a.mask|b.mask;
+    if(union===a.mask||union===b.mask||a.text.length+b.text.length+6+penalty>=bestCost)continue;
+    consider(union,[a,b]);
+   }
+  }
+  // Three terms are useful only occasionally. Limit search to the twelve
+  // broadest first terms and the twelve broadest marginal second terms,
+  // then choose the shortest exact closing term. A failed search is not
+  // a proof and does not change the original formula.
+  if(maxTerms>=3&&formula.length>=90&&bestCost>56){
+   const memo=new Map(),finish=remaining=>{
+    if(memo.has(remaining))return memo.get(remaining);
+    let shortest=null;for(const c of choices)if((c.mask&remaining)===remaining&&(!shortest||c.text.length<shortest.text.length))shortest=c;
+    memo.set(remaining,shortest);return shortest;
+   };
+   for(const a of choices.slice(0,12)){
+    if(a.mask===target)continue;
+    const second=choices.filter(b=>b!==a&&(b.mask|a.mask)!==a.mask&&(b.mask|a.mask)!==b.mask).map(b=>({b,gain:pop(b.mask&~a.mask)})).sort((x,y)=>y.gain-x.gain||x.b.text.length-y.b.text.length).slice(0,12);
+    for(const {b} of second){const union=a.mask|b.mask,remaining=target^union;if(!remaining||a.text.length+b.text.length+12+penalty>=bestCost)continue;const d=finish(remaining);if(d)consider(union|d.mask,[a,b,d]);}
+   }
+  }
+ }
+ return best;
+}
+
 function conditionHTML(c){
  if(!c||!c.missing||!Array.isArray(c.missing))return '';
  if(c.clauses?.length){
   const failure=singleClauseFailure(c);if(failure)return '<p class="condition-reason"><b>Échec uniquement si :</b> '+esc(failure.text)+'.</p>';
-  const formula=condFormula(c),alternatives=formula.split(' ; ou '),formatted=alternatives.map(esc).join(formula.length>95&&alternatives.length>1?'<br>ou ':' ; ou ');
+  const formula=condFormula(c),compact=compactClauseSummary(c,formula);
+  if(compact)return '<p class="condition-reason"><b>'+(compact.kind==='failure'?'Échec uniquement si :':'Conditions :')+'</b> '+compact.text.split(' ; ou ').map(esc).join(compact.text.length>95?'<br>ou ':' ; ou ')+'.</p>';
+  const alternatives=formula.split(' ; ou '),formatted=alternatives.map(esc).join(formula.length>95&&alternatives.length>1?'<br>ou ':' ; ou ');
   // Short complete lists are far more useful when visible than an opaque
   // count. Longer certificates retain their entire exact expression in a
   // disclosure; show one genuinely sufficient alternative only if concise.

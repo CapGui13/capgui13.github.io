@@ -102,3 +102,7 @@ V61 a introduit les conditions propres aux certificats de sécurité existants ;
 ## Révision V100 — conditions groupées symétriques
 
 Ne pas répéter le même rang avec sa longueur chez Est et chez Ouest lorsque le masque certifie une condition sur le détenteur indifférent au côté. Regrouper les rangs ensemble/séparés ou le nombre exact de cartes significatives avec leur longueur si l'ensemble des réussites ou des échecs est strictement identique. Exemple V8 / A932, 2 levées : 10 au moins quatrième d’un côté ou de l’autre, ou au moins 2 cartes en Ouest dont une seule des cartes R, D et 10. Les configurations détaillées restent disponibles. Voir AUDIT_V100.md.
+
+## Révision V101 — conditions à clauses exactes
+
+Le même principe s'applique aux certificats à clauses : condenser les longueurs répétées (par exemple A au plus troisième, ou A et R dans une même main d'au plus 3 cartes), et les conditions associant un rang à l'un de deux autres. Une condition compacte n'est admise que si son masque est exactement le certificat complet de réussite ou son complément, pas une simple égalité de probabilité. La recherche est bornée, la formulation précédente reste le repli, et aucune alternative supplémentaire n'est ajoutée au-delà du nombre d'alternatives initial. Voir AUDIT_V101.md.
