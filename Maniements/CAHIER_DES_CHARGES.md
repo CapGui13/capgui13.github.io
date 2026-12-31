@@ -128,3 +128,16 @@ est certifié et que les mains de départ optimales sont disjointes. Rendre
 explicites les cartes, la main et la probabilité de chaque exemple ; ne pas
 transformer cette illustration en règle générale. Sans preuve suffisante,
 conserver l'alerte originale. Les saisies et le guide ne changent pas.
+
+## Révision V109 — ne pas conseiller une carte déjà jouée
+
+Dans un conseil moderne, lorsqu'une table complète des observations du premier
+pli prouve qu'une consigne littérale demande de rejouer une carte déjà fournie,
+reconnaître l'objectif atteint (une levée déjà gagnée) ou hors d'atteinte
+(objectif égal au nombre maximal de tours, premier pli perdu). La consigne
+restante doit rester exactement la même sur toutes les observations non
+terminales. Si la contradiction subsiste sur un objectif encore réalisable,
+revenir à la table certifiée des départs du deuxième tour, sans inventer
+une continuation. Ne pas appliquer une projection de teneur concrète aux x,
+aux garanties conjointes ou à un certificat incomplet. Les conditions,
+probabilités, départs initiaux et le parcours restent inchangés.

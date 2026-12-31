@@ -528,3 +528,15 @@ et de mains de départ optimales opposées, afficher les cartes optimales et
 leurs probabilités sous l'objectif. Chaque exemple est contrôlé avec tous
 les départs du solveur natif, sans changement des conseils, des résultats ni
 de l'alerte d'origine. Les autres alertes restent inchangées. Voir AUDIT_V108.md.
+
+## Révision V109 — conseils après le premier pli
+
+Une consigne pouvait demander une carte déjà fournie quand l'objectif était
+atteint ou perdu. La projection reconnaît cet état terminal, et préserve
+exactement les décisions sur les autres observations. Quand la contradiction
+subsiste sur un objectif encore ouvert, la table certifiée de départs du
+deuxième tour remplace la formulation erronée. 42 objectifs corrigés dans
+514 résultats de référence, 1 928 observations examinées et 908 parcours
+contrôlés indépendamment par le solveur natif. Aucun changement de moteur,
+de probabilités, de conditions de réussite ou de cache de résultats.
+Voir AUDIT_V109.md.

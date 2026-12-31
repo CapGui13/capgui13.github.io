@@ -1769,6 +1769,43 @@ function compactTeachingRules(rules,publicObservations=null){
  }
  return result.map(({condition,action})=>({condition,action}));
 }
+// A completed first trick can make the selected threshold terminal regardless
+// of the unseen distribution: one won trick fulfils a one-trick objective,
+// and one lost trick makes winning every round of the longer hand impossible.
+// Only simplify modern, complete public decision lists, preserving the exact
+// instruction on every nonterminal observation. No strategy is recalculated.
+function terminalFirstRound(d,j,target,observations,lines){
+ if(j.pattern?.generic||!d.teaching?.target_policy||!observations?.length||!(d.percent>0&&d.percent<100))return null;
+ const holdings=[j.north,j.south].map(x=>(String(x).match(/10|[ARDV2-9]/g)||[]));
+ const maximum=Math.max(...holdings.map(h=>h.length));
+ if(target!==1&&target!==maximum)return null;
+ const reached=target===1,done=o=>reached?o.won:!o.won;
+ const live=observations.filter(o=>!done(o));if(!live.length||live.length===observations.length)return null;
+ const raw=d.teaching.lines.filter(Boolean),parse=rs=>rs.map(line=>{const m=line.match(/^((?:Si\b.*?|Sinon)), (.+)$/);return m?{condition:m[1],action:m[2],predicate:m[1]==='Sinon'?()=>true:teachingPredicate(m[1])}:null;});
+ const original=parse(raw);if(original.some(r=>!r?.predicate)||original.at(-1)?.condition!=='Sinon')return null;
+ const transform=xs=>xs.map(clarifyFirstTrick).map(line=>remainingTeachingSource(line,d,j,observations));
+ const baseline=transform(compactTeachingLines(raw,observations));
+ if(JSON.stringify(baseline)!==JSON.stringify(lines))return null;
+ const compact=compactTeachingRules(original,live),parsed=compact.map(r=>({...r,predicate:r.condition==='Sinon'?()=>true:teachingPredicate(r.condition)}));
+ if(parsed.some(r=>!r.predicate)||!live.every(o=>original.find(r=>r.predicate(o))?.action===parsed.find(r=>r.predicate(o))?.action))return null;
+ // Detect a concrete contradiction: the prose asks to replay a card
+ // already used in this first trick. Restrict to literal cash/presentation
+ // instructions, with at most a second named cash. Other prose is untouched.
+ const invalid=o=>{const action=original.find(r=>r.predicate(o))?.action||'';
+  const m=action.match(/^(?:tirer|présenter|jouer) (l’As|le Roi|la Dame|le Valet|le 10|le [2-9])(?: puis (l’As|le Roi|la Dame|le Valet|le 10|le [2-9]))?\.$/i);
+  return !!m&&m.slice(1).filter(Boolean).some(r=>o.played.includes(educationalNames.indexOf(r)));
+ };
+ if(!observations.some(invalid))return null;
+ if(live.some(invalid)){
+  // When the error also affects a still-live objective, don't preserve the
+  // prose. Use only the fully certified second-trick departure table.
+  const fallback=certifiedSecondPlan(d,j,observations,null,true);
+  return fallback?{fallback}:null;
+ }
+ const next=transform(compact.length===1?[compact[0].action]:compact.map(r=>r.condition+', '+r.action));
+ if(next.length===1&&/^Si\b/i.test(next[0]))return null;
+ return {reached,lines:next};
+}
 function symmetricPublicCondition(s){
  // Only the entire condition: never regroup a term of a mixed expression.
  return s.replace(/^Si le (premier|dernier) adversaire (fournit petit|défausse) ou le (premier|dernier) adversaire \2$/,(full,a,verb,b)=>a!==b?'Si l’un des adversaires '+verb:full);
@@ -2028,6 +2065,8 @@ function objectiveAdvice(d,j,target){
  const voidProof=!special&&!naturalCash&&(explicitVoid||commonVoid)?provedVoidImpossible(d,j,target):null;
  if(voidProof&&!common)lines=lines.map(line=>replaceLostVoidLine(line,voidProof));
  
+ let terminal=!special&&!naturalCash&&!legacyFirst&&!legacySingle&&!certifiedPlan&&!common&&!voidProof?terminalFirstRound(d,j,target,observations,lines):null;
+ if(terminal?.fallback){certifiedPlan=terminal.fallback;terminal=null;}
  const spotDeparture=!special&&!naturalCash?preciseSpotDeparture(first,d,j,target):null;
  if(spotDeparture)first=spotDeparture.title;
  const lowerFirst=x=>x.charAt(0).toLowerCase()+x.slice(1);
@@ -2057,6 +2096,10 @@ function objectiveAdvice(d,j,target){
   }
  }else if(legacyFirst){
   if(lines.length)h+='<div class="advice-round"><p>Au deuxième tour, indication partielle :</p><ul class="suites-list">'+lines.map(line=>'<li>'+esc(line)+'</li>').join('')+'</ul><p>Les autres cas se jouent dans le parcours pli par pli.</p></div>';
+ }else if(terminal){
+  h+='<p class="advice-round">Si le premier pli est '+(terminal.reached?'gagné, l’objectif est atteint.':'perdu, l’objectif est hors d’atteinte.')+'</p>';
+  if(terminal.lines.length===1)h+='<p class="advice-round">Sinon, au deuxième tour, '+esc(lowerFirst(terminal.lines[0]))+'</p>';
+  else h+='<div class="advice-round"><p>Sinon, au deuxième tour, selon le premier pli'+(terminal.lines.length>2?' (dans cet ordre)':'')+' :</p><ul class="suites-list">'+terminal.lines.map(line=>'<li>'+teachingLineHTML(line,true,observations)+'</li>').join('')+'</ul></div>';
  }else if(lines.length>1){
   h+='<div class="advice-round"><p>Au deuxième tour, selon le premier pli'+(exactExample||forkSafetyExample||lines.length===2&&/^Sinon\b/.test(lines[1])?'':' (dans cet ordre)')+' :</p><ul class="suites-list">'+lines.map(line=>'<li>'+teachingLineHTML(line,t?.target_policy===true,observations)+'</li>').join('')+'</ul></div>';
  }else if(lines.length){
