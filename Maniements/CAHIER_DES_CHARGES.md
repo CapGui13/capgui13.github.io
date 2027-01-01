@@ -156,8 +156,12 @@ exacts conservent leurs clés et les politiques du moteur restent inchangées.
 Le parcours de la meilleure ligne statistique peut réutiliser sa propre
 colonne de moyennes par départ si toutes les cartes sont couvertes, le
 maximum coïncide avec la moyenne exacte du résultat complet et les
-fractions sont dans les bornes. Aucun seuil indépendant ne permet de
-déduire une moyenne. Après une carte du déclarant, hors sécurité et
+fractions sont dans les bornes. V121 autorise également le résultat partiel
+si deux réponses avancées natives exactes indépendantes ont été achevées
+pour les mêmes mains et la même génération : moyenne et colonne exhaustive
+des départs. Le certificat reste uniquement en mémoire ; en cas de donnée
+manquante, interrompue, contradictoire ou périmée, le parcours garde le
+calcul natif. Aucun seuil indépendant ne permet de déduire une moyenne. Après une carte du déclarant, hors sécurité et
 places vacantes, la liste des observations adverses est déterminée par
 l'historique public ; dans le mode moyenne, aucune nouvelle fraction
 stratégique n'est affichée au tour adverse. Toute nouvelle observation

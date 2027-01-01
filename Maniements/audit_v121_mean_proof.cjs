@@ -1,0 +1,20 @@
+'use strict';
+const fs=require('fs'),assert=require('node:assert/strict');
+const src=fs.readFileSync(process.argv[2],'utf8'),refs=JSON.parse(fs.readFileSync(process.argv[3]));
+const extract=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
+const logic=new Function(`const RANKS_UI=['A','R','D','V','10','9','8','7','6','5','4','3','2'];const frac=v=>{let [a,b='1']=String(v).split('/').map(Number);return a/b;};`+extract('function compareFraction(','function markAdvanced(')+extract('function parseGuideHolding(','async function requestGuide(')+`;return {initialGuideFromRoot};`)();
+const norm=j=>({...j,best_fraction:j.best_fraction??null,choices:j.choices.map(c=>[c.seat,c.card,c.quality||null,c.fraction||null]).sort()});
+let accepted=0,guards=0;
+for(const c of refs){const {g,joint,dep,ref}=c,j={...c.root,partial:true},generation=37,advanced={generation,n:j.north,s:j.south,mean:joint,departures:dep};assert.equal(logic.initialGuideFromRoot(j,g),null);const full=logic.initialGuideFromRoot(c.full,g);if(full)assert.deepEqual(norm(full),norm(ref));const good=logic.initialGuideFromRoot(j,g,advanced,generation);assert(good);assert.deepEqual(norm(good),norm(ref));accepted++;
+ const check=(patch,p=advanced,k=j,gg=g)=>{assert.equal(logic.initialGuideFromRoot(k,gg,p,patch),null);guards++;};
+ for(const a of [{generation:36},{n:'R99'},{s:'R99'},{mean:null},{departures:null},{mean:{...joint,exact:false}},{mean:{...joint,mean:joint.mean+1e-10}},{mean:{...joint,mean:NaN}},{mean:{...joint,mean:String(joint.mean)}},{departures:{...dep,exact:false}}])check(generation,{...advanced,...a});
+ const actions=Object.keys(dep.root_actions),first=actions[0],rows=dep.root_actions;for(const value of [null,'','100','1/0','1/10000019','-1','1/0002',123,'1e-4','99999999999999999999999'])check(generation,{...advanced,departures:{...dep,root_actions:{...rows,[first]:[value]}}});
+ const missing={...rows};delete missing[first];for(const bad of [missing,{...rows,foo:['0']},{...missing,'N:Z':['0']},null,[],{...rows,[first]:null}])check(generation,{...advanced,departures:{...dep,root_actions:bad}});
+ for(const a of [{safety:true},{vacancies:[7,7]},{observed:[[0,'A']]},{n:'R99'},{target:-1}])check(generation,advanced,j,{...g,...a});
+ check(generation,advanced,{...j,exact:false});check(generation+1);check(generation,advanced,{...j,north:'R99'});
+}
+const memory=new Function(`let seq=1;`+extract('const advancedMeanProofs=','let activeDepartureWork=')+`;return {rememberMeanProof,proof:j=>advancedMeanProofs.get(j),next:()=>++seq};`)();
+const j={partial:true,north:'ARV',south:'4'},other={...j},mean={exact:true,mean:2.5},departures={exact:true,root_actions:{}};
+memory.rememberMeanProof(j,1,'departures',departures);memory.rememberMeanProof(j,1,'mean',mean);assert.deepEqual(memory.proof(j),{generation:1,n:'ARV',s:'4',departures,mean});assert.equal(memory.proof(other),undefined);guards+=2;
+memory.rememberMeanProof(j,1,'departures',null);assert.equal(memory.proof(j).departures,null);memory.rememberMeanProof(j,1,'departures',departures);memory.next();memory.rememberMeanProof(j,1,'mean',{exact:true,mean:99});assert.equal(memory.proof(j).mean,mean);memory.rememberMeanProof(j,2,'departures',departures);assert.equal(memory.proof(j).mean,undefined);memory.rememberMeanProof(j,2,'mean',{exact:false,mean:2.5});assert.equal(memory.proof(j).mean,null);guards+=4;
+console.log(JSON.stringify({accepted,guards}));

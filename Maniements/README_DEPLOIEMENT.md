@@ -646,3 +646,15 @@ honneur long, et l'impasse au troisième tour si le défenseur derrière
 la longue a défaussé et V reste dehors. Condition propre à la ligne :
 V au plus troisième, ou V cinquième/sixième devant la fourchette.
 Probabilité exacte 1961/3220 inchangée. Voir AUDIT_V120.md.
+
+## Révision V121 — ouvrir le guide de moyenne depuis les détails partiels
+
+Une fois la meilleure moyenne et les valeurs exactes de tous les départs
+calculées séparément dans les détails avancés, le guide peut présenter
+immédiatement le premier choix, même lorsque le résultat principal reste
+partiel. Le maximum de la colonne des fractions exactes doit coïncider
+avec la moyenne indépendante et les données garder leur contexte de la
+même génération. Le certificat est conservé uniquement en mémoire ;
+les calculs non achevés, les places vacantes et la sécurité conjointe
+conservent le chemin antérieur. Aucun moteur ni cache modifié.
+Voir AUDIT_V121.md.

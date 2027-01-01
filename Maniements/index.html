@@ -2545,6 +2545,16 @@ function partialDepartureHTML(j,rows){
  for(const [a,vals] of entries)h+='<tr><td>'+esc(a[0]==='N'?'Haute':'Basse')+' — '+esc(a.slice(2).replace('K','R').replace('Q','D').replace('J','V').replace('T','10'))+'</td>'+columns.map(k=>cell(vals,k)).join('')+'</tr>';
  return {html:h+'</table></div>',pending};
 }
+// Only independent, successfully completed advanced replies may supply the
+// partial-result mean root. Never persist or merge these into result caches.
+const advancedMeanProofs=new WeakMap();
+function rememberMeanProof(j,my,kind,payload){
+ if(my!==seq||!j?.partial)return;
+ let proof=advancedMeanProofs.get(j);
+ if(!proof||proof.generation!==my||proof.n!==j.north||proof.s!==j.south)proof={generation:my,n:j.north,s:j.south};
+ proof[kind]=payload?.exact===true?payload:null;
+ advancedMeanProofs.set(j,proof);
+}
 let activeDepartureWork=null,deferredMeanDepartures=null;
 function stopDepartureWork(){activeDepartureWork?.abort();}
 // Completing a short optional mean is cheaper than restarting the Worker.
@@ -2564,7 +2574,7 @@ function resumeMeanDepartures(){
 async function calculateDepartures(j,my){
  const box=out.querySelector('#pendingdepartures');if(!box||my!==seq||box.dataset.running==='true')return;
  const targets=goalState(j.curve,j).relevant.filter(t=>t.percent!==null).map(t=>t.target);if(!targets.length)return;
- deferredMeanDepartures=null;stopDepartureWork();stopRootMetadata();const task=childWork();activeDepartureWork=task;box.dataset.running='true';
+ deferredMeanDepartures=null;stopDepartureWork();stopRootMetadata();rememberMeanProof(j,my,'departures',null);const task=childWork();activeDepartureWork=task;box.dataset.running='true';
  let results=box.querySelector('.departure-results');if(!results){box.innerHTML='<div class="departure-results"></div><div class="departure-work"></div>';results=box.querySelector('.departure-results');}
  const work=box.querySelector('.departure-work');
  work.innerHTML='<p class="muted">Calcul exact des départs en cours… <button class="work-cancel">Annuler</button></p>'+progressHTML('Calcul en cours');
@@ -2576,6 +2586,7 @@ async function calculateDepartures(j,my){
   const r=await apiFetch('/api/departures?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&targets='+encodeURIComponent(JSON.stringify(targets))+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();
   if(my!==seq||!box.isConnected)return;
   if(!r.ok||!x.root_actions){retry('Comparaison non aboutie dans le délai.');return;}
+  if(!task.signal.aborted)rememberMeanProof(j,my,'departures',x);
   const rendered=display(x.root_actions);
   if(rendered.pending)retry('Certaines valeurs restent non prouvées.');else work.innerHTML='';
  }catch(e){if(my===seq&&box.isConnected)retry(e.name==='AbortError'?'Comparaison interrompue.':'Calcul des départs interrompu.');}
@@ -2774,10 +2785,10 @@ function workLabel(done,total){if(done>0)progressValue(centralWork.querySelector
 function retryStatus(text,onRetry){centralWork.hidden=false;out.removeAttribute('aria-busy');centralWork.innerHTML='<div class="calc-status"><span role="status">'+esc(text)+'</span><button id="retryWork">Reprendre</button></div>';centralWork.querySelector('#retryWork').onclick=onRetry}
 function showWorkError(j,deep){centralWork.hidden=false;out.removeAttribute('aria-busy');centralWork.innerHTML='<div class="calc-status"><span class="error" role="alert">'+esc(j.error)+'</span>'+(j.complexity&&!deep?' <button id="deep">Poursuivre le calcul</button>':'')+'</div>';const button=centralWork.querySelector('#deep');if(button)button.onclick=()=>go(true)}
 async function calculateMax(j,my){
- const box=out.querySelector('#pendingmax');if(!box||my!==seq)return;stopRootMetadata();const task=childWork();
+ const box=out.querySelector('#pendingmax');if(!box||my!==seq)return;stopRootMetadata();rememberMeanProof(j,my,'mean',null);const task=childWork();
  box.innerHTML='<p class="muted">Calcul exact de la moyenne en cours… <button class="work-cancel">Annuler</button></p>'+progressHTML('Calcul en cours');box.querySelector('button').onclick=task.abort;
  const retry=label=>{box.innerHTML='<p class="muted">'+esc(label)+'</p><button id="calcmax">Calculer la meilleure ligne statistique</button>';box.querySelector('button').onclick=()=>calculateMax(j,my)};
- try{const r=await apiFetch('/api/joint?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();if(my!==seq||!box.isConnected)return;if(!r.ok){retry('Moyenne non aboutie dans le délai. Les objectifs prouvés restent exacts.');return;}box.innerHTML=maxHTML(x,false,j);bindGuides(box,j);if(!task.signal.aborted)prepareMeanDepartures(j,my);}catch(e){if(my===seq&&box.isConnected)retry(e.name==='AbortError'?'Moyenne interrompue ; les objectifs prouvés restent exacts.':'Calcul de la moyenne interrompu.');}finally{task.cleanup();scheduleRootMetadata()}
+ try{const r=await apiFetch('/api/joint?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();if(my!==seq||!box.isConnected)return;if(!r.ok){retry('Moyenne non aboutie dans le délai. Les objectifs prouvés restent exacts.');return;}if(!task.signal.aborted)rememberMeanProof(j,my,'mean',x);box.innerHTML=maxHTML(x,false,j);bindGuides(box,j);if(!task.signal.aborted)prepareMeanDepartures(j,my);}catch(e){if(my===seq&&box.isConnected)retry(e.name==='AbortError'?'Moyenne interrompue ; les objectifs prouvés restent exacts.':'Calcul de la moyenne interrompu.');}finally{task.cleanup();scheduleRootMetadata()}
 }
 async function recoverTargets(j,my){
  const pending=goalState(j.curve,j).relevant.filter(t=>t.percent===null);if(!pending.length)return;const task=childWork();
@@ -2978,7 +2989,23 @@ function parseGuideHolding(value){
  if(value===''||value==='-')return [];
  return typeof value==='string'&&/^(?:10|[ARDV2-9])+$/.test(value)?value.match(/10|[ARDV2-9]/g):null;
 }
-function initialGuideFromRoot(j,g){
+function initialGuideFromRoot(j,g,advanced=null,generation=null){
+ // The native joint endpoint returns the exact mean as a number, not a
+ // fraction. Confirm that number against the full independent departure
+ // column, whose fractions have the native integer denominator. Reuse the
+ // existing strict root certificate rather than reconstruct any objective.
+ if(g.target===0&&j?.partial&&advanced?.generation===generation&&advanced.n===j.north&&advanced.s===j.south&&advanced.mean?.exact===true&&advanced.departures?.exact===true){
+  const rows=advanced.departures.root_actions,value=advanced.mean.mean;
+  if(rows&&typeof rows==='object'&&!Array.isArray(rows)&&typeof value==='number'&&Number.isFinite(value)){
+   const values=Object.values(rows);
+   const legal=f=>typeof f==='string'&&/^\d{1,20}(?:\/[1-9]\d{0,19})?$/.test(f);
+   if(values.length&&values.every(row=>Array.isArray(row)&&legal(row[0]))){
+    const best=values.reduce((best,row)=>compareFraction(row[0],best)>0?row[0]:best,'0');
+    if(frac(best)===value)return initialGuideFromRoot({...j,partial:false,mean:value,mean_fraction:best,root_actions:rows},g);
+   }
+  }
+ }
+
  if(!j?.exact||g.safety||g.vacancies||!Array.isArray(g.observed)||g.observed.length||!Number.isInteger(g.target)||g.target<0||g.n!==j.north||g.s!==j.south||!j.root_actions||!Array.isArray(j.curve))return null;
  const hands=[parseGuideHolding(g.n),parseGuideHolding(g.s)];if(hands.some(h=>!h))return null;
  const known=hands.flat();if(!known.length||known.length!==new Set(known).size||g.target>Math.max(...hands.map(h=>h.length)))return null;
@@ -3190,7 +3217,7 @@ async function beginGuide(j,target,origin){
  if(guideState)closeGuide(guideState,false);
  stopDepartureWork();stopRootMetadata();stopBackgroundComparison();clearTimeout(guideWarmTimer);
  const g={n:j.north,s:j.south,target,safety,guaranteed,vacancies,observed:[],confirmed:[],origin,goalPanel:origin.closest('.objective-goal')?.dataset.goal,request:0,last:null,memo:new Map()};
- g.rootResult=initialGuideFromRoot(j,g);
+ g.rootResult=initialGuideFromRoot(j,g,advancedMeanProofs.get(j),seq);
  const saved=guideResumes.get(resumeGuideKey(g));if(saved){g.observed=saved.observed.map(x=>[...x]);g.confirmed=saved.confirmed.map(x=>[...x]);g.last=saved.last;g.resumeScroll=saved.scrollTop;g.memo=saved.memo;}
  guideState=g;if(guideWarm?.key!==guideKey(g))guideWarm=null;const box=placeGuideBox(origin);syncGuideButtons();
  if(box&&g.last&&JSON.stringify(g.observed)===JSON.stringify(g.confirmed)){renderGuideModal(box,g,g.last);return;}
