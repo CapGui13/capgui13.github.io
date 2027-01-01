@@ -3238,8 +3238,14 @@ function guideHTML(g,j,message='',busy=false){
  if(g.vacancies)h+='<p class="muted">Places vacantes : Ouest '+g.vacancies[0]+' · Est '+g.vacancies[1]+'.</p>';
  let past='',outcome='';
  if(j){const tricks=[];
- if(j.objective_status==='impossible')outcome='<p class="guide-objective-impossible">L’objectif est hors d’atteinte dans cette situation.</p>';
- else if(j.objective_status==='achieved')outcome='<p class="guide-objective-achieved">Objectif atteint.</p>';
+ // A defender turn may carry an exact zero from the preceding certified
+ // choice (or from the native solver) even when its arithmetic status is
+ // still unknown. Zero proves the upper objective impossible, not loss of
+ // the independent lower safety guarantee. Missing/partial fractions never
+ // trigger this message, and 100% is not the same as an achieved objective.
+ const exactZero=g.target>0&&typeof j.best_fraction==='string'&&/^0(?:\/[1-9]\d*)?$/.test(j.best_fraction);
+ if(j.objective_status==='achieved')outcome='<p class="guide-objective-achieved">Objectif atteint.</p>';
+ else if(j.objective_status==='impossible'||exactZero)outcome='<p class="guide-objective-impossible">L’objectif est hors d’atteinte dans cette situation.</p>';
 for(let i=0;i<j.history.length;i+=4)tricks.push(j.history.slice(i,i+4));
  // Keep the just-observed fourth card visible during evaluation.
  // Once the next lead is available, show the current (empty) trick, not

@@ -600,3 +600,12 @@ historique public. La conversion précède désormais le pré-affichage et le
 mémo exact ; le rejeu ne recalcule plus inutilement ces états. Une saisie
 impossible est refusée localement sans perturber le pli. Les cartes
 cliquées, valeurs exactes et moteur restent inchangés. Voir AUDIT_V115.md.
+
+## Révision V116 — objectif perdu dès la preuve exacte
+
+Si la meilleure probabilité conditionnelle est certifiée à zéro après une
+carte du déclarant, signaler immédiatement l'objectif hors d'atteinte, même
+avant la prochaine observation adverse. Ne jamais confondre cette preuve
+avec un calcul incomplet ou la perte de la garantie inférieure. Aucun
+changement d'objectif, de données mathématiques ou de parcours.
+Voir AUDIT_V116.md.
