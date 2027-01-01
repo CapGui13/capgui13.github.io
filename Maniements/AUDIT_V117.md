@@ -1,0 +1,15 @@
+# V117 — main chicane et parcours instantané
+
+Base V116 : `ac47e9a9d2f9c50e85ec179025774d5f26ea733d`. Le moteur représente une main concrète chicane par la chaîne vide, et la saisie accepte `-`. Les trois parseurs du début du guide, de la projection certifiée après une carte et du pré-affichage pendant le calcul reconnaissaient seulement `-`. Ainsi, même avec une preuve exacte disponible, une main initialement chicane déclenchait une requête superflue au moteur et le diagramme pouvait disparaître entre deux cartes.
+
+La représentation canonique vide et `-` sont désormais acceptées par un seul parseur strict, utilisé dans les trois chemins. Les teneurs invalides, les valeurs absentes, les alias non canoniques et les x non matérialisés restent refusés. Aucun changement de moteur, de preuve, de clé de cache, de probabilité ni de formulation de conseil. Le raccourci de projection reste exclu des places vacantes, de la moyenne et de la sécurité conjointe ; leur pré-affichage reste purement arithmétique et de possession.
+
+## Contrôles
+
+- `audit_v117_void_native.py` et `audit_v117_void_proof.cjs` : 6 familles × 2 orientations, dont 10 configurations chicane, 120 états de parcours natifs (départ optimal et inférieur, suivi de quatre cartes). Les raccourcis certifiés utilisables passent de 2 à 12 débuts, 12 à 72 transitions déclarant→défenseur ; le pré-affichage de 20 à 120. Comparaison exacte des fractions, choix, sièges, cartes possibles, historique et plis. Aucune nouvelle hypothèse sur le jeu adverse.
+- `audit_v117_void_variants.py` : 20 états supplémentaires (moyenne et places vacantes, orientations inverses). Pré-affichage égal à l'état natif, sans raccourci stratégique. Douze gardes de parseur valides/invalides.
+- Migration hors ligne V116→V117 : deux résultats IndexedDB conservés, cache d'une autre application intact, nouvelle version activée. Relecture hors ligne des notes stratégiques, normalisation clavier, objectif impossible V116 et retour arrière ; parcours main chicane ARD10987 / - et retour arrière vérifiés. Zéro erreur JS.
+
+Recette directe : `python audit_v117_void_native.py native.json`, `python audit_v117_void_variants.py >variants.json`, puis `node audit_v117_void_proof.cjs index.html native.json variants.json`. Tests navigateur en deux répertoires `base/` et `candidate/` complets aux mêmes ressources ; scripts `audit_v117_void_browser.cjs`, `audit_v117_void_migration.cjs`. Chromium uniquement, pas d'iPhone physique. 
+
+Recette réelle A/B : 6 scénarios, 36 états exacts comparés, largeur 320/375/1366 px, deux orientations et saisie x. Dans les cinq cas chicane, le guide passe de six à deux requêtes natives sur le même trajet de cinq cartes, et le diagramme en attente passe de 0/5 à 5/5 apparitions. Le cas ordinaire ARV / 4 reste à deux requêtes et 5/5. Les choix, probabilités et états sont identiques, aucun débordement ni erreur JS. Les écarts d'ordre de choix internes ne changent pas les légaux : le test impose le même rang à chaque tour.

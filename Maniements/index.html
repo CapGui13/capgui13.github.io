@@ -2938,10 +2938,17 @@ function guideURL(g,warm=false){return '/api/playguide?n='+encodeURIComponent(g.
 // again, or warm a worker that would compete with subsequent user actions.
 // Never apply individual target values to a two-threshold safety guide,
 // vacant-place analysis, the mean, or a state containing observations.
+// The native engine emits an empty string for a concrete void, while the
+// input UI accepts '-'. Both encode exactly the same known empty holding.
+// Share this strict parser across the root shortcut, defender projection and
+// in-flight preview so the empty holding is never mistaken for a bad payload.
+function parseGuideHolding(value){
+ if(value===''||value==='-')return [];
+ return typeof value==='string'&&/^(?:10|[ARDV2-9])+$/.test(value)?value.match(/10|[ARDV2-9]/g):null;
+}
 function initialGuideFromRoot(j,g){
  if(!j?.exact||g.safety||g.vacancies||!Array.isArray(g.observed)||g.observed.length||!Number.isInteger(g.target)||g.target<=0||g.n!==j.north||g.s!==j.south||!j.root_actions||!Array.isArray(j.curve))return null;
- const parse=h=>h==='-'?[]:typeof h==='string'&&/^(?:10|[ARDV2-9])+$/.test(h)?h.match(/10|[ARDV2-9]/g):null;
- const hands=[parse(g.n),parse(g.s)];if(hands.some(h=>!h))return null;
+ const hands=[parseGuideHolding(g.n),parseGuideHolding(g.s)];if(hands.some(h=>!h))return null;
  const known=hands.flat();if(!known.length||known.length!==new Set(known).size||g.target>Math.max(...hands.map(h=>h.length)))return null;
  const target=j.curve.find(t=>t.target===g.target),valid=f=>{if(typeof f!=='string'||!/^\d{1,20}(?:\/\d{1,20})?$/.test(f))return false;const [n,d=1n]=f.split('/').map(BigInt);return d>0n&&n<=d&&10400600n*n%d===0n;};
  if(!target||target.percent===null||!valid(target.fraction)||!Number.isFinite(target.percent)||Math.abs(100*frac(target.fraction)-target.percent)>1e-8)return null;
@@ -3021,8 +3028,7 @@ function exactDefenderAfterChoice(g){
  if(choices.length!==1||!['optimal','worse'].includes(choices[0].quality))return null;
  const f=choices[0].fraction;if(typeof f!=='string'||!/^\d{1,20}(?:\/[1-9]\d{0,19})?$/.test(f))return null;
  const [num,den=1n]=f.split('/').map(BigInt);if(num>den)return null;
- const parse=x=>x==='-'?[]:typeof x==='string'&&/^(?:10|[ARDV2-9])+$/.test(x)?x.match(/10|[ARDV2-9]/g):null;
- const hands=[parse(g.n),parse(g.s)];if(hands.some(x=>!x))return null;
+ const hands=[parseGuideHolding(g.n),parseGuideHolding(g.s)];if(hands.some(x=>!x))return null;
  const own=hands.flat();if(!own.length||own.length!==new Set(own).size||g.target>Math.max(...hands.map(x=>x.length)))return null;
  const missing=RANKS_UI.filter(x=>!own.includes(x)),outstanding=new Set(missing),shown=new Set();
  const remaining=hands.map(x=>new Set(x));
@@ -3302,8 +3308,8 @@ function canonicalObservedCard(value){
 // Replay observations, including an undo, rather than copying old greying.
 function guidePreview(g){
  if(!g.last||JSON.stringify(g.observed)===JSON.stringify(g.confirmed))return g.last;
- const history=g.observed.map(x=>[...x]),parse=x=>x==='-'?[]:typeof x==='string'&&/^(?:10|[ARDV2-9])+$/.test(x)?x.match(/10|[ARDV2-9]/g):null;
- const hands=[parse(g.n),parse(g.s)];if(hands.some(h=>!h))return null;
+ const history=g.observed.map(x=>[...x]);
+ const hands=[parseGuideHolding(g.n),parseGuideHolding(g.s)];if(hands.some(h=>!h))return null;
  const own=hands.flat();if(!own.length||new Set(own).size!==own.length)return null;
  const missing=RANKS_UI.filter(r=>!own.includes(r)),outside=new Set(missing),remaining=hands.map(h=>new Set(h));
  const initial=g.vacancies||[13,13];if(!Array.isArray(initial)||initial.length!==2||initial.some(v=>!Number.isInteger(v)||v<0||v>13))return null;

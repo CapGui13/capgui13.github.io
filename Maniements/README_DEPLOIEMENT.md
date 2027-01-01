@@ -609,3 +609,12 @@ avant la prochaine observation adverse. Ne jamais confondre cette preuve
 avec un calcul incomplet ou la perte de la garantie inférieure. Aucun
 changement d'objectif, de données mathématiques ou de parcours.
 Voir AUDIT_V116.md.
+
+## Révision V117 — parcours avec une main chicane
+
+La teneur concrète vide renvoyée par le moteur est désormais équivalente à
+la notation de chicane `-` pour le début de guide, la projection exacte
+après une carte et le pré-affichage public. Le diagramme reste visible et
+les transitions déjà certifiées ne déclenchent plus de requêtes inutiles.
+Les valeurs, preuves, moteur et caches existants restent inchangés.
+Voir AUDIT_V117.md.
