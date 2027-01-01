@@ -162,3 +162,12 @@ places vacantes, la liste des observations adverses est déterminée par
 l'historique public ; dans le mode moyenne, aucune nouvelle fraction
 stratégique n'est affichée au tour adverse. Toute nouvelle observation
 reste calculée exactement ou issue du mémo exact.
+
+## Révision V119 — priorité sur le calcul automatique des départs
+
+Quand la moyenne facultative finit pendant un parcours ouvert, ne pas
+lancer automatiquement le tableau des départs sur le moteur principal.
+Après fermeture explicite du guide, reprendre une seule fois si la
+combinaison, le panneau et la génération sont encore les mêmes, aucun
+tableau n'est déjà disponible et aucun autre calcul avancé n'est actif.
+Le guide existant et la moyenne ne sont pas annulés pour ce suivi.

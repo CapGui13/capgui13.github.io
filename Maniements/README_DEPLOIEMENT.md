@@ -628,3 +628,12 @@ réutilisent les observations légales déterminées par l'historique,
 sans afficher de fraction de probabilité pour la moyenne.
 Le moteur, les autres objectifs et les caches ne changent pas.
 Voir AUDIT_V118.md.
+
+## Révision V119 — différer les départs automatiques pendant le guide
+
+Si la moyenne avancée finit pendant un parcours pli par pli, sa
+comparaison automatique des départs attend la fermeture du guide.
+Le calcul de la moyenne n'est pas interrompu ; le Worker principal
+ne redémarre pas inutilement. Une nouvelle saisie, un panneau remplacé
+ou une autre analyse explicitement lancée rendent le suivi obsolète.
+Voir AUDIT_V119.md.
