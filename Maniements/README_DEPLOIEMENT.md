@@ -582,3 +582,13 @@ honneurs puis, si V est encore dehors, jouer vers la fourchette
 honneur-10. Condition de réussite par siège explicitée. Preuves :
 540 orientations natives, 8 640 répartitions indépendantes et rotation.
 Moteur et guide inchangés. Voir AUDIT_V113.md.
+
+## Révision V114 — expliciter le coup de sonde avec D-V
+
+Pour DVxx/Axx, trois levées : l'As puis petit vers D-V ne
+suffisaient pas à expliquer la suite. Préciser le laisser-passer
+du Roi intercalé et le renouvellement de l'impasse au troisième
+tour. 180 orientations natives, 5 760 répartitions indépendantes
+et leur rotation certifient la politique et le masque de réussite.
+Aucune modification de probabilité ni de parcours ; couplage
+strict à la famille 2–7. Voir AUDIT_V114.md.

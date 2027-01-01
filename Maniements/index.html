@@ -1977,7 +1977,7 @@ function objectiveAdvice(d,j,target){
  if(probeExample){
   reason=['R placé, ou R sec derrière, ou répartition 3/3.'];
   first='Faire un coup de sonde en tirant l’As.';
-  lines=['Jouer petit vers DV'];
+  lines=[]; // The fixed-policy proof also certifies the duck and third-round continuation.
  }
  // A second public strategy proof covers all 30 RV9x / xxxx variants:
  // economic cover twice, then match the remaining cards. Do not prescribe
@@ -2103,7 +2103,9 @@ function objectiveAdvice(d,j,target){
  h+='<div class="advice objective-advice"><p>'+esc(t?.target_policy===true?conciseTeachingAction(firstLine):firstLine)+'</p>';
  if((legacyFirst||modernFirst)?.rules.length)h+='<ul class="suites-list">'+(legacyFirst||modernFirst).rules.map(r=>'<li>'+esc(r.condition+' : '+r.action+'.')+'</li>').join('')+'</ul>';
  if(spotDeparture)h+='<p class="muted spot-effect">'+esc(preciseSpotNotice(spotDeparture))+'</p>';
- if(valetSevenExample){
+ if(probeExample){
+  h+='<div class="advice-round"><p>Au deuxième tour :</p><ul class="suites-list"><li>Si le Roi est tombé sur l’As, tirer Dame et Valet.</li><li>Sinon, jouer petit vers D-V : laisser passer le Roi s’il est intercalé, mettre le Valet sinon.</li></ul></div><p class="advice-round">Si le Valet fait la levée et que le Roi est encore dehors, renouveler l’impasse vers la Dame au troisième tour (laisser passer le Roi s’il est intercalé). Dès que le Roi est tombé, encaisser les honneurs restants et la longueur si le partage le permet.</p>';
+ }else if(valetSevenExample){
   h+='<div class="advice-round"><p>Au deuxième tour, selon le premier pli :</p><ul class="suites-list"><li>'+esc('Si '+lastOpponent+' a défaussé et V est encore dehors : jouer petit vers la fourchette '+shortHonor+'-10 (10 si '+firstOpponent+' fournit petit, '+shortHonor+' sur V). Encaisser l’autre carte de la fourchette, puis '+honorName(longHonors[1])+'.')+'</li><li>'+esc('Sinon, tirer '+honorName(shortHonor)+'. Si le Valet est tombé, tirer le 10 avant '+honorName(longHonors[1])+' ; sinon tirer '+honorName(longHonors[1])+' au troisième tour.')+'</li></ul></div>';
  }else if(valetEightExample){
   h+='<p class="advice-round">Au deuxième tour, tirer '+esc(honorName(longHonors[1]))+'.</p><div class="advice-round"><p>Au troisième tour :</p><ul class="suites-list"><li>'+esc('Si V est tombé, tirer les deux cartes restantes de la fourchette '+shortHonor+'-10.')+'</li><li>'+esc('Sinon, jouer petit vers la fourchette '+shortHonor+'-10 : mettre '+shortHonor+' sur V ou si '+firstOpponent+' défausse, le 10 sinon. Encaisser ensuite l’autre carte.')+'</li></ul></div>';
