@@ -2936,8 +2936,8 @@ function guideURL(g,warm=false){return '/api/playguide?n='+encodeURIComponent(g.
 // At an empty public history, each legal lead already has its exact
 // probability in the certified root table. Do not solve that same state
 // again, or warm a worker that would compete with subsequent user actions.
-// Never apply individual target values to a two-threshold safety guide,
-// vacant-place analysis, the mean, or a state containing observations.
+// Mean mode can use its own independently certified full mean column.
+// Never apply ordinary root values to safety, vacant places or observed states.
 // The native engine emits an empty string for a concrete void, while the
 // input UI accepts '-'. Both encode exactly the same known empty holding.
 // Share this strict parser across the root shortcut, defender projection and
@@ -2947,10 +2947,12 @@ function parseGuideHolding(value){
  return typeof value==='string'&&/^(?:10|[ARDV2-9])+$/.test(value)?value.match(/10|[ARDV2-9]/g):null;
 }
 function initialGuideFromRoot(j,g){
- if(!j?.exact||g.safety||g.vacancies||!Array.isArray(g.observed)||g.observed.length||!Number.isInteger(g.target)||g.target<=0||g.n!==j.north||g.s!==j.south||!j.root_actions||!Array.isArray(j.curve))return null;
+ if(!j?.exact||g.safety||g.vacancies||!Array.isArray(g.observed)||g.observed.length||!Number.isInteger(g.target)||g.target<0||g.n!==j.north||g.s!==j.south||!j.root_actions||!Array.isArray(j.curve))return null;
  const hands=[parseGuideHolding(g.n),parseGuideHolding(g.s)];if(hands.some(h=>!h))return null;
  const known=hands.flat();if(!known.length||known.length!==new Set(known).size||g.target>Math.max(...hands.map(h=>h.length)))return null;
- const target=j.curve.find(t=>t.target===g.target),valid=f=>{if(typeof f!=='string'||!/^\d{1,20}(?:\/\d{1,20})?$/.test(f))return false;const [n,d=1n]=f.split('/').map(BigInt);return d>0n&&n<=d&&10400600n*n%d===0n;};
+ const mean=g.target===0,limit=BigInt(mean?Math.max(...hands.map(h=>h.length)):1);
+ if(mean&&(j.partial||typeof j.mean!=='number'))return null;
+ const target=mean?{fraction:j.mean_fraction,percent:100*j.mean}:j.curve.find(t=>t.target===g.target),valid=f=>{if(typeof f!=='string'||!/^\d{1,20}(?:\/\d{1,20})?$/.test(f))return false;const [n,d=1n]=f.split('/').map(BigInt);return d>0n&&n<=d*limit&&10400600n*n%d===0n;};
  if(!target||target.percent===null||!valid(target.fraction)||!Number.isFinite(target.percent)||Math.abs(100*frac(target.fraction)-target.percent)>1e-8)return null;
  const rows=j.root_actions,keys=Object.keys(rows),choices=[];
  if(keys.length!==known.length)return null;
@@ -2965,7 +2967,7 @@ function initialGuideFromRoot(j,g){
  if(compareFraction(best,target.fraction)!==0)return null;
  for(const c of choices)c.quality=compareFraction(c.fraction,best)===0?'optimal':'worse';
  const missing=RANKS_UI.filter(c=>!known.includes(c));
- return {interactive:true,history:[],won:0,finished:false,possible:{1:missing,3:[...missing]},choices,voids:[],objective_status:compareFraction(best,'0')===0?'impossible':'possible',phase:'declarer',seat:null,complete:true,best_fraction:target.fraction};
+ return {interactive:true,history:[],won:0,finished:false,possible:{1:missing,3:[...missing]},choices,voids:[],objective_status:mean?'unknown':compareFraction(best,'0')===0?'impossible':'possible',phase:'declarer',seat:null,complete:true,best_fraction:target.fraction};
 }
 async function requestGuide(g,warm=false){
  const r=await apiFetch(guideURL(g,warm),{signal:controller?.signal});return {ok:r.ok,j:await r.json()};
@@ -3017,19 +3019,21 @@ function cacheableGuide(g,j,key){
 // playing that card, before any defender observation. In the ordinary model
 // all allocations of the outstanding suit are admissible unless a defender
 // has shown out. Only these deterministic defender turns can be projected;
-// never skip a new observation, the mean, joint safety or vacant places.
+// In mean mode, project only the same legal observations; the native
+// defender response carries no strategic fraction for the mean. Never
+// skip a new observation, joint safety or vacant places.
 function exactDefenderAfterChoice(g){
  const j=g.last,h=g.observed,prior=g.confirmed;
- if(g.safety||g.vacancies||!Number.isInteger(g.target)||g.target<=0||!j?.interactive||j.finished||j.phase!=='declarer'||!Array.isArray(j.history)||!Array.isArray(prior)||!Array.isArray(h)||h.length!==prior.length+1||JSON.stringify(j.history)!==JSON.stringify(prior)||JSON.stringify(h.slice(0,-1))!==JSON.stringify(prior)||!Array.isArray(j.choices)||!Number.isInteger(j.won)||j.won<0||j.won>Math.floor(prior.length/4))return null;
+ if(g.safety||g.vacancies||!Number.isInteger(g.target)||g.target<0||!j?.interactive||j.finished||j.phase!=='declarer'||!Array.isArray(j.history)||!Array.isArray(prior)||!Array.isArray(h)||h.length!==prior.length+1||JSON.stringify(j.history)!==JSON.stringify(prior)||JSON.stringify(h.slice(0,-1))!==JSON.stringify(prior)||!Array.isArray(j.choices)||!Number.isInteger(j.won)||j.won<0||j.won>Math.floor(prior.length/4))return null;
  const part=prior.length%4;if(part!==0&&part!==2)return null;
  const step=h[h.length-1];if(!Array.isArray(step)||step.length!==2)return null;
  const [owner,card]=step;if(![0,2].includes(owner)||part&&owner!==(prior[prior.length-2]?.[0]+2)%4||part&&j.seat!==owner||!part&&j.seat!==null)return null;
  const choices=j.choices.filter(c=>c.seat===owner&&c.card===card);
  if(choices.length!==1||!['optimal','worse'].includes(choices[0].quality))return null;
  const f=choices[0].fraction;if(typeof f!=='string'||!/^\d{1,20}(?:\/[1-9]\d{0,19})?$/.test(f))return null;
- const [num,den=1n]=f.split('/').map(BigInt);if(num>den)return null;
+ const [num,den=1n]=f.split('/').map(BigInt);if(g.target>0&&num>den)return null;
  const hands=[parseGuideHolding(g.n),parseGuideHolding(g.s)];if(hands.some(x=>!x))return null;
- const own=hands.flat();if(!own.length||own.length!==new Set(own).size||g.target>Math.max(...hands.map(x=>x.length)))return null;
+ const own=hands.flat(),maxTricks=Math.max(...hands.map(x=>x.length));if(!own.length||own.length!==new Set(own).size||g.target>maxTricks||g.target===0&&num>den*BigInt(maxTricks-Math.floor(prior.length/4)))return null;
  const missing=RANKS_UI.filter(x=>!own.includes(x)),outstanding=new Set(missing),shown=new Set();
  const remaining=hands.map(x=>new Set(x));
  for(const row of prior){
@@ -3049,9 +3053,9 @@ function exactDefenderAfterChoice(g){
  // defender has already shown out and unplayed external cards remain.
  if(!shown.has(other)||outstanding.size===0)defenders.push({seat,card:'chicane'});
  if(!defenders.length)return null;
- const objective_status=j.won>=g.target?'achieved':g.target-j.won>Math.max(...remaining.map(x=>x.size))+1?'impossible':'unknown';
+ const objective_status=g.target===0?'unknown':j.won>=g.target?'achieved':g.target-j.won>Math.max(...remaining.map(x=>x.size))+1?'impossible':'unknown';
  if(objective_status==='achieved'&&num!==den||objective_status==='impossible'&&num!==0n)return null;
- return {interactive:true,history:h.map(x=>[...x]),won:j.won,finished:false,possible,choices:defenders,voids,objective_status,phase:'defender',seat,best_fraction:f};
+ return {interactive:true,history:h.map(x=>[...x]),won:j.won,finished:false,possible,choices:defenders,voids,objective_status,phase:'defender',seat,...(g.target>0?{best_fraction:f}:{})};
 }
 function rememberedGuide(g,key){
  const hit=g.memo.get(key);if(!hit)return null;g.memo.delete(key);g.memo.set(key,hit);return hit;

@@ -150,3 +150,15 @@ la suite. Les nouveaux choix restent désactivés tant que le calcul n’est
 pas terminé. Une ancienne réponse ne doit jamais écraser l’historique
 corrigé ni être considérée comme l’état initial préchauffé. Les mémos
 exacts conservent leurs clés et les politiques du moteur restent inchangées.
+
+## Révision V118 — parcours de moyenne
+
+Le parcours de la meilleure ligne statistique peut réutiliser sa propre
+colonne de moyennes par départ si toutes les cartes sont couvertes, le
+maximum coïncide avec la moyenne exacte du résultat complet et les
+fractions sont dans les bornes. Aucun seuil indépendant ne permet de
+déduire une moyenne. Après une carte du déclarant, hors sécurité et
+places vacantes, la liste des observations adverses est déterminée par
+l'historique public ; dans le mode moyenne, aucune nouvelle fraction
+stratégique n'est affichée au tour adverse. Toute nouvelle observation
+reste calculée exactement ou issue du mémo exact.

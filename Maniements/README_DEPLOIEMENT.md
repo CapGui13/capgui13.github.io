@@ -618,3 +618,13 @@ après une carte et le pré-affichage public. Le diagramme reste visible et
 les transitions déjà certifiées ne déclenchent plus de requêtes inutiles.
 Les valeurs, preuves, moteur et caches existants restent inchangés.
 Voir AUDIT_V117.md.
+
+## Révision V118 — parcours de la moyenne maximale
+
+Les départs de la meilleure ligne statistique réutilisent désormais la
+colonne de moyennes exactes du résultat complet, lorsqu'elle satisfait le
+certificat complet. Les transitions du déclarant vers le défenseur
+réutilisent les observations légales déterminées par l'historique,
+sans afficher de fraction de probabilité pour la moyenne.
+Le moteur, les autres objectifs et les caches ne changent pas.
+Voir AUDIT_V118.md.
