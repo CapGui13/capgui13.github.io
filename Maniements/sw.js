@@ -1,5 +1,5 @@
 /* Own-scope cache only; no unrelated GitHub Pages app is touched. */
-const VERSION='maniements-static-20270101-119-defer-departures';
+const VERSION='maniements-static-20270101-120-valet-long-seven';
 const PREFIX='maniements:'+self.registration.scope+':';
 const CACHE=PREFIX+VERSION;
 const ASSETS=['./','./index.html','./design.css','./transport.js','./rank-scan.js','./spot-alerts.js','./boundary-alerts.js','./safety-conditions.js','./ui-work.js','./worker.mjs','./engine.py','./rust-fast/preview.js','./rust-fast/worker.mjs','./rust-fast/suit_combination_web.js','./rust-fast/suit_combination_web_bg.wasm','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png','./apple-touch-icon.png','./runtime/pyodide.mjs','./runtime/pyodide.js','./runtime/pyodide.asm.js','./runtime/pyodide.asm.wasm','./runtime/python_stdlib.zip','./runtime/pyodide-lock.json'];

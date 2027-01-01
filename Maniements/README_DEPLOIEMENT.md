@@ -637,3 +637,12 @@ Le calcul de la moyenne n'est pas interrompu ; le Worker principal
 ne redémarre pas inutilement. Une nouvelle saisie, un panneau remplacé
 ou une autre analyse explicitement lancée rendent le suivi obsolète.
 Voir AUDIT_V119.md.
+
+## Révision V120 — dix dans la main longue à sept cartes
+
+Pour AD10x/Rxx, AR10x/Dxx et RD10x/Axx, objectif quatre levées
+et petites du 2 au 9 (garde fraction exacte), expliciter l'honneur court, puis le plus gros
+honneur long, et l'impasse au troisième tour si le défenseur derrière
+la longue a défaussé et V reste dehors. Condition propre à la ligne :
+V au plus troisième, ou V cinquième/sixième devant la fourchette.
+Probabilité exacte 1961/3220 inchangée. Voir AUDIT_V120.md.
