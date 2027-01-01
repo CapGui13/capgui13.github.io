@@ -3265,7 +3265,30 @@ function bindGuideControls(box,g,busy=false){
  if(busy){for(const b of box.querySelectorAll('.observed-card,#defcard,#submitCard,#retryGuide'))b.disabled=true;return}
  const next=(seat,card)=>{if(g===guideState&&Number.isInteger(seat)&&card){g.observed.push([seat,card]);guideMove()}};
  for(const btn of box.querySelectorAll('.observed-card'))btn.onclick=()=>next(Number(btn.dataset.seat),btn.dataset.card);
- const input=box.querySelector('#defcard');if(input){bindCardInput(input);box.querySelector('#submitCard').onclick=()=>next(g.last?.seat,input.value.trim());input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!composingInputs.has(input))next(g.last?.seat,input.value.trim())}}
+ const input=box.querySelector('#defcard');if(input){
+  const state=box.querySelector('.guide-state');
+  const error=message=>{input.setAttribute('aria-invalid','true');if(state){state.classList.remove('muted');state.classList.add('error');state.textContent=message;}input.focus({preventScroll:true});};
+  const submit=()=>{
+   if(g!==guideState||!input.value.trim())return;
+   const card=canonicalObservedCard(input.value),seat=g.last?.seat;
+   if(!card){error('Carte inconnue.');return;}
+   if(!g.last?.choices?.some(c=>c.seat===seat&&c.card===card)){error('Cette carte ne peut pas être jouée après les cartes déjà fournies.');return;}
+   // The engine returns French canonical ranks. Store the same representation
+   // before preview, memo lookup, replay or API submission (including chicane).
+   next(seat,card);
+  };
+  bindCardInput(input,()=>{input.removeAttribute('aria-invalid');if(state?.classList.contains('error')){state.classList.replace('error','muted');state.textContent='';}});
+  box.querySelector('#submitCard').onclick=submit;
+  input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!composingInputs.has(input)){e.preventDefault();submit();}};
+ }
+}
+// Wire-equivalent to observed_rank in engine.py; x/X, T, and 10 denote
+// the concrete ten in an observation, never an unspecified input holding.
+function canonicalObservedCard(value){
+ const token=String(value).trim();
+ if(/^[-–—−‐‑]$/.test(token)||token.toLowerCase()==='chicane')return 'chicane';
+ const upper=token.toUpperCase(),rank=({K:'R',Q:'D',J:'V',T:'10',X:'10'})[upper]||upper;
+ return RANKS_UI.includes(rank)?rank:null;
 }
 // The public ownership constraints require no strategic solve. In the
 // vacant-place model, a remaining card can be on a side exactly when that

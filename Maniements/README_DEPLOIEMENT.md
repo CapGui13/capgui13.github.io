@@ -592,3 +592,11 @@ tour. 180 orientations natives, 5 760 répartitions indépendantes
 et leur rotation certifient la politique et le masque de réussite.
 Aucune modification de probabilité ni de parcours ; couplage
 strict à la famille 2–7. Voir AUDIT_V114.md.
+
+## Révision V115 — observations clavier canoniques
+
+Sur mobile, X/10, K/R et les signes de chicane doivent désigner le même
+historique public. La conversion précède désormais le pré-affichage et le
+mémo exact ; le rejeu ne recalcule plus inutilement ces états. Une saisie
+impossible est refusée localement sans perturber le pli. Les cartes
+cliquées, valeurs exactes et moteur restent inchangés. Voir AUDIT_V115.md.
