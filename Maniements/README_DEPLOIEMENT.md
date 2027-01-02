@@ -680,3 +680,12 @@ Le solveur, le raccourci V3, les résultats, le guide et le cache numérique
 restent inchangés ; les comparaisons incomplètes restent signalées.
 Sur R9xxx/V, le contrôle réel est passé de 60,6 à 8,1 s avec 19/20 au lieu
 de 8/20 réalisations prouvées pour deux levées. Voir AUDIT_V123.md.
+
+## Révision V124 — effets des petites cartes par objectif certifié
+
+La possession d'une petite carte peut être expliquée dès que toutes les
+réalisations de l'objectif sélectionné sont prouvées. Un autre objectif
+encore partiel ne supprime plus ces bornes exactes. Les seuils non terminés
+conservent leurs seuls exemples observés, signalés comme partiels. Aucun
+changement d'optimisation, de probabilité, de cache numérique ou de guide.
+Voir AUDIT_V124.md.

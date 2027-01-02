@@ -3003,14 +3003,15 @@ class Dictionary:
     a,b=next(hands for sig,hands in zip(order,ex) if groups[sig]['seen'] and groups[sig]['curve'][i]==value)
     ends.append([french(a) or '-',french(b) or '-'])
    examples.append(ends)
-  # Exact conditional bounds for an unspecified small rank in each possible
-  # location. Do not claim a conditional interval from a partial comparison.
+  # Conditional bounds are certified independently for each objective.
+  # A different incomplete objective must not hide an exact rank effect;
+  # never give such a conditional interval for an incomplete objective.
+  exact_variable=[i for i,values in enumerate(curves) if len(values)==total and min(values)!=max(values)]
   effects=[]
-  if all(len(v)==total for v in curves):
+  if exact_variable:
    for rank in LOW:
     rank_rows=[]
-    for i,values in enumerate(curves):
-     if min(values)==max(values):continue
+    for i in exact_variable:
      buckets=[[],[],[]]
      for (a,b),sig in zip(ex,order):
       owner=0 if rank in a else 1 if rank in b else 2
