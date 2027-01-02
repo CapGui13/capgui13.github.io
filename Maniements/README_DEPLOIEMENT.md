@@ -689,3 +689,13 @@ encore partiel ne supprime plus ces bornes exactes. Les seuils non terminés
 conservent leurs seuls exemples observés, signalés comme partiels. Aucun
 changement d'optimisation, de probabilité, de cache numérique ou de guide.
 Voir AUDIT_V124.md.
+
+## Révision V125 — dix avec deux gros honneurs, partage 4–4
+
+Pour AD10x/Rxxx, AR10x/Dxxx, RD10x/Axxx, avec petites du 2 au 7,
+objectif 4 : expliciter d'abord l'honneur isolé, puis le plus gros
+honneur de la main avec le 10 ; si le défenseur derrière défausse avant
+le troisième tour et V reste dehors, finesse vers la fourchette honneur-10.
+Le Valet est placé ou au plus troisième derrière. Optimum 399/460
+inchangé, contre 169/230 pour le jeu systématique en tête. Les cas 8/9
+restent exclus de cette projection. Voir AUDIT_V125.md.

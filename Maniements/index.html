@@ -2053,13 +2053,17 @@ function objectiveAdvice(d,j,target){
  const valetShortHolding=valetLongIndex>=0?pair[1-valetLongIndex]:'',valetShortHonor=valetShortHolding[0];
  const valetLongSevenExample=target===4&&/^[ARD][2-9]{2}$/.test(valetShortHolding)&&new Set(valetLongHonors+valetShortHonor).size===3&&
    d.fraction==='1961/3220';
+ // The four-four two-honors-and-ten family shares the same proved
+ // conditional third-round policy. Here V may be fourth or fifth in
+ // front of the fork; 8/9 can change the optimum and are excluded.
+ const valetTenEightExample=target===4&&/^[ARD]{2}10[2-7]$/.test(pair[valetLongIndex]||'')&&/^[ARD][2-7]{3}$/.test(valetShortHolding)&&new Set(valetLongHonors+valetShortHonor).size===3&&d.fraction==='399/460';
  const valetFront=valetLongIndex===0?'Ouest':'Est',valetBehind=valetLongIndex===0?'Est':'Ouest';
- if(valetLongSevenExample){
-  reason=['V au plus troisième, ou V cinquième ou sixième en '+valetFront+'.'];
+ if(valetLongSevenExample||valetTenEightExample){
+  reason=[valetTenEightExample?'V en '+valetFront+', ou V au plus troisième en '+valetBehind+'.':'V au plus troisième, ou V cinquième ou sixième en '+valetFront+'.'];
   first='Tirer '+honorName(valetShortHonor)+'.';
   lines=[];
  }
- const special=exactExample||cashExample||probeExample||doubleExample||forcedExample||forkSafetyExample||arNineExample||valetSevenExample||valetEightExample||valetLongSevenExample;
+ const special=exactExample||cashExample||probeExample||doubleExample||forcedExample||forkSafetyExample||arNineExample||valetSevenExample||valetEightExample||valetLongSevenExample||valetTenEightExample;
  const naturalCash=!special?certifiedNaturalCash(d,j,target):null;
  let certifiedPlan=null,legacyFirst=null,legacySingle=null;
  if(naturalCash){first=naturalCash;lines=[];}
@@ -2123,7 +2127,7 @@ function objectiveAdvice(d,j,target){
   h+='<div class="advice-round"><p>Au deuxième tour :</p><ul class="suites-list"><li>Si le Roi est tombé sur l’As, tirer Dame et Valet.</li><li>Sinon, jouer petit vers D-V : laisser passer le Roi s’il est intercalé, mettre le Valet sinon.</li></ul></div><p class="advice-round">Si le Valet fait la levée et que le Roi est encore dehors, renouveler l’impasse vers la Dame au troisième tour (laisser passer le Roi s’il est intercalé). Dès que le Roi est tombé, encaisser les honneurs restants et la longueur si le partage le permet.</p>';
  }else if(valetSevenExample){
   h+='<div class="advice-round"><p>Au deuxième tour, selon le premier pli :</p><ul class="suites-list"><li>'+esc('Si '+lastOpponent+' a défaussé et V est encore dehors : jouer petit vers la fourchette '+shortHonor+'-10 (10 si '+firstOpponent+' fournit petit, '+shortHonor+' sur V). Encaisser l’autre carte de la fourchette, puis '+honorName(longHonors[1])+'.')+'</li><li>'+esc('Sinon, tirer '+honorName(shortHonor)+'. Si le Valet est tombé, tirer le 10 avant '+honorName(longHonors[1])+' ; sinon tirer '+honorName(longHonors[1])+' au troisième tour.')+'</li></ul></div>';
- }else if(valetLongSevenExample){
+ }else if(valetLongSevenExample||valetTenEightExample){
   h+='<p class="advice-round">Au deuxième tour, tirer '+esc(honorName(valetLongHonors[0]))+'.</p><div class="advice-round"><p>Au troisième tour :</p><ul class="suites-list"><li>'+esc('Si '+valetBehind+' a défaussé au premier ou au deuxième tour et que V est encore dehors : jouer petit vers la fourchette '+valetLongHonors[1]+'-10 (couvrir V s’il est intercalé, mettre le 10 sinon), puis encaisser la carte restante.')+'</li><li>'+esc('Sinon, tirer '+honorName(valetLongHonors[1])+' puis le 10.')+'</li></ul></div>';
  }else if(valetEightExample){
   h+='<p class="advice-round">Au deuxième tour, tirer '+esc(honorName(longHonors[1]))+'.</p><div class="advice-round"><p>Au troisième tour :</p><ul class="suites-list"><li>'+esc('Si V est tombé, tirer les deux cartes restantes de la fourchette '+shortHonor+'-10.')+'</li><li>'+esc('Sinon, jouer petit vers la fourchette '+shortHonor+'-10 : mettre '+shortHonor+' sur V ou si '+firstOpponent+' défausse, le 10 sinon. Encaisser ensuite l’autre carte.')+'</li></ul></div>';
@@ -2163,7 +2167,7 @@ function objectiveAdvice(d,j,target){
  if(forkSafetyExample&&forkRank==='9')h+='<p class="muted">Ce maniement protège notamment du mauvais partage 4/1 avec R-V-10-x derrière la Dame.</p>';
  h+='</div>';
  const tactical=spotTacticalNote(j,target,firstLine);if(tactical)h+='<p class="muted spot-effect"><b>Note :</b> '+esc(tactical)+'</p>';
- if(!naturalCash&&!certifiedPlan&&(cashExample||probeExample||doubleExample||forcedExample||valetLongSevenExample||hasTeaching&&t.equivalent_follow))h+='<p class="muted">Suite équivalente possible dans le pli par pli.</p>';
+ if(!naturalCash&&!certifiedPlan&&(cashExample||probeExample||doubleExample||forcedExample||valetLongSevenExample||valetTenEightExample||hasTeaching&&t.equivalent_follow))h+='<p class="muted">Suite équivalente possible dans le pli par pli.</p>';
  else if(!naturalCash&&!certifiedPlan&&hasTeaching&&t.target_policy)h+='<p class="muted">Variantes dans le pli par pli.</p>';
  return h+goalTools(d,d.guide_target);
 }

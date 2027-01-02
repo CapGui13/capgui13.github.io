@@ -1,0 +1,13 @@
+const {chromium}=require('playwright'),assert=require('node:assert/strict');
+const root=process.env.AUDIT_BASE||'http://127.0.0.1:18931';
+const sequence=[[2,'R'],[3,'6'],[0,'2'],[1,'chicane'],[0,'A'],[1,'chicane'],[2,'3'],[3,'7'],[2,'4'],[3,'8'],[0,'10'],[1,'chicane'],[0,'D'],[1,'chicane'],[2,'5'],[3,'9']];
+// W has J9876, E is void. W legally withholds J; the ten wins the
+// third trick and D wins the fourth. Remaining J cannot be played
+// because defense must follow four times, not five.
+(async()=>{const b=await chromium.launch({executablePath:process.env.CHROMIUM,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu']});try{
+ const states=[];for(const [a,s,flip] of [['AD102','R543',false],['R543','AD102',true]]){const p=await b.newPage({viewport:{width:flip?320:1366,height:850}}),errors=[];p.on('pageerror',e=>errors.push(String(e)));await p.goto(root+'/candidate/');await p.locator('#n').fill(a);await p.locator('#s').fill(s);const goal=p.locator('[data-select-goal="4"]:not([disabled])');await goal.waitFor({timeout:90000});await goal.click();await p.locator('#detailgoal4 .guide:not(.safety-guide)').first().click();const ready=()=>p.waitForFunction(()=>guideState?.last&&JSON.stringify(guideState.observed)===JSON.stringify(guideState.confirmed)&&!document.querySelector('#guidebox .guide-state')?.textContent.includes('Calcul de la suite'),null,{timeout:90000});
+ await ready();const initial=await p.evaluate(()=>guideState.last.best_fraction);assert.equal(initial,'399/460');
+ for(let i=0;i<sequence.length;i++){const [seat,card]=sequence[i];const target=flip?(seat+2)%4:seat;const choice=p.locator('.observed-card[data-seat="'+target+'"][data-card="'+card+'"]');await choice.waitFor({timeout:90000});if(target%2===0)assert((await choice.getAttribute('class')).includes('quality-optimal'));await choice.click();await ready();if(i===7){const s=await p.evaluate(()=>({won:guideState.last.won,best:guideState.last.best_fraction}));assert.deepEqual(s,{won:2,best:'1'});}if(i===11)assert.equal(await p.evaluate(()=>guideState.last.won),3);}
+ assert.equal(await p.evaluate(()=>guideState.last.won),4);assert.equal(await p.evaluate(()=>guideState.last.finished),true);assert.equal(await p.locator('.guide-objective-achieved').count(),1);await p.locator('#undoGuide').click();await ready();assert.equal(await p.evaluate(()=>guideState.confirmed.length),15);await p.locator('#resetGuide').click();await ready();assert.equal(await p.evaluate(()=>guideState.last.best_fraction),'399/460');assert.deepEqual(errors,[]);states.push({a,s,won:4,undo:true,reset:true});await p.close();}
+ console.log(JSON.stringify(states));
+ }finally{await b.close()}})().catch(e=>{console.error(e);process.exit(1)});
