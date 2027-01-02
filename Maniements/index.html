@@ -2555,7 +2555,41 @@ function rememberMeanProof(j,my,kind,payload){
  proof[kind]=payload?.exact===true?payload:null;
  advancedMeanProofs.set(j,proof);
 }
+const departurePanelRows=new WeakMap(),departurePanelTasks=new WeakMap();
 let activeDepartureWork=null,deferredMeanDepartures=null;
+function provenAdvancedTargets(j){return goalState(j.curve,j).relevant.filter(t=>t.percent!==null).map(t=>t.target);}
+function seedDeparturePanel(j,box){if(box&&j.hybrid_seed&&j.root_actions)departurePanelRows.set(box,j.root_actions);}
+function bindDepartureButton(box,j,my){const btn=box?.querySelector('#calcdepartures');if(btn)btn.onclick=()=>calculateDepartures(j,my);}
+function refreshRecoveredAdvanced(j,my,oldTarget){
+ if(my!==seq)return;
+ const advanced=out.querySelector('#pendingmax')?.closest('details');if(!advanced)return;
+ const targets=provenAdvancedTargets(j),selected=chosenLineTarget();
+ // Preserve existing forms and their inputs/results if the selected goal
+ // has not changed; never leave a result labelled with an old objective.
+ if(oldTarget!==selected){resetLineComparison();resetVacancy();}
+ for(const [id,html,bind] of [['linecompare',lineComparisonHTML,bindLineComparison],['vacancybox',vacancyFormHTML,bindVacancy]]){
+  const current=advanced.querySelector('#'+id),fresh=html(j);
+  if(current&&!fresh){if(id==='linecompare')resetLineComparison();else resetVacancy();current.remove();}
+  else if(!current&&fresh){advanced.insertAdjacentHTML('beforeend',fresh);bind(j,my);}
+ }
+ let box=advanced.querySelector('#pendingdepartures');
+ if(!targets.length){if(box){departurePanelTasks.get(box)?.abort();if(deferredMeanDepartures?.box===box)deferredMeanDepartures=null;box.remove();}return;}
+ if(!box){
+  box=document.createElement('div');box.id='pendingdepartures';box.innerHTML=readySeedDepartures(j);
+  const anchor=advanced.querySelector('#linecompare,#vacancybox');advanced.insertBefore(box,anchor||null);seedDeparturePanel(j,box);bindDepartureButton(box,j,my);return;
+ }
+ const rows=departurePanelRows.get(box);if(!rows)return;
+ const results=box.querySelector('.departure-results'),work=box.querySelector('.departure-work');if(!results||!work)return;
+ const rendered=partialDepartureHTML(j,rows);if(results.innerHTML!==rendered.html)results.innerHTML=rendered.html;
+ // An ongoing request keeps its progress and cancel button. The final
+ // response is rendered against the then-current proven thresholds.
+ if(box.dataset.running!=='true'){
+  const retry=work.querySelector('#calcdepartures');
+  if(rendered.pending&&!retry){work.innerHTML='<button id="calcdepartures">Poursuivre le calcul des départs</button>';bindDepartureButton(box,j,my);}
+  else if(!rendered.pending&&retry)work.innerHTML='';
+ }
+ markAdvanced();
+}
 function stopDepartureWork(){activeDepartureWork?.abort();}
 // Completing a short optional mean is cheaper than restarting the Worker.
 // Do not let its automatic follow-up enter the foreground guide's queue.
@@ -2574,12 +2608,12 @@ function resumeMeanDepartures(){
 async function calculateDepartures(j,my){
  const box=out.querySelector('#pendingdepartures');if(!box||my!==seq||box.dataset.running==='true')return;
  const targets=goalState(j.curve,j).relevant.filter(t=>t.percent!==null).map(t=>t.target);if(!targets.length)return;
- deferredMeanDepartures=null;stopDepartureWork();stopRootMetadata();rememberMeanProof(j,my,'departures',null);const task=childWork();activeDepartureWork=task;box.dataset.running='true';
+ deferredMeanDepartures=null;stopDepartureWork();stopRootMetadata();rememberMeanProof(j,my,'departures',null);const task=childWork();activeDepartureWork=task;departurePanelTasks.set(box,task);box.dataset.running='true';
  let results=box.querySelector('.departure-results');if(!results){box.innerHTML='<div class="departure-results"></div><div class="departure-work"></div>';results=box.querySelector('.departure-results');}
  const work=box.querySelector('.departure-work');
  work.innerHTML='<p class="muted">Calcul exact des départs en cours… <button class="work-cancel">Annuler</button></p>'+progressHTML('Calcul en cours');
  work.querySelector('button').onclick=task.abort;
- let lastRows="";const display=rows=>{const rendered=partialDepartureHTML(j,rows),signature=JSON.stringify(rows);if(signature!==lastRows){results.innerHTML=rendered.html;lastRows=signature;markAdvanced();}return rendered;};
+ let lastRows="";const display=rows=>{departurePanelRows.set(box,rows);const rendered=partialDepartureHTML(j,rows),signature=JSON.stringify([provenAdvancedTargets(j),rows]);if(signature!==lastRows){results.innerHTML=rendered.html;lastRows=signature;markAdvanced();}return rendered;};
  let progressBusy=false;const tick=setInterval(async()=>{if(my!==seq||!box.isConnected||progressBusy)return;progressBusy=true;try{const p=await (await apiFetch('/api/progress?client='+client+'&generation='+my)).json();if(my===seq&&box.isConnected&&box.dataset.running==='true'&&p.root_actions)display(p.root_actions);}catch(_){}finally{progressBusy=false;}},350);
  const retry=text=>{work.innerHTML='<p class="muted">'+esc(text)+'</p><button id="calcdepartures">Poursuivre le calcul des départs</button>';work.querySelector('button').onclick=()=>calculateDepartures(j,my)};
  try{
@@ -2590,7 +2624,7 @@ async function calculateDepartures(j,my){
   const rendered=display(x.root_actions);
   if(rendered.pending)retry('Certaines valeurs restent non prouvées.');else work.innerHTML='';
  }catch(e){if(my===seq&&box.isConnected)retry(e.name==='AbortError'?'Comparaison interrompue.':'Calcul des départs interrompu.');}
- finally{clearInterval(tick);delete box.dataset.running;if(activeDepartureWork===task)activeDepartureWork=null;task.cleanup();scheduleRootMetadata();}
+ finally{clearInterval(tick);departurePanelTasks.delete(box);delete box.dataset.running;if(activeDepartureWork===task)activeDepartureWork=null;task.cleanup();scheduleRootMetadata();}
 }
 function readySeedDepartures(j){
  if(!j.hybrid_seed||!j.root_actions)return '<button id="calcdepartures">Comparer les départs</button>';
@@ -2755,11 +2789,11 @@ function render(j,preferred=null){
  h+='<section class="box stats" id="objectives">'+objectiveHTML(j,false,preferred)+'</section>';
  h+='<dialog id="guidebox" hidden aria-labelledby="guide-title"></dialog>';
  if(j.pattern.generic&&!j.pattern.invariant)h+='<section class="box" id="patternbox"><p><b>Petites cartes non précisées</b> : '+esc(j.pattern.total)+' réalisations possibles.</p><p class="muted" id="reference-hand">Exemple de calcul : <b>'+esc(j.north)+' / '+esc(j.south)+'</b>.</p><div id="scanresult" class="muted" aria-live="polite"></div></section>';
- h+='<details><summary>Détails avancés — moyenne et départs</summary>'+(j.partial?'<div id="pendingmax"><button id="calcmax">Calculer la meilleure ligne statistique</button></div><p class="muted">Rentrées extérieures illimitées ; aucune information préalable.</p>'+(goalState(j.curve,j).relevant.length?'<div id="pendingdepartures">'+readySeedDepartures(j)+'</div>':''):fullAdvanced(j))+lineComparisonHTML(j)+vacancyFormHTML(j)+'</details>';
+ h+='<details><summary>Détails avancés — moyenne et départs</summary>'+(j.partial?'<div id="pendingmax"><button id="calcmax">Calculer la meilleure ligne statistique</button></div><p class="muted">Rentrées extérieures illimitées ; aucune information préalable.</p>'+(provenAdvancedTargets(j).length?'<div id="pendingdepartures">'+readySeedDepartures(j)+'</div>':''):fullAdvanced(j))+lineComparisonHTML(j)+vacancyFormHTML(j)+'</details>';
 
  out.innerHTML=h;thawResults();bindObjectives(out,j);bindGuides(out,j);bindLineComparison(j,my);bindVacancy(j,my);markAdvanced();if(!goalState(j.curve,j).unresolved)scheduleBackgroundComparison();
 
- if(j.partial){const max=out.querySelector('#calcmax');max.onclick=()=>calculateMax(j,my);const dep=out.querySelector('#calcdepartures');if(dep)dep.onclick=()=>calculateDepartures(j,my);if(goalState(j.curve,j).unresolved)recoverTargets(j,my);}
+ if(j.partial){const max=out.querySelector('#calcmax');max.onclick=()=>calculateMax(j,my);const dep=out.querySelector('#pendingdepartures');seedDeparturePanel(j,dep);bindDepartureButton(dep,j,my);if(goalState(j.curve,j).unresolved)recoverTargets(j,my);}
  scheduleGuideWarm(j,my);prepareRootMetadata(j,my);
 }
 function childWork(){
@@ -2797,7 +2831,7 @@ async function recoverTargets(j,my){
   const r=await apiFetch('/api/recover?n='+encodeURIComponent(j.north)+'&s='+encodeURIComponent(j.south)+'&client='+client+'&generation='+my,{signal:task.signal}),x=await r.json();
   if(my!==seq)return;if(!r.ok||!Array.isArray(x.curve))throw Error('recovery');
   j.curve=j.curve.map(t=>t.percent===null?(x.curve.find(row=>row.target===t.target&&row.percent!==null)||t):t);
-  const box=out.querySelector('#objectives');if(!box)return;const preferred=Number(box.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal);const focused=box.contains(document.activeElement)?document.activeElement?.dataset.selectGoal:null;const guidebox=out.querySelector('#guidebox');if(guidebox&&box.contains(guidebox))out.append(guidebox);box.innerHTML=objectiveHTML(j,false,preferred);bindObjectives(box,j);bindGuides(box,j);reconcileGuideOrigin();markAdvanced();if(scanView?.expanded)displayScan(scanView.a,scanView.b,scanView.result);if(focused)box.querySelector('[data-select-goal="'+focused+'"]')?.focus();
+  const box=out.querySelector('#objectives');if(!box)return;const preferred=Number(box.querySelector('.goal-choice[aria-pressed=true]')?.dataset.selectGoal);const focused=box.contains(document.activeElement)?document.activeElement?.dataset.selectGoal:null;const guidebox=out.querySelector('#guidebox');if(guidebox&&box.contains(guidebox))out.append(guidebox);box.innerHTML=objectiveHTML(j,false,preferred);bindObjectives(box,j);bindGuides(box,j);refreshRecoveredAdvanced(j,my,preferred||0);reconcileGuideOrigin();markAdvanced();if(scanView?.expanded)displayScan(scanView.a,scanView.b,scanView.result);if(focused)box.querySelector('[data-select-goal="'+focused+'"]')?.focus();
   for(const t of goalState(j.curve,j).relevant.filter(t=>t.percent===null))setGoalStatus(t.target,'Non abouti dans le délai');
   if(goalState(j.curve,j).unresolved)retryStatus('Certains objectifs restent non conclus.',()=>recoverTargets(j,my));else{clearWork();rememberRecent(n.value.trim(),s.value.trim(),j);scheduleGuideWarm(j,my);scheduleBackgroundComparison();prepareRootMetadata(j,my);}
  }catch(e){if(my===seq){for(const t of pending)setGoalStatus(t.target,'Calcul interrompu');retryStatus('Recherche interrompue ; les probabilités prouvées restent disponibles.',()=>recoverTargets(j,my));}}finally{task.cleanup()}

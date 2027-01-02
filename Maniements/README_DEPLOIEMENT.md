@@ -658,3 +658,14 @@ même génération. Le certificat est conservé uniquement en mémoire ;
 les calculs non achevés, les places vacantes et la sécurité conjointe
 conservent le chemin antérieur. Aucun moteur ni cache modifié.
 Voir AUDIT_V121.md.
+
+## Révision V122 — détails avancés après reprise des objectifs
+
+À la reprise d'un résultat partiel, les commandes avancées deviennent
+accessibles dès qu'un objectif utile est prouvé. Les colonnes des
+départs déjà calculés suivent les nouveaux seuils prouvés ; aucune
+nouvelle demande si leurs valeurs sont déjà exactes. Les formulaires
+existants, l'objectif sélectionné et le parcours restent préservés
+lorsqu'ils sont toujours valides. Une colonne inconnue garde ses
+tirets et peut être poursuivie. Aucun moteur ni cache numérique modifié.
+Voir AUDIT_V122.md.
