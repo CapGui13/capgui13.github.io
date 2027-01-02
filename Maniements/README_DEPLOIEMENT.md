@@ -669,3 +669,14 @@ existants, l'objectif sélectionné et le parcours restent préservés
 lorsqu'ils sont toujours valides. Une colonne inconnue garde ses
 tirets et peut être poursuivie. Aucun moteur ni cache numérique modifié.
 Voir AUDIT_V122.md.
+
+## Révision V123 — preuve préexistante utilisée par le repli petites cartes
+
+Les 21 familles résiduelles qui disposent de courbes déjà certifiées dans
+l'archive V3 mais absentes du repli natif peuvent désormais profiter de
+236 signatures exactes supplémentaires. Le fichier léger est vérifié,
+chargé seulement à la demande et mis en cache dans le scope Maniements.
+Le solveur, le raccourci V3, les résultats, le guide et le cache numérique
+restent inchangés ; les comparaisons incomplètes restent signalées.
+Sur R9xxx/V, le contrôle réel est passé de 60,6 à 8,1 s avec 19/20 au lieu
+de 8/20 réalisations prouvées pour deux levées. Voir AUDIT_V123.md.

@@ -2,17 +2,32 @@ import {loadPyodide} from './runtime/pyodide.mjs';
 // All resources come from this same static directory. The worker accepts
 // only structured action messages, never arbitrary Python or JS source.
 let runtime, initialized=false, proofsTried=false, disposable=false, reportProgress=true;
-async function loadRankProofs(){
- if(proofsTried)return;proofsTried=true;
+// Keep the legacy native fallback and independently verified V3 subset.
+async function rankProofFile(name,hash,limit){
  try{
   const c=new AbortController(),timer=setTimeout(()=>c.abort(),1200);
   let bytes;
-  try {const r=await fetch(new URL('./rank-proofs-v1.json',import.meta.url),{signal:c.signal});if(!r.ok)return;bytes=await r.arrayBuffer();}
+  try {const r=await fetch(new URL(name,import.meta.url),{signal:c.signal});if(!r.ok)return null;bytes=await r.arrayBuffer();}
   finally{clearTimeout(timer);}
-  if(bytes.byteLength>700000)return;
+  if(bytes.byteLength>limit)return null;
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(x=>x.toString(16).padStart(2,'0')).join('');
-  if(digest!=='5b5670061a8bd31fe29c05a16417b7a91fca215c70d128994c86f9ecba414adf')return;
-  runtime.globals.set('_rank_proof_json',new TextDecoder().decode(bytes));
+  if(digest!==hash)return null;
+  const data=JSON.parse(new TextDecoder().decode(bytes));
+  return data.version==='rank-proof-v1'&&data.denominator===10400600&&data.curves&&typeof data.curves==='object'?data:null;
+ }catch(e){return null;}
+}
+async function loadRankProofs(){
+ if(proofsTried)return;proofsTried=true;
+ try{
+  const [legacy,extra]=await Promise.all([
+   rankProofFile('./rank-proofs-v1.json','5b5670061a8bd31fe29c05a16417b7a91fca215c70d128994c86f9ecba414adf',700000),
+   rankProofFile('./rank-proofs-v3-fallback.json','956bec80fe1ecaddb792bcab50e021ffa15ea97a89f632762a0f5db5127bbad7',15000)
+  ]);
+  if(!legacy&&!extra)return;
+  // No supplement may replace a legacy proof, even if a future archive
+  // accidentally includes the same signature. Python validates each curve.
+  const data={version:'rank-proof-v1',denominator:10400600,curves:{...extra?.curves,...legacy?.curves}};
+  runtime.globals.set('_rank_proof_json',JSON.stringify(data));
   try{runtime.runPython('rank_proofs_install(_rank_proof_json)');}finally{runtime.globals.delete('_rank_proof_json');}
  }catch(e){/* optional acceleration, exact on-demand solver remains active */}
 }
